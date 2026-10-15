@@ -1,4 +1,4 @@
-# barangay_flow
+# BarangayFlow
 
 A new Flutter project.
 
