@@ -1,0 +1,109 @@
+// Thin REST client for the Flask API. Throws ApiException on errors.
+// Student-readable: one helper per HTTP verb, JSON only (plus multipart).
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'api_config.dart';
+
+class ApiException implements Exception {
+  ApiException(this.message, this.status);
+  final String message;
+  final int status;
+
+  @override
+  String toString() => 'ApiException($status): $message';
+}
+
+typedef TokenReader = String? Function();
+
+class ApiClient {
+  ApiClient({String? baseUrl, TokenReader? tokenReader})
+      : baseUrl = baseUrl ?? apiBaseUrl,
+        tokenReader = tokenReader ?? (() => null);
+
+  final String baseUrl;
+  final TokenReader tokenReader;
+
+  Map<String, String> _headers({bool json = true}) {
+    final headers = <String, String>{};
+    if (json) headers['Content-Type'] = 'application/json';
+    final token = tokenReader();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  dynamic _decode(http.Response res) {
+    dynamic body;
+    try {
+      body = res.body.isEmpty ? {} : jsonDecode(res.body);
+    } catch (_) {
+      body = {};
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) return body;
+    final message = (body is Map && body['message'] is String)
+        ? body['message'] as String
+        : 'Request failed (${res.statusCode}).';
+    throw ApiException(message, res.statusCode);
+  }
+
+  Future<dynamic> get(String path, {Map<String, String>? query}) async {
+    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
+    final res = await http.get(uri, headers: _headers(json: false));
+    return _decode(res);
+  }
+
+  Future<dynamic> post(String path, [Map<String, dynamic>? data]) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl$path'),
+      headers: _headers(),
+      body: jsonEncode(data ?? {}),
+    );
+    return _decode(res);
+  }
+
+  Future<dynamic> put(String path, [Map<String, dynamic>? data]) async {
+    final res = await http.put(
+      Uri.parse('$baseUrl$path'),
+      headers: _headers(),
+      body: jsonEncode(data ?? {}),
+    );
+    return _decode(res);
+  }
+
+  Future<dynamic> patch(String path, [Map<String, dynamic>? data]) async {
+    final res = await http.patch(
+      Uri.parse('$baseUrl$path'),
+      headers: _headers(),
+      body: jsonEncode(data ?? {}),
+    );
+    return _decode(res);
+  }
+
+  Future<dynamic> upload(String path, String filePath, String field) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+    final token = tokenReader();
+    if (token != null && token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(await http.MultipartFile.fromPath(field, filePath));
+    final streamed = await req.send();
+    final res = await http.Response.fromStream(streamed);
+    return _decode(res);
+  }
+
+  Future<dynamic> uploadBytes(
+      String path, List<int> bytes, String filename, String field) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+    final token = tokenReader();
+    if (token != null && token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    final streamed = await req.send();
+    final res = await http.Response.fromStream(streamed);
+    return _decode(res);
+  }
+}

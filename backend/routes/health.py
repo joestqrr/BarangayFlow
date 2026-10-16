@@ -15,4 +15,4 @@ def health():
         db_status = "up"
     except Exception:
         db_status = "down"
-    return jsonify({"success": True, "message": "ok", "data": {"service": "barangayflow-api", "phase": 5, "db": db_status}}), 200
+    return jsonify({"success": True, "message": "ok", "data": {"service": "barangayflow-api", "phase": 6, "db": db_status}}), 200
