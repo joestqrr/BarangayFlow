@@ -4,6 +4,7 @@ import pytest
 
 from app import create_app
 from extensions import db
+from services.rate_limit import reset_limiter
 
 
 @pytest.fixture()
@@ -11,6 +12,7 @@ def app_ctx(tmp_path):
     app = create_app()
     app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{tmp_path}/test.db"
     app.config["TESTING"] = True
+    reset_limiter()
     with app.app_context():
         db.session.close()
         try:
