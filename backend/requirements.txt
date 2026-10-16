@@ -1,0 +1,6 @@
+Flask==3.0.3
+Flask-Cors
+Flask-SQLAlchemy
+psycopg2-binary
+python-dotenv
+PyJWT

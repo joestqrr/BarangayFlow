@@ -1,0 +1,54 @@
+"""BarangayFlow Flask API — Phase 0 skeleton.
+
+Run from backend/ folder:
+    pip install -r requirements.txt
+    python app.py
+
+Health check:
+    GET http://localhost:5000/api/health
+"""
+
+from flask import Flask, jsonify
+from flask_cors import CORS
+from dotenv import load_dotenv
+
+from config import Config
+from routes.health import health_bp
+
+load_dotenv()
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config.from_object(Config)
+
+    CORS(app, origins=app.config["CORS_ORIGINS"].split(",") if app.config["CORS_ORIGINS"] != "*" else "*")
+
+    # Blueprints (one module per domain starting Phase 4-5)
+    app.register_blueprint(health_bp)
+
+    @app.errorhandler(404)
+    def not_found(_e):
+        return jsonify({"success": False, "message": "Not found"}), 404
+
+    @app.errorhandler(500)
+    def server_error(_e):
+        # Never leak sensitive details or PII in logs/responses.
+        return jsonify({"success": False, "message": "Internal server error"}), 500
+
+    return app
+
+
+app = create_app()
+
+
+@app.get("/")
+def index():
+    return jsonify({
+        "success": True,
+        "message": "BarangayFlow API (Phase 0). See /api/health.",
+    })
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=(Config.FLASK_ENV == "development"))
