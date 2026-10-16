@@ -7,6 +7,18 @@ Never hardcode passwords or keys here. See /.env.example
 import os
 
 
+def _database_uri() -> str:
+    uri = os.getenv("DATABASE_URL", "").strip()
+    if not uri:
+        # Local dev fallback when PostgreSQL is not installed yet.
+        # PostgreSQL remains authoritative for staging/prod.
+        return "sqlite:///barangayflow_dev.db"
+    # Heroku-style postgres:// -> SQLAlchemy postgresql://
+    if uri.startswith("postgres://"):
+        uri = uri.replace("postgres://", "postgresql://", 1)
+    return uri
+
+
 class Config:
     # Flask
     FLASK_ENV = os.getenv("FLASK_ENV", "development")
@@ -14,7 +26,11 @@ class Config:
 
     # Database — PostgreSQL is authoritative (Master Context section 9).
     # Example: postgresql://user:password@localhost:5432/barangayflow
-    DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/barangayflow")
+    # Local fallback: sqlite:///barangayflow_dev.db when DATABASE_URL unset.
+    DATABASE_URL = os.getenv("DATABASE_URL", "")
+    SQLALCHEMY_DATABASE_URI = _database_uri()
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
     # Auth (used starting Phase 4)
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-only-change-me")
