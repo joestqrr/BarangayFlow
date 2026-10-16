@@ -56,3 +56,4 @@ venv/
 .env
 .pytest_cache/
 backend/instance/
+backend/uploads/
