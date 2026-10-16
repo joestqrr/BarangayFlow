@@ -1,7 +1,9 @@
-"""BarangayFlow Flask API — Phase 0 skeleton.
+"""BarangayFlow Flask API — Phase 3 with PostgreSQL/SQLite via SQLAlchemy.
 
 Run from backend/ folder:
     pip install -r requirements.txt
+    flask --app app init-db
+    flask --app app seed
     python app.py
 
 Health check:
@@ -13,7 +15,7 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 
 from config import Config
-from routes.health import health_bp
+from extensions import db, migrate
 
 load_dotenv()
 
@@ -24,8 +26,30 @@ def create_app():
 
     CORS(app, origins=app.config["CORS_ORIGINS"].split(",") if app.config["CORS_ORIGINS"] != "*" else "*")
 
+    db.init_app(app)
+    migrate.init_app(app, db)
+
+    # Import models so Flask-Migrate sees them.
+    import models  # noqa: F401
+
+    from routes.health import health_bp
+
     # Blueprints (one module per domain starting Phase 4-5)
     app.register_blueprint(health_bp)
+
+    @app.cli.command("init-db")
+    def init_db():
+        """Create all tables (dev shortcut; use flask db migrate/upgrade for changes)."""
+        db.create_all()
+        print("tables created")
+
+    @app.cli.command("seed")
+    def seed():
+        """Insert fictional roles/users/document types for demo."""
+        from seed import seed_all
+
+        result = seed_all()
+        print(f"seeded: {result}")
 
     @app.errorhandler(404)
     def not_found(_e):
@@ -46,7 +70,7 @@ app = create_app()
 def index():
     return jsonify({
         "success": True,
-        "message": "BarangayFlow API (Phase 0). See /api/health.",
+        "message": "BarangayFlow API (Phase 3). See /api/health.",
     })
 
 
