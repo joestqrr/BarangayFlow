@@ -34,7 +34,16 @@ python app.py
 
 Health check: `GET http://localhost:5000/api/health` → `{"success": true, "message": "ok"}`
 
-### 3. Database (Phase 3 — complete)
+### 3. Auth + RBAC (Phase 4 — complete)
+
+- `POST /api/auth/register` — resident self-registration (email, password ≥8, full name, address)
+- `POST /api/auth/login` — resident/staff/admin sign-in, returns JWT (`Authorization: Bearer <token>`)
+- `GET /api/auth/me`, `PUT /api/auth/me` — own profile
+- `POST /api/admin/staff`, `GET /api/admin/staff` — admin-only provisioning/listing (residents get 403)
+- Passwords hashed with scrypt (Werkzeug); JWT expiry 12h via `JWT_EXPIRES_HOURS`
+- Demo accounts from `flask seed` (local dev only): `maria.santos@example.com` / `Resident123!`, `alex.rivera@example.com` / `Staff123!`, `admin@example.com` / `Admin123!`
+
+### 4. Database (Phase 3 — complete)
 
 PostgreSQL is authoritative (`backend/docker-compose.yml` pins `postgres:18`).
 Reproducible setup from `backend/`:

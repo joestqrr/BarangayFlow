@@ -1,5 +1,7 @@
 """Fictional seed data for local demo. Never use real resident PII."""
 
+from werkzeug.security import generate_password_hash
+
 from extensions import db
 from models import (
     DocumentRequirement,
@@ -7,6 +9,13 @@ from models import (
     Role,
     User,
 )
+
+# Demo-only passwords (local development, fictional accounts).
+DEMO_PASSWORDS = {
+    "maria.santos@example.com": "Resident123!",
+    "alex.rivera@example.com": "Staff123!",
+    "admin@example.com": "Admin123!",
+}
 
 
 def seed_all():
@@ -23,10 +32,7 @@ def seed_all():
             db.session.flush()
         roles[name] = role
 
-    # Placeholder password hash — real hashing lands in Phase 4 auth.
-    # Prefix makes it obvious this is NOT a valid login yet.
-    placeholder = "NOT_SET_PHASE4:"
-
+    # Real scrypt hashes (Phase 4). Demo passwords are in DEMO_PASSWORDS above.
     fixtures = [
         ("maria.santos@example.com", "resident", "Maria Santos",
          "18 Sampaguita St., Brgy. Mabini", "0917 123 4567"),
@@ -39,10 +45,14 @@ def seed_all():
         if user is None:
             user = User(
                 email=email,
-                password_hash=f"{placeholder}{email}",
+                password_hash=generate_password_hash(DEMO_PASSWORDS[email]),
                 role_id=roles[role_name].id,
             )
             db.session.add(user)
+            db.session.flush()
+        elif user.password_hash.startswith("NOT_SET_PHASE4:"):
+            # Upgrade placeholder hashes created by the Phase 3 seed.
+            user.password_hash = generate_password_hash(DEMO_PASSWORDS[email])
             db.session.flush()
         users[email] = user
         if full_name and not getattr(user, "resident_profile", None):
