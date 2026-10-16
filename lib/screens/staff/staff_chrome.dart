@@ -153,9 +153,11 @@ class StaffSidebar extends StatelessWidget {
 }
 
 class StaffHeader extends StatelessWidget {
-  const StaffHeader({super.key, required this.title, required this.subtitle});
+  const StaffHeader(
+      {super.key, required this.title, required this.subtitle, this.onMenu});
   final String title;
   final String subtitle;
+  final VoidCallback? onMenu;
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -163,6 +165,14 @@ class StaffHeader extends StatelessWidget {
       color: Colors.white.withValues(alpha: 0.82),
       child: Row(
         children: [
+          if (onMenu != null) ...[
+            IconButton(
+              tooltip: 'Open navigation',
+              onPressed: onMenu,
+              icon: const Icon(Icons.menu),
+            ),
+            const SizedBox(width: 6),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
