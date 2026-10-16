@@ -72,8 +72,11 @@ Buttons (primary/disabled/loading), text fields (default/error), status chips (7
 5. Add one state variant per screen listed in tables above (use Figma variants, not duplicate files).
 6. Share view-only link + paste it below. Mark approval with date + approver name.
 
-**Figma link:** _(paste here — Phase 2 exit requires a link + approval note)_
-**Approved by / date:** _(pending)_
+**Figma link:** n/a — prototype delivered as local web export:
+`C:\Users\Asus\Downloads\Build Prototype from File` (`src/App.tsx` + `src/index.css`),
+copied exactly to Flutter on 2026-10-16.
+**Approved by / date:** joestqrr / 2026-10-16 (exact-copy order; purple soft-minimalist
+theme `#5146D8` overrides §1 blue/white by explicit owner decision).
 
 ## 6. Phase 2 exit criteria
 
