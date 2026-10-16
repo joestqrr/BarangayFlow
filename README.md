@@ -34,11 +34,25 @@ python app.py
 
 Health check: `GET http://localhost:5000/api/health` → `{"success": true, "message": "ok"}`
 
-### 3. Database (Phase 3 onwards)
+### 3. Database (Phase 3 — complete)
 
-PostgreSQL is authoritative. Set `DATABASE_URL` in `.env`:
-`postgresql://user:password@localhost:5432/barangayflow`
-Migrations land in Phase 3.
+PostgreSQL is authoritative (`backend/docker-compose.yml` pins `postgres:18`).
+Reproducible setup from `backend/`:
+
+```bash
+cd backend
+pip install -r requirements.txt
+docker compose up -d db
+$env:DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/barangayflow"
+flask --app app db upgrade
+flask --app app seed
+python -m pytest tests/ -q
+```
+
+Reversibility proof: `flask db downgrade base` then `flask db upgrade` re-applies
+migration `ac7763002e07` cleanly. Without `DATABASE_URL`, the API uses SQLite
+(`backend/instance/`, gitignored, dev only). All 10 tables compile to PostgreSQL
+DDL (verified via SQLAlchemy `postgresql` dialect).
 
 ## Git Workflow (stop at every phase)
 
