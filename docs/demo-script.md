@@ -1,8 +1,8 @@
 # BarangayFlow v0.1 Demo Script + UAT Checklist
 
 **Scope:** single-barangay MVP, fictional sample data only.
-**Setup (once):** backend migrated + seeded (`flask --app app db upgrade`,
-`flask --app app seed`); API on `http://localhost:5000`; app pointed at it.
+**Setup (once):** backend migrated + seeded (`alembic upgrade head`,
+`python -m seed`); API on `http://localhost:5000`; app pointed at it.
 Demo accounts: `maria.santos@example.com` / `Resident123!`,
 `alex.rivera@example.com` / `Staff123!`, `admin@example.com` / `Admin123!`.
 

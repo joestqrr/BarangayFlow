@@ -1,14 +1,14 @@
 """In-app notifications: own list, mark read. Push/email stays pluggable (Phase 9+)."""
 
-from flask import Blueprint, g, jsonify, request
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
-from extensions import db
+from database import get_db
 from models import Notification
-from services.auth import require_auth
+from services.auth import get_current_user
 
-notifications_bp = Blueprint(
-    "notifications", __name__, url_prefix="/api/notifications"
-)
+router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 
 def _notif_json(n: Notification) -> dict:
@@ -22,56 +22,56 @@ def _notif_json(n: Notification) -> dict:
     }
 
 
-@notifications_bp.get("")
-@require_auth
-def list_mine():
-    unread_only = (request.args.get("unread_only") or "").lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+@router.get("")
+def list_mine(
+    request: Request,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user, _role = current
+    q = request.query_params
+    unread_only = (q.get("unread_only") or "").lower() in ("1", "true", "yes")
     try:
-        limit = min(max(int(request.args.get("limit", 50)), 1), 100)
+        limit = min(max(int(q.get("limit", 50)), 1), 100)
     except ValueError:
-        return jsonify({"success": False, "message": "Invalid limit."}), 422
-    query = Notification.query.filter_by(user_id=g.current_user.id)
+        return JSONResponse({"success": False, "message": "Invalid limit."}, status_code=422)
+    query = db.query(Notification).filter_by(user_id=user.id)
     if unread_only:
         query = query.filter_by(is_read=False)
-    rows = (
-        query.order_by(Notification.created_at.desc()).limit(limit).all()
-    )
-    unread = (
-        Notification.query.filter_by(user_id=g.current_user.id, is_read=False).count()
-    )
-    return jsonify(
-        {
-            "success": True,
-            "data": {
-                "items": [_notif_json(n) for n in rows],
-                "unread_count": unread,
-            },
-        }
-    )
+    rows = query.order_by(Notification.created_at.desc()).limit(limit).all()
+    unread = db.query(Notification).filter_by(user_id=user.id, is_read=False).count()
+    return {
+        "success": True,
+        "data": {
+            "items": [_notif_json(n) for n in rows],
+            "unread_count": unread,
+        },
+    }
 
 
-@notifications_bp.patch("/<int:notif_id>/read")
-@require_auth
-def mark_read(notif_id: int):
-    note = Notification.query.filter_by(
-        id=notif_id, user_id=g.current_user.id
-    ).first()
+@router.patch("/{notif_id}/read")
+def mark_read(
+    notif_id: int,
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user, _role = current
+    note = db.query(Notification).filter_by(id=notif_id, user_id=user.id).first()
     if note is None:
-        return jsonify({"success": False, "message": "Not found."}), 404
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     note.is_read = True
-    db.session.commit()
-    return jsonify({"success": True, "data": _notif_json(note)})
+    db.commit()
+    return {"success": True, "data": _notif_json(note)}
 
 
-@notifications_bp.post("/read-all")
-@require_auth
-def mark_all_read():
-    Notification.query.filter_by(user_id=g.current_user.id, is_read=False).update(
+@router.post("/read-all")
+def mark_all_read(
+    current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user, _role = current
+    db.query(Notification).filter_by(user_id=user.id, is_read=False).update(
         {"is_read": True}
     )
-    db.session.commit()
-    return jsonify({"success": True, "message": "All marked as read."})
+    db.commit()
+    return {"success": True, "message": "All marked as read."}

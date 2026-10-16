@@ -10,7 +10,9 @@ Providers only ever receive the Notification row (id, title, body);
 account secrets and tokens are never passed to them.
 """
 
-from flask import current_app
+import logging
+
+logger = logging.getLogger("barangayflow.notifications")
 
 _providers: dict[str, object] = {}
 
@@ -36,10 +38,10 @@ def dispatch(notification) -> None:
     """
     for channel, provider in list(_providers.items()):
         try:
-            provider.send(notification)
+            provider.send(notification)  # type: ignore[attr-defined]
         except Exception:  # noqa: BLE001 — providers are best-effort
             try:
-                current_app.logger.warning(
+                logger.warning(
                     "Notification provider %r failed for notification %s.",
                     channel,
                     getattr(notification, "id", "?"),

@@ -1,37 +1,36 @@
-"""Phase 4 auth + RBAC tests — isolated temp DB, fictional data only."""
+"""Auth + RBAC tests — isolated temp DB, fictional data only."""
 
 from datetime import datetime, timedelta, timezone
 
 import jwt
 
 from config import Config
-from extensions import db
 from models import Role, User
 from services.auth import hash_password
 
 
-def _seed_roles():
+def _seed_roles(db):
     roles = {}
     for name in ("resident", "staff", "admin"):
-        role = Role.query.filter_by(name=name).first()
+        role = db.query(Role).filter_by(name=name).first()
         if role is None:
             role = Role(name=name, description="test")
-            db.session.add(role)
-            db.session.flush()
+            db.add(role)
+            db.flush()
         roles[name] = role
     return roles
 
 
-def _make_user(email, password, role_name, active=True):
-    roles = _seed_roles()
+def _make_user(db, email, password, role_name, active=True):
+    roles = _seed_roles(db)
     user = User(
         email=email,
         password_hash=hash_password(password),
         role_id=roles[role_name].id,
         is_active=active,
     )
-    db.session.add(user)
-    db.session.commit()
+    db.add(user)
+    db.commit()
     return user
 
 
@@ -45,9 +44,8 @@ def _headers(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_register_resident_ok(app_ctx):
-    _seed_roles()
-    client = app_ctx.test_client()
+def test_register_resident_ok(client, db):
+    _seed_roles(db)
     res = client.post(
         "/api/auth/register",
         json={
@@ -58,19 +56,18 @@ def test_register_resident_ok(app_ctx):
             "contact_number": "09000000000",
         },
     )
-    assert res.status_code == 201, res.get_json()
-    body = res.get_json()["data"]
+    assert res.status_code == 201, res.json()
+    body = res.json()["data"]
     assert body["user"]["role"] == "resident"
     assert body["user"]["profile"]["full_name"] == "New Resident"
     assert body["token"]
     # Stored hash is not the plaintext.
-    user = User.query.filter_by(email="new.resident@example.com").first()
+    user = db.query(User).filter_by(email="new.resident@example.com").first()
     assert user.password_hash != "Password123"
 
 
-def test_register_duplicate_and_validation(app_ctx):
-    _seed_roles()
-    client = app_ctx.test_client()
+def test_register_duplicate_and_validation(client, db):
+    _seed_roles(db)
     payload = {
         "email": "dup@example.com",
         "password": "Password123",
@@ -87,27 +84,25 @@ def test_register_duplicate_and_validation(app_ctx):
     assert client.post("/api/auth/register", json=missing).status_code == 422
 
 
-def test_login_ok_and_failures(app_ctx):
-    _make_user("r@example.com", "Password123", "resident")
-    _make_user("inactive@example.com", "Password123", "resident", active=False)
-    client = app_ctx.test_client()
+def test_login_ok_and_failures(client, db):
+    _make_user(db, "r@example.com", "Password123", "resident")
+    _make_user(db, "inactive@example.com", "Password123", "resident", active=False)
     ok = _login(client, "r@example.com", "Password123")
-    assert ok.status_code == 200, ok.get_json()
-    assert ok.get_json()["data"]["token"]
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["data"]["token"]
     assert _login(client, "r@example.com", "WrongPass1").status_code == 401
     assert _login(client, "nobody@example.com", "Password123").status_code == 401
     assert _login(client, "inactive@example.com", "Password123").status_code == 403
 
 
-def test_me_and_update_me(app_ctx):
-    _make_user("me@example.com", "Password123", "resident")
-    client = app_ctx.test_client()
+def test_me_and_update_me(client, db):
+    _make_user(db, "me@example.com", "Password123", "resident")
     assert client.get("/api/auth/me").status_code == 401
     assert client.get(
         "/api/auth/me", headers={"Authorization": "Bearer junk"}
     ).status_code == 401
 
-    token = _login(client, "me@example.com", "Password123").get_json()["data"][
+    token = _login(client, "me@example.com", "Password123").json()["data"][
         "token"
     ]
     # Token carries the server-side role used for RBAC.
@@ -117,30 +112,30 @@ def test_me_and_update_me(app_ctx):
     assert payload["role"] == "resident"
     me = client.get("/api/auth/me", headers=_headers(token))
     assert me.status_code == 200
-    assert me.get_json()["data"]["email"] == "me@example.com"
+    assert me.json()["data"]["email"] == "me@example.com"
 
     upd = client.put(
         "/api/auth/me",
         headers=_headers(token),
         json={"address": "99 New St.", "contact_number": "09110000000"},
     )
-    assert upd.status_code == 200, upd.get_json()
-    assert upd.get_json()["data"]["profile"]["address"] == "99 New St."
+    assert upd.status_code == 200, upd.json()
+    assert upd.json()["data"]["profile"]["address"] == "99 New St."
     bad = client.put(
         "/api/auth/me", headers=_headers(token), json={"full_name": "  "}
     )
     assert bad.status_code == 422
 
 
-def test_expired_token_rejected(app_ctx):
-    roles = _seed_roles()
+def test_expired_token_rejected(client, db):
+    roles = _seed_roles(db)
     user = User(
         email="exp@example.com",
         password_hash=hash_password("Password123"),
         role_id=roles["resident"].id,
     )
-    db.session.add(user)
-    db.session.commit()
+    db.add(user)
+    db.commit()
     now = datetime.now(timezone.utc)
     token = jwt.encode(
         {
@@ -152,23 +147,21 @@ def test_expired_token_rejected(app_ctx):
         Config.JWT_SECRET_KEY,
         algorithm="HS256",
     )
-    client = app_ctx.test_client()
     res = client.get("/api/auth/me", headers=_headers(token))
     assert res.status_code == 401
 
 
-def test_admin_staff_provisioning_rbac(app_ctx):
-    _make_user("admin@example.com", "Admin123!", "admin")
-    _make_user("staff@example.com", "Staff123!", "staff")
-    _make_user("res@example.com", "Password123", "resident")
-    client = app_ctx.test_client()
-    admin_t = _login(client, "admin@example.com", "Admin123!").get_json()[
+def test_admin_staff_provisioning_rbac(client, db):
+    _make_user(db, "admin@example.com", "Admin123!", "admin")
+    _make_user(db, "staff@example.com", "Staff123!", "staff")
+    _make_user(db, "res@example.com", "Password123", "resident")
+    admin_t = _login(client, "admin@example.com", "Admin123!").json()[
         "data"
     ]["token"]
-    staff_t = _login(client, "staff@example.com", "Staff123!").get_json()[
+    staff_t = _login(client, "staff@example.com", "Staff123!").json()[
         "data"
     ]["token"]
-    res_t = _login(client, "res@example.com", "Password123").get_json()[
+    res_t = _login(client, "res@example.com", "Password123").json()[
         "data"
     ]["token"]
 
@@ -191,7 +184,7 @@ def test_admin_staff_provisioning_rbac(app_ctx):
     created = client.post(
         "/api/admin/staff", json=payload, headers=_headers(admin_t)
     )
-    assert created.status_code == 201, created.get_json()
+    assert created.status_code == 201, created.json()
     # New staff can sign in.
     assert (
         _login(client, "new.staff@example.com", "Staff123!").status_code == 200
@@ -211,7 +204,7 @@ def test_admin_staff_provisioning_rbac(app_ctx):
     # Admin can list provisioned staff.
     listed = client.get("/api/admin/staff", headers=_headers(admin_t))
     assert listed.status_code == 200
-    emails = [u["email"] for u in listed.get_json()["data"]]
+    emails = [u["email"] for u in listed.json()["data"]]
     assert "new.staff@example.com" in emails
     # Resident cannot list staff.
     assert (
@@ -220,4 +213,4 @@ def test_admin_staff_provisioning_rbac(app_ctx):
     # Provisioning writes an audit log.
     from models import AuditLog
 
-    assert AuditLog.query.filter_by(action="staff.create").count() >= 1
+    assert db.query(AuditLog).filter_by(action="staff.create").count() >= 1

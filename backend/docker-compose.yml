@@ -2,7 +2,7 @@
 # Usage (requires Docker):
 #   docker compose up -d db
 #   $env:DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/barangayflow"
-#   flask --app app db upgrade; flask --app app seed
+#   alembic upgrade head; python -m seed
 # Without Docker: install PostgreSQL 18+ locally and create database `barangayflow`.
 # If DATABASE_URL is unset, the API falls back to SQLite (dev only).
 

@@ -7,9 +7,10 @@ File bytes live in secured storage, never in these tables.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Index
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import relationship
 
-from extensions import db
+from database import Base
 
 
 def _now():
@@ -41,125 +42,125 @@ VALID_TRANSITIONS = {
 }
 
 
-class Role(db.Model):
+class Role(Base):
     __tablename__ = "roles"
 
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(50), unique=True, nullable=False)  # resident, staff, admin
-    description = db.Column(db.String(255), nullable=True)
+    id = Column(Integer, primary_key=True)
+    name = Column(String(50), unique=True, nullable=False)  # resident, staff, admin
+    description = Column(String(255), nullable=True)
 
-    users = db.relationship("User", back_populates="role")
+    users = relationship("User", back_populates="role")
 
 
-class User(db.Model):
+class User(Base):
     __tablename__ = "users"
 
-    id = db.Column(db.Integer, primary_key=True)
-    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
-    password_hash = db.Column(db.String(255), nullable=False)
-    role_id = db.Column(db.Integer, db.ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
-    is_active = db.Column(db.Boolean, nullable=False, default=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
-    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+    id = Column(Integer, primary_key=True)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    role_id = Column(Integer, ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
-    role = db.relationship("Role", back_populates="users")
-    resident_profile = db.relationship(
+    role = relationship("Role", back_populates="users")
+    resident_profile = relationship(
         "ResidentProfile", back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
-    requests = db.relationship(
+    requests = relationship(
         "DocumentRequest",
         back_populates="resident",
         foreign_keys="DocumentRequest.resident_user_id",
         cascade="all, delete-orphan",
     )
-    notifications = db.relationship(
+    notifications = relationship(
         "Notification", back_populates="user", cascade="all, delete-orphan"
     )
 
 
-class ResidentProfile(db.Model):
+class ResidentProfile(Base):
     __tablename__ = "resident_profiles"
 
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False
     )
-    full_name = db.Column(db.String(255), nullable=False)
-    address = db.Column(db.Text, nullable=False)
-    contact_number = db.Column(db.String(50), nullable=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
-    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+    full_name = Column(String(255), nullable=False)
+    address = Column(Text, nullable=False)
+    contact_number = Column(String(50), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
-    user = db.relationship("User", back_populates="resident_profile")
+    user = relationship("User", back_populates="resident_profile")
 
 
-class DocumentType(db.Model):
+class DocumentType(Base):
     __tablename__ = "document_types"
 
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(150), unique=True, nullable=False)
-    description = db.Column(db.Text, nullable=True)
-    fee_note = db.Column(db.String(255), nullable=False, default="To be confirmed")
-    processing_time_note = db.Column(db.String(255), nullable=False, default="To be confirmed")
-    pickup_note = db.Column(db.Text, nullable=True)
-    is_active = db.Column(db.Boolean, nullable=False, default=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
-    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+    id = Column(Integer, primary_key=True)
+    name = Column(String(150), unique=True, nullable=False)
+    description = Column(Text, nullable=True)
+    fee_note = Column(String(255), nullable=False, default="To be confirmed")
+    processing_time_note = Column(String(255), nullable=False, default="To be confirmed")
+    pickup_note = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
-    requirements = db.relationship(
+    requirements = relationship(
         "DocumentRequirement",
         back_populates="document_type",
         cascade="all, delete-orphan",
         order_by="DocumentRequirement.sort_order",
     )
-    requests = db.relationship("DocumentRequest", back_populates="document_type")
+    requests = relationship("DocumentRequest", back_populates="document_type")
 
 
-class DocumentRequirement(db.Model):
+class DocumentRequirement(Base):
     __tablename__ = "document_requirements"
 
-    id = db.Column(db.Integer, primary_key=True)
-    document_type_id = db.Column(
-        db.Integer, db.ForeignKey("document_types.id", ondelete="CASCADE"), nullable=False, index=True
+    id = Column(Integer, primary_key=True)
+    document_type_id = Column(
+        Integer, ForeignKey("document_types.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    label = db.Column(db.String(255), nullable=False)
-    detail = db.Column(db.String(255), nullable=True)
-    is_required = db.Column(db.Boolean, nullable=False, default=True)
-    sort_order = db.Column(db.Integer, nullable=False, default=0)
+    label = Column(String(255), nullable=False)
+    detail = Column(String(255), nullable=True)
+    is_required = Column(Boolean, nullable=False, default=True)
+    sort_order = Column(Integer, nullable=False, default=0)
 
-    document_type = db.relationship("DocumentType", back_populates="requirements")
+    document_type = relationship("DocumentType", back_populates="requirements")
 
 
-class DocumentRequest(db.Model):
+class DocumentRequest(Base):
     __tablename__ = "document_requests"
 
-    id = db.Column(db.Integer, primary_key=True)
-    reference_number = db.Column(db.String(32), unique=True, nullable=False, index=True)
-    resident_user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    id = Column(Integer, primary_key=True)
+    reference_number = Column(String(32), unique=True, nullable=False, index=True)
+    resident_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    document_type_id = db.Column(
-        db.Integer, db.ForeignKey("document_types.id", ondelete="RESTRICT"), nullable=False, index=True
+    document_type_id = Column(
+        Integer, ForeignKey("document_types.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    purpose = db.Column(db.Text, nullable=False)
-    request_type = db.Column(db.String(100), nullable=True)
-    status = db.Column(db.String(50), nullable=False, default="Submitted", index=True)
-    staff_remarks = db.Column(db.Text, nullable=True)
-    pickup_instructions = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
-    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+    purpose = Column(Text, nullable=False)
+    request_type = Column(String(100), nullable=True)
+    status = Column(String(50), nullable=False, default="Submitted", index=True)
+    staff_remarks = Column(Text, nullable=True)
+    pickup_instructions = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
-    resident = db.relationship(
+    resident = relationship(
         "User", back_populates="requests", foreign_keys=[resident_user_id]
     )
-    document_type = db.relationship("DocumentType", back_populates="requests")
-    history = db.relationship(
+    document_type = relationship("DocumentType", back_populates="requests")
+    history = relationship(
         "RequestStatusHistory",
         back_populates="request",
         cascade="all, delete-orphan",
         order_by="RequestStatusHistory.created_at",
     )
-    attachments = db.relationship(
+    attachments = relationship(
         "RequestAttachment", back_populates="request", cascade="all, delete-orphan"
     )
 
@@ -168,73 +169,73 @@ class DocumentRequest(db.Model):
     )
 
 
-class RequestStatusHistory(db.Model):
+class RequestStatusHistory(Base):
     __tablename__ = "request_status_history"
 
-    id = db.Column(db.Integer, primary_key=True)
-    request_id = db.Column(
-        db.Integer, db.ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=False, index=True
+    id = Column(Integer, primary_key=True)
+    request_id = Column(
+        Integer, ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    actor_user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    actor_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    prev_status = db.Column(db.String(50), nullable=True)
-    new_status = db.Column(db.String(50), nullable=False)
-    remarks = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+    prev_status = Column(String(50), nullable=True)
+    new_status = Column(String(50), nullable=False)
+    remarks = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
-    request = db.relationship("DocumentRequest", back_populates="history")
+    request = relationship("DocumentRequest", back_populates="history")
 
 
-class RequestAttachment(db.Model):
+class RequestAttachment(Base):
     """Metadata only. File bytes live in secured storage, never here."""
 
     __tablename__ = "request_attachments"
 
-    id = db.Column(db.Integer, primary_key=True)
-    request_id = db.Column(
-        db.Integer, db.ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=False, index=True
+    id = Column(Integer, primary_key=True)
+    request_id = Column(
+        Integer, ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    file_name = db.Column(db.String(255), nullable=False)
-    mime_type = db.Column(db.String(100), nullable=False)
-    size_bytes = db.Column(db.Integer, nullable=False)
-    storage_path = db.Column(db.String(500), nullable=False)
-    uploaded_by_user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    file_name = Column(String(255), nullable=False)
+    mime_type = Column(String(100), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    storage_path = Column(String(500), nullable=False)
+    uploaded_by_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
-    request = db.relationship("DocumentRequest", back_populates="attachments")
+    request = relationship("DocumentRequest", back_populates="attachments")
 
 
-class Notification(db.Model):
+class Notification(Base):
     __tablename__ = "notifications"
 
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    request_id = db.Column(
-        db.Integer, db.ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=True
+    request_id = Column(
+        Integer, ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=True
     )
-    title = db.Column(db.String(255), nullable=False)
-    body = db.Column(db.Text, nullable=False)
-    is_read = db.Column(db.Boolean, nullable=False, default=False)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+    title = Column(String(255), nullable=False)
+    body = Column(Text, nullable=False)
+    is_read = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
-    user = db.relationship("User", back_populates="notifications")
+    user = relationship("User", back_populates="notifications")
 
 
-class AuditLog(db.Model):
+class AuditLog(Base):
     __tablename__ = "audit_logs"
 
-    id = db.Column(db.Integer, primary_key=True)
-    actor_user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    id = Column(Integer, primary_key=True)
+    actor_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    action = db.Column(db.String(100), nullable=False, index=True)
-    request_id = db.Column(
-        db.Integer, db.ForeignKey("document_requests.id", ondelete="SET NULL"), nullable=True
+    action = Column(String(100), nullable=False, index=True)
+    request_id = Column(
+        Integer, ForeignKey("document_requests.id", ondelete="SET NULL"), nullable=True
     )
-    details = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
+    details = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)

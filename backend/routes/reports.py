@@ -6,14 +6,16 @@ Staff + admin, aggregates only — no resident PII leaves this endpoint
 
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, request
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
-from extensions import db
+from database import get_db
 from models import STATUSES, DocumentRequest, RequestStatusHistory
 from services.auth import require_roles
 
-reports_bp = Blueprint("reports", __name__, url_prefix="/api/reports")
+router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 TERMINAL = {"Completed", "Rejected", "Cancelled"}
 MAX_SPAN_DAYS = 366
@@ -23,68 +25,70 @@ def _naive(dt: datetime) -> datetime:
     return dt.replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def _as_bound(dt: datetime) -> datetime:
+def _as_bound(db: Session, dt: datetime) -> datetime:
     """Window bound matching the column type per dialect.
 
     PostgreSQL stores timestamptz: naive literals are read in the session
     timezone and silently shift the window, so bounds stay aware there.
     SQLite stores naive text: bounds stay naive for lexicographic compare.
     """
-    if db.engine.dialect.name == "postgresql":
+    try:
+        dialect = db.get_bind().dialect.name
+    except Exception:
+        dialect = "sqlite"
+    if dialect == "postgresql":
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     return _naive(dt)
 
 
-def _window():
-    """Resolve (?days | ?from&to) to (start, end) naive-UTC datetimes."""
+def _window(request: Request, db: Session):
+    """Resolve (?days | ?from&to) to (start, end) datetimes."""
+    q = request.query_params
     now = datetime.now(timezone.utc)
-    raw_from = (request.args.get("from") or "").strip()
-    raw_to = (request.args.get("to") or "").strip()
+    raw_from = (q.get("from") or "").strip()
+    raw_to = (q.get("to") or "").strip()
     if raw_from or raw_to:
         if not (raw_from and raw_to):
             return None, ("Both from and to are required (YYYY-MM-DD).", 422)
         try:
-            start = datetime.strptime(raw_from, "%Y-%m-%d").replace(
-                tzinfo=timezone.utc
-            )
-            end = datetime.strptime(raw_to, "%Y-%m-%d").replace(
-                tzinfo=timezone.utc
-            ) + timedelta(days=1)
+            start = datetime.strptime(raw_from, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            end = datetime.strptime(raw_to, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)
         except ValueError:
             return None, ("Invalid date (use YYYY-MM-DD).", 422)
         if end <= start:
             return None, ("to must be after from.", 422)
         if (end - start).days > MAX_SPAN_DAYS:
             return None, (f"Window is limited to {MAX_SPAN_DAYS} days.", 422)
-        return (_as_bound(start), _as_bound(end)), None
+        return (_as_bound(db, start), _as_bound(db, end)), None
     try:
-        days = int(request.args.get("days", 30))
+        days = int(q.get("days", 30))
     except ValueError:
         return None, ("Invalid days.", 422)
     if days < 1 or days > MAX_SPAN_DAYS:
         return None, (f"days must be 1-{MAX_SPAN_DAYS}.", 422)
     end = now
-    return (_as_bound(end - timedelta(days=days)), _as_bound(end)), None
+    return (_as_bound(db, end - timedelta(days=days)), _as_bound(db, end)), None
 
 
-@reports_bp.get("/summary")
-@require_roles("staff", "admin")
-def summary():
-    window, err = _window()
+@router.get("/summary")
+def summary(
+    request: Request,
+    _current: tuple = Depends(require_roles("staff", "admin")),
+    db: Session = Depends(get_db),
+):
+    window, err = _window(request, db)
     if err:
-        return jsonify({"success": False, "message": err[0]}), err[1]
+        return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
     start, end = window
 
     in_window = (DocumentRequest.created_at >= start) & (
         DocumentRequest.created_at < end
     )
-    received = DocumentRequest.query.filter(in_window).count()
+    received = db.query(DocumentRequest).filter(in_window).count()
 
-    by_status = {
-        s: 0 for s in STATUSES
-    }
+    by_status = {s: 0 for s in STATUSES}
     for status, count in (
-        db.session.query(DocumentRequest.status, func.count())
+        db.query(DocumentRequest.status, func.count())
         .filter(in_window)
         .group_by(DocumentRequest.status)
         .all()
@@ -96,7 +100,7 @@ def summary():
     from models import DocumentType
 
     for name, count in (
-        db.session.query(DocumentType.name, func.count())
+        db.query(DocumentType.name, func.count())
         .join(DocumentRequest, DocumentRequest.document_type_id == DocumentType.id)
         .filter(
             (DocumentRequest.created_at >= start)
@@ -111,25 +115,33 @@ def summary():
     hist_in = (RequestStatusHistory.created_at >= start) & (
         RequestStatusHistory.created_at < end
     )
-    completed = RequestStatusHistory.query.filter(
-        hist_in, RequestStatusHistory.new_status == "Completed"
-    ).count()
-    rejected = RequestStatusHistory.query.filter(
-        hist_in, RequestStatusHistory.new_status == "Rejected"
-    ).count()
+    completed = (
+        db.query(RequestStatusHistory)
+        .filter(hist_in, RequestStatusHistory.new_status == "Completed")
+        .count()
+    )
+    rejected = (
+        db.query(RequestStatusHistory)
+        .filter(hist_in, RequestStatusHistory.new_status == "Rejected")
+        .count()
+    )
 
     # Current open backlog (all-time snapshot, labelled as such).
-    outstanding = DocumentRequest.query.filter(
-        ~DocumentRequest.status.in_(TERMINAL)
-    ).count()
+    outstanding = (
+        db.query(DocumentRequest)
+        .filter(~DocumentRequest.status.in_(TERMINAL))
+        .count()
+    )
 
     # Avg processing time: Submitted(created_at) -> Completed(history) for
     # requests completed inside the window. None when no completions yet.
     avg_hours = None
     completed_sample = 0
-    completions = RequestStatusHistory.query.filter(
-        hist_in, RequestStatusHistory.new_status == "Completed"
-    ).all()
+    completions = (
+        db.query(RequestStatusHistory)
+        .filter(hist_in, RequestStatusHistory.new_status == "Completed")
+        .all()
+    )
     durations = []
     for h in completions:
         req = h.request
@@ -149,9 +161,7 @@ def summary():
         per_day[day.isoformat()] = 0
         day += timedelta(days=1)
     for day_value, count in (
-        db.session.query(
-            func.date(DocumentRequest.created_at), func.count()
-        )
+        db.query(func.date(DocumentRequest.created_at), func.count())
         .filter(in_window)
         .group_by(func.date(DocumentRequest.created_at))
         .all()
@@ -162,23 +172,19 @@ def summary():
         if key in per_day:
             per_day[key] = count
 
-    return jsonify(
-        {
-            "success": True,
-            "data": {
-                "from": start.date().isoformat(),
-                "to": last_day.isoformat(),
-                "received_total": received,
-                "by_status": by_status,
-                "by_type": by_type,
-                "completed": completed,
-                "rejected": rejected,
-                "outstanding_now": outstanding,
-                "avg_processing_hours": avg_hours,
-                "completed_sample": completed_sample,
-                "per_day": [
-                    {"date": d, "received": c} for d, c in per_day.items()
-                ],
-            },
-        }
-    )
+    return {
+        "success": True,
+        "data": {
+            "from": start.date().isoformat(),
+            "to": last_day.isoformat(),
+            "received_total": received,
+            "by_status": by_status,
+            "by_type": by_type,
+            "completed": completed,
+            "rejected": rejected,
+            "outstanding_now": outstanding,
+            "avg_processing_hours": avg_hours,
+            "completed_sample": completed_sample,
+            "per_day": [{"date": d, "received": c} for d, c in per_day.items()],
+        },
+    }

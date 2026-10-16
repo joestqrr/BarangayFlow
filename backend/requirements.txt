@@ -1,8 +1,11 @@
-Flask==3.0.3
-Flask-Cors
-Flask-SQLAlchemy
-Flask-Migrate
+fastapi
+uvicorn
+SQLAlchemy
+alembic
 psycopg2-binary
 python-dotenv
 PyJWT
+Werkzeug
+python-multipart
+httpx
 pytest

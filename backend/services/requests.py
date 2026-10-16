@@ -5,14 +5,14 @@ can never bypass these rules.
 """
 
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 
-from flask import g
-from werkzeug.utils import secure_filename
+from fastapi import UploadFile
+from sqlalchemy.orm import Session
 
 from config import Config
-from extensions import db
 from models import (
     VALID_TRANSITIONS,
     AuditLog,
@@ -30,6 +30,12 @@ ALLOWED_MIME = {
 }
 
 
+def _secure_filename(name: str) -> str:
+    name = (name or "").strip().replace("\\", "/").split("/")[-1]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip("._")
+    return name or "file"
+
+
 def max_upload_bytes() -> int:
     """Upload cap from MAX_UPLOAD_MB (default 5). Read live so staging can
     override it without a code change."""
@@ -41,6 +47,7 @@ def max_upload_bytes() -> int:
 
 def max_upload_mb() -> int:
     return max_upload_bytes() // (1024 * 1024)
+
 
 # Remarks required for these target statuses (instructions / reasons).
 REMARKS_REQUIRED = {"Needs Correction", "Rejected"}
@@ -87,8 +94,8 @@ def request_json(req: DocumentRequest, include_resident: bool = False) -> dict:
     return data
 
 
-def _record_history(req, actor_id, prev, new, remarks):
-    db.session.add(
+def _record_history(db: Session, req, actor_id, prev, new, remarks):
+    db.add(
         RequestStatusHistory(
             request_id=req.id,
             actor_user_id=actor_id,
@@ -110,7 +117,7 @@ NOTIFICATION_COPY = {
 }
 
 
-def _notify_resident(req, new_status, remarks=None):
+def _notify_resident(db: Session, req, new_status, remarks=None):
     title, body = NOTIFICATION_COPY.get(
         new_status, ("Request updated", "Your request status changed.")
     )
@@ -122,12 +129,16 @@ def _notify_resident(req, new_status, remarks=None):
         title=title,
         body=body,
     )
-    db.session.add(note)
+    db.add(note)
     return note
 
 
-def create_request(resident, document_type_id, purpose, request_type=None):
-    doc = db.session.get(DocumentType, document_type_id)
+def create_request(db: Session, resident, document_type_id, purpose, request_type=None):
+    try:
+        doc_id = int(document_type_id)
+    except (TypeError, ValueError):
+        return None, ("Document type is not available.", 404)
+    doc = db.get(DocumentType, doc_id)
     if doc is None or not doc.is_active:
         return None, ("Document type is not available.", 404)
     purpose = (purpose or "").strip()
@@ -141,16 +152,17 @@ def create_request(resident, document_type_id, purpose, request_type=None):
         request_type=(request_type or "").strip() or None,
         status="Submitted",
     )
-    db.session.add(req)
-    db.session.flush()  # assigns id for the reference number
+    db.add(req)
+    db.flush()  # assigns id for the reference number
     year = (req.created_at or datetime.now(timezone.utc)).year
     req.reference_number = make_reference(year, req.id)
-    _record_history(req, resident.id, None, "Submitted", None)
-    db.session.commit()
+    _record_history(db, req, resident.id, None, "Submitted", None)
+    db.commit()
+    db.refresh(req)
     return req, None
 
 
-def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
+def transition(db: Session, req, actor, actor_role, new_status, remarks=None, pickup_instructions=None):
     """Move a request to new_status after validating the transition map.
 
     Returns (ok, (message, http_code)) — ok False means error response.
@@ -179,10 +191,10 @@ def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
 
     prev = req.status
     req.status = new_status
-    _record_history(req, actor.id, prev, new_status, remarks)
-    note = _notify_resident(req, new_status, remarks)
-    if getattr(g, "current_role", None) in REVIEW_ROLES:
-        db.session.add(
+    _record_history(db, req, actor.id, prev, new_status, remarks)
+    note = _notify_resident(db, req, new_status, remarks)
+    if actor_role in REVIEW_ROLES:
+        db.add(
             AuditLog(
                 actor_user_id=actor.id,
                 action=f"request.{new_status.lower().replace(' ', '_')}",
@@ -190,7 +202,7 @@ def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
                 details=remarks,
             )
         )
-    db.session.commit()
+    db.commit()
     # Pluggable push/email fan-out (Phase 8). In-app delivery already
     # committed above; dispatch is best-effort and never breaks the flow.
     from services.notifications import dispatch
@@ -199,7 +211,7 @@ def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
     return True, None
 
 
-def cancel_request(req, actor, role, remarks=None):
+def cancel_request(db: Session, req, actor, role, remarks=None):
     """Cancel rules: resident from Submitted/Needs Correction (own);
     staff/admin from any non-terminal state."""
     terminal = {"Completed", "Rejected", "Cancelled"}
@@ -213,7 +225,7 @@ def cancel_request(req, actor, role, remarks=None):
                 f"Cannot cancel a request that is {req.status}.",
                 422,
             )
-    return transition(req, actor, "Cancelled", remarks)
+    return transition(db, req, actor, role, "Cancelled", remarks)
 
 
 def upload_dir() -> str:
@@ -224,15 +236,14 @@ def upload_dir() -> str:
     return path
 
 
-def save_attachment(req, file_storage, uploader_id):
-    if file_storage is None or not file_storage.filename:
+async def save_attachment(db: Session, req, file: UploadFile | None, uploader_id):
+    if file is None or not file.filename:
         return None, ("No file provided.", 422)
-    mime = file_storage.mimetype or ""
+    mime = (file.content_type or "").split(";")[0].strip()
     if mime not in ALLOWED_MIME:
         return None, ("Only JPG, PNG, or PDF files are accepted.", 422)
-    file_storage.stream.seek(0, os.SEEK_END)
-    size = file_storage.stream.tell()
-    file_storage.stream.seek(0)
+    raw = await file.read()
+    size = len(raw)
     if size <= 0:
         return None, ("Empty file.", 422)
     limit = max_upload_bytes()
@@ -241,15 +252,17 @@ def save_attachment(req, file_storage, uploader_id):
     ext = ALLOWED_MIME[mime]
     stored = f"{req.id}_{uuid.uuid4().hex}{ext}"
     dest = os.path.join(upload_dir(), stored)
-    file_storage.save(dest)
+    with open(dest, "wb") as fh:
+        fh.write(raw)
     att = RequestAttachment(
         request_id=req.id,
-        file_name=secure_filename(file_storage.filename),
+        file_name=_secure_filename(file.filename),
         mime_type=mime,
         size_bytes=size,
         storage_path=stored,
         uploaded_by_user_id=uploader_id,
     )
-    db.session.add(att)
-    db.session.commit()
+    db.add(att)
+    db.commit()
+    db.refresh(att)
     return att, None

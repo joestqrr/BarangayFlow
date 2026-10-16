@@ -1,12 +1,9 @@
-"""Phase 8 integration tests — upload cap env, dispatch seam, file round-trip.
+"""Integration tests — upload cap env, dispatch seam, file round-trip.
 
 Isolated temp DB, fictional data only.
 """
 
-import io
-
 from config import Config
-from extensions import db
 from models import DocumentType, Role, User
 from services.auth import hash_password
 from services.notifications import (
@@ -16,41 +13,40 @@ from services.notifications import (
 )
 
 
-def _seed_roles():
+def _seed_roles(db):
     roles = {}
     for name in ("resident", "staff", "admin"):
-        role = Role.query.filter_by(name=name).first()
+        role = db.query(Role).filter_by(name=name).first()
         if role is None:
             role = Role(name=name, description="test")
-            db.session.add(role)
-            db.session.flush()
+            db.add(role)
+            db.flush()
         roles[name] = role
     return roles
 
 
-def _user(email, password, role_name):
-    roles = _seed_roles()
+def _user(db, email, password, role_name):
+    roles = _seed_roles(db)
     user = User(
         email=email, password_hash=hash_password(password), role_id=roles[role_name].id
     )
-    db.session.add(user)
-    db.session.commit()
+    db.add(user)
+    db.commit()
     return user
 
 
 def _login(client, email, password):
     res = client.post("/api/auth/login", json={"email": email, "password": password})
-    assert res.status_code == 200, res.get_json()
-    return {"Authorization": f"Bearer {res.get_json()['data']['token']}"}
+    assert res.status_code == 200, res.json()
+    return {"Authorization": f"Bearer {res.json()['data']['token']}"}
 
 
-def _setup(app_ctx):
-    _user("alice@example.com", "Password123", "resident")
-    _user("staff@example.com", "Staff123!", "staff")
+def _setup(client, db):
+    _user(db, "alice@example.com", "Password123", "resident")
+    _user(db, "staff@example.com", "Staff123!", "staff")
     doc = DocumentType(name="Barangay Clearance")
-    db.session.add(doc)
-    db.session.commit()
-    client = app_ctx.test_client()
+    db.add(doc)
+    db.commit()
     return (
         client,
         _login(client, "alice@example.com", "Password123"),
@@ -60,62 +56,59 @@ def _setup(app_ctx):
 
 
 def _png(nbytes):
-    return (io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"0" * nbytes), "id.png", "image/png")
+    return ("id.png", b"\x89PNG\r\n\x1a\n" + b"0" * nbytes, "image/png")
 
 
-def test_upload_cap_reads_env(app_ctx, tmp_path):
+def test_upload_cap_reads_env(client, db, tmp_path):
     import services.requests as req_svc
 
     old_dir = req_svc.upload_dir
     old_mb = Config.MAX_UPLOAD_MB
     req_svc.upload_dir = lambda: str(tmp_path)
     try:
-        client, alice, _, doc_id = _setup(app_ctx)
+        client, alice, _, doc_id = _setup(client, db)
         rid = client.post(
             "/api/requests",
             headers=alice,
             json={"document_type_id": doc_id, "purpose": "Cap check"},
-        ).get_json()["data"]["id"]
+        ).json()["data"]["id"]
 
         # Default cap is 5 MB: 6 MB rejected with the default message.
         big = client.post(
             f"/api/requests/{rid}/attachments",
             headers=alice,
-            data={"file": _png(6 * 1024 * 1024)},
-            content_type="multipart/form-data",
+            files={"file": _png(6 * 1024 * 1024)},
         )
         assert big.status_code == 413
-        assert "5 MB" in big.get_json()["message"]
+        assert "5 MB" in big.json()["message"]
 
         # Staging override to 1 MB is honored without a code change.
         Config.MAX_UPLOAD_MB = 1
         over = client.post(
             f"/api/requests/{rid}/attachments",
             headers=alice,
-            data={"file": _png(2 * 1024 * 1024)},
-            content_type="multipart/form-data",
+            files={"file": _png(2 * 1024 * 1024)},
         )
         assert over.status_code == 413
-        assert "1 MB" in over.get_json()["message"]
+        assert "1 MB" in over.json()["message"]
         under = client.post(
             f"/api/requests/{rid}/attachments",
             headers=alice,
-            data={"file": _png(100)},
-            content_type="multipart/form-data",
+            files={"file": _png(100)},
         )
-        assert under.status_code == 201, under.get_json()
+        assert under.status_code == 201, under.json()
     finally:
         req_svc.upload_dir = old_dir
         Config.MAX_UPLOAD_MB = old_mb
 
 
-def test_dispatch_seam_pluggable(app_ctx):
-    client, alice, staff, doc_id = _setup(app_ctx)
+def test_dispatch_seam_pluggable(client, db):
+    client, alice, staff, doc_id = _setup(client, db)
     rid = client.post(
         "/api/requests",
         headers=alice,
         json={"document_type_id": doc_id, "purpose": "Dispatch check"},
-    ).get_json()["data"]["id"]
+    ).json()["data"]["id"]
 
     received = []
 
@@ -164,7 +157,7 @@ def test_dispatch_seam_pluggable(app_ctx):
                 "pickup_instructions": "Window 3.",
             },
         )
-        assert res.status_code == 200, res.get_json()
+        assert res.status_code == 200, res.json()
     finally:
         clear_providers()
 
@@ -177,34 +170,33 @@ def test_dispatch_seam_pluggable(app_ctx):
     dispatch(object())  # no providers: safe no-op path is covered above
 
 
-def test_attachment_bytes_round_trip(app_ctx, tmp_path):
+def test_attachment_bytes_round_trip(client, db, tmp_path):
     """Joint-integration proof: resident bytes == staff-downloaded bytes."""
     import services.requests as req_svc
 
     old = req_svc.upload_dir
     req_svc.upload_dir = lambda: str(tmp_path)
     try:
-        client, alice, staff, doc_id = _setup(app_ctx)
+        client, alice, staff, doc_id = _setup(client, db)
         rid = client.post(
             "/api/requests",
             headers=alice,
             json={"document_type_id": doc_id, "purpose": "Round trip"},
-        ).get_json()["data"]["id"]
+        ).json()["data"]["id"]
         payload = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
         up = client.post(
             f"/api/requests/{rid}/attachments",
             headers=alice,
-            data={"file": (io.BytesIO(payload), "id.png", "image/png")},
-            content_type="multipart/form-data",
+            files={"file": ("id.png", payload, "image/png")},
         )
-        assert up.status_code == 201, up.get_json()
-        aid = up.get_json()["data"]["id"]
+        assert up.status_code == 201, up.json()
+        aid = up.json()["data"]["id"]
         for headers in (alice, staff):
             dl = client.get(
                 f"/api/requests/{rid}/attachments/{aid}/download",
                 headers=headers,
             )
             assert dl.status_code == 200
-            assert dl.data == payload
+            assert dl.content == payload
     finally:
         req_svc.upload_dir = old

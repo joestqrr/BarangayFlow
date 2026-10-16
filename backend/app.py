@@ -1,91 +1,131 @@
-"""BarangayFlow Flask API — Phase 4 with auth + RBAC.
+"""BarangayFlow FastAPI API — Phase 4+ with auth + RBAC.
 
 Run from backend/ folder:
     pip install -r requirements.txt
-    flask --app app db upgrade
-    flask --app app seed
-    python app.py
+    alembic upgrade head
+    python -m seed  (or: uvicorn app:app --reload)
+    uvicorn app:app --host 0.0.0.0 --port 5000 --reload
 
 Health check:
     GET http://localhost:5000/api/health
+    Docs: http://localhost:5000/docs
 """
 
-from flask import Flask, jsonify
-from flask_cors import CORS
 from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from config import Config
-from extensions import db, migrate
 
 load_dotenv()
 
 
-def create_app():
-    app = Flask(__name__)
-    app.config.from_object(Config)
+def _cors_origins():
+    raw = (Config.CORS_ORIGINS or "*").strip()
+    if raw == "*":
+        return ["*"]
+    return [o.strip() for o in raw.split(",") if o.strip()]
 
-    CORS(app, origins=app.config["CORS_ORIGINS"].split(",") if app.config["CORS_ORIGINS"] != "*" else "*")
 
-    db.init_app(app)
-    migrate.init_app(app, db)
+def create_app() -> FastAPI:
+    app = FastAPI(title="BarangayFlow API", version="6.0.0")
 
-    # Import models so Flask-Migrate sees them.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Import models so metadata is registered for init_db / alembic.
     import models  # noqa: F401
 
-    from routes.admin import admin_bp
-    from routes.auth import auth_bp
-    from routes.document_types import doc_types_bp
-    from routes.health import health_bp
-    from routes.notifications import notifications_bp
-    from routes.reports import reports_bp
-    from routes.requests import requests_bp
-    from routes.staff import staff_bp
+    from routes.admin import router as admin_router
+    from routes.auth import router as auth_router
+    from routes.document_types import router as doc_types_router
+    from routes.health import router as health_router
+    from routes.notifications import router as notifications_router
+    from routes.reports import router as reports_router
+    from routes.requests import router as requests_router
+    from routes.staff import router as staff_router
 
-    # Blueprints (notifications: in-app authoritative, push/email pluggable
+    # Routers (notifications: in-app authoritative, push/email pluggable
     # via services/notifications.py — nothing paid wired by default)
-    app.register_blueprint(health_bp)
-    app.register_blueprint(auth_bp)
-    app.register_blueprint(admin_bp)
-    app.register_blueprint(doc_types_bp)
-    app.register_blueprint(requests_bp)
-    app.register_blueprint(staff_bp)
-    app.register_blueprint(reports_bp)
-    app.register_blueprint(notifications_bp)
+    for r in (
+        health_router,
+        auth_router,
+        admin_router,
+        doc_types_router,
+        requests_router,
+        staff_router,
+        reports_router,
+        notifications_router,
+    ):
+        app.include_router(r)
 
-    @app.after_request
-    def _security_headers(resp):
-        """Baseline headers (Phase 9). HTTPS/HSTS terminate at staging."""
-        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-        resp.headers.setdefault("X-Frame-Options", "DENY")
-        resp.headers.setdefault("Referrer-Policy", "no-referrer")
-        return resp
+    from services.auth import AuthError
+    from services.rate_limit import RateLimitError
 
-    @app.cli.command("init-db")
-    def init_db():
-        """Create all tables (dev shortcut; use flask db migrate/upgrade for changes)."""
-        db.create_all()
-        print("tables created")
+    @app.exception_handler(AuthError)
+    async def _auth_handler(_request: Request, exc: AuthError):
+        return JSONResponse(
+            {"success": False, "message": exc.message},
+            status_code=exc.status_code,
+        )
 
-    @app.cli.command("seed")
-    def seed():
-        """Insert fictional roles/users/document types for demo."""
-        from seed import seed_all
+    @app.exception_handler(RateLimitError)
+    async def _rate_limit_handler(_request: Request, exc: RateLimitError):
+        return JSONResponse(
+            {"success": False, "message": exc.message}, status_code=429
+        )
 
-        result = seed_all()
-        print(f"seeded: {result}")
+    @app.middleware("http")
+    async def _hardening(request: Request, call_next):
+        # Cap every request body (uploads + 2 MB headroom so multipart
+        # framing never masks the service's precise 413 message).
+        try:
+            max_len = int(getattr(Config, "MAX_CONTENT_LENGTH", 0)) or 0
+        except (TypeError, ValueError):
+            max_len = 0
+        if max_len:
+            clen = request.headers.get("content-length")
+            try:
+                if clen is not None and int(clen) > max_len:
+                    return JSONResponse(
+                        {"success": False, "message": "Request is too large."},
+                        status_code=413,
+                    )
+            except ValueError:
+                pass
+        response = await call_next(request)
+        # Baseline headers (Phase 9). HTTPS/HSTS terminate at staging.
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
 
-    @app.errorhandler(404)
-    def not_found(_e):
-        return jsonify({"success": False, "message": "Not found"}), 404
+    @app.exception_handler(404)
+    async def _not_found(_request: Request, _exc):
+        return JSONResponse(
+            {"success": False, "message": "Not found"}, status_code=404
+        )
 
-    @app.errorhandler(413)
-    def too_large(_e):
-        return jsonify({"success": False, "message": "Request is too large."}), 413
-
-    @app.errorhandler(500)
-    def server_error(_e):
+    @app.exception_handler(500)
+    async def _server_error(_request: Request, _exc):
         # Never leak sensitive details or PII in logs/responses.
-        return jsonify({"success": False, "message": "Internal server error"}), 500
+        return JSONResponse(
+            {"success": False, "message": "Internal server error"},
+            status_code=500,
+        )
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return {
+            "success": True,
+            "message": "BarangayFlow API (FastAPI). See /api/health.",
+        }
 
     return app
 
@@ -93,13 +133,12 @@ def create_app():
 app = create_app()
 
 
-@app.get("/")
-def index():
-    return jsonify({
-        "success": True,
-        "message": "BarangayFlow API (Phase 4). See /api/health.",
-    })
-
-
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=(Config.FLASK_ENV == "development"))
+    import uvicorn
+
+    uvicorn.run(
+        "app:app",
+        host="0.0.0.0",
+        port=5000,
+        reload=(Config.FLASK_ENV == "development"),
+    )

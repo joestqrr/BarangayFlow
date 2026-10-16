@@ -1,26 +1,35 @@
-"""Authentication service: password hashing, JWT, and RBAC guards.
+"""Authentication service: password hashing, JWT, and RBAC dependencies.
 
-- Hashing uses Werkzeug's scrypt (a suitable password-hashing algorithm;
-  no extra dependency beyond Flask).
+- Hashing uses Werkzeug's scrypt (same as the Flask version, so existing
+  password hashes keep verifying after the FastAPI port).
 - Tokens are HS256 JWTs carrying sub (user id) + role + expiry.
-- Every sensitive route must use require_auth / require_roles.
+- Every sensitive route must depend on get_current_user / require_roles.
   Hiding UI elements in Flutter is never a substitute.
 """
 
 import re
 from datetime import datetime, timedelta, timezone
-from functools import wraps
 
 import jwt
-from flask import g, jsonify, request
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import Config
-from extensions import db
+from database import get_db
 from models import User
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LEN = 8
+
+
+class AuthError(Exception):
+    """Raised by auth dependencies; rendered as {"success": False, ...}."""
+
+    def __init__(self, message: str, status_code: int = 401):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 def hash_password(password: str) -> str:
@@ -60,7 +69,7 @@ def validate_password(password: str) -> str | None:
     return None
 
 
-def _bearer_token() -> str | None:
+def _bearer_token(request: Request) -> str | None:
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         token = auth[7:].strip()
@@ -68,48 +77,42 @@ def _bearer_token() -> str | None:
     return None
 
 
-def _unauthorized(message: str):
-    return jsonify({"success": False, "message": message}), 401
+def get_current_user(
+    request: Request, db: Session = Depends(get_db)
+) -> tuple[User, str]:
+    """Require a valid, non-expired JWT for an active user.
 
-
-def require_auth(fn):
-    """Require a valid, non-expired JWT for an active user."""
-
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        token = _bearer_token()
-        if not token:
-            return _unauthorized("Authentication required.")
-        try:
-            payload = decode_token(token)
-        except jwt.ExpiredSignatureError:
-            return _unauthorized("Session expired. Please sign in again.")
-        except jwt.InvalidTokenError:
-            return _unauthorized("Invalid session. Please sign in again.")
-        user = db.session.get(User, int(payload["sub"]))
-        if user is None or not user.is_active:
-            return _unauthorized("Account is not active.")
-        g.current_user = user
-        g.current_role = payload.get("role") or user.role.name
-        return fn(*args, **kwargs)
-
-    return wrapper
+    Returns (user, role). Raises AuthError -> 401 JSON envelope.
+    """
+    token = _bearer_token(request)
+    if not token:
+        raise AuthError("Authentication required.", 401)
+    try:
+        payload = decode_token(token)
+    except jwt.ExpiredSignatureError:
+        raise AuthError("Session expired. Please sign in again.", 401)
+    except jwt.InvalidTokenError:
+        raise AuthError("Invalid session. Please sign in again.", 401)
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise AuthError("Invalid session. Please sign in again.", 401)
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        raise AuthError("Account is not active.", 401)
+    role = payload.get("role") or user.role.name
+    return user, role
 
 
 def require_roles(*roles: str):
     """Require one of the given roles (checked server-side from the token)."""
 
-    def decorator(fn):
-        @wraps(fn)
-        @require_auth
-        def wrapper(*args, **kwargs):
-            if g.current_role not in roles:
-                return (
-                    jsonify({"success": False, "message": "Forbidden."}),
-                    403,
-                )
-            return fn(*args, **kwargs)
+    def guard(
+        request: Request, db: Session = Depends(get_db)
+    ) -> tuple[User, str]:
+        user, role = get_current_user(request, db)
+        if role not in roles:
+            raise AuthError("Forbidden.", 403)
+        return user, role
 
-        return wrapper
-
-    return decorator
+    return guard

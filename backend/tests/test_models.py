@@ -1,9 +1,8 @@
-"""Phase 3 model tests — isolated temp SQLite DB, fictional data only."""
+"""Model tests — isolated temp SQLite DB, fictional data only."""
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from extensions import db
 from models import (
     VALID_TRANSITIONS,
     DocumentRequest,
@@ -14,27 +13,27 @@ from models import (
 )
 
 
-def _role(name="resident"):
-    role = Role.query.filter_by(name=name).first()
+def _role(db, name="resident"):
+    role = db.query(Role).filter_by(name=name).first()
     if role is None:
         role = Role(name=name, description="test")
-        db.session.add(role)
-        db.session.flush()
+        db.add(role)
+        db.flush()
     return role
 
 
-def test_unique_email_and_reference(app_ctx):
-    _role()
+def test_unique_email_and_reference(db):
+    _role(db)
     u = User(email="phase3a@example.com", password_hash="x", role_id=1)
-    db.session.add(u)
-    db.session.flush()
-    db.session.add(
+    db.add(u)
+    db.flush()
+    db.add(
         ResidentProfile(user_id=u.id, full_name="A", address="Addr")
     )
     dt = DocumentType(name="Phase3 Test Clearance")
-    db.session.add(dt)
-    db.session.flush()
-    db.session.add(
+    db.add(dt)
+    db.flush()
+    db.add(
         DocumentRequest(
             reference_number="BF-2026-000001",
             resident_user_id=u.id,
@@ -43,10 +42,10 @@ def test_unique_email_and_reference(app_ctx):
             status="Submitted",
         )
     )
-    db.session.commit()
+    db.commit()
     # Duplicate reference must fail.
     with pytest.raises(IntegrityError):
-        db.session.add(
+        db.add(
             DocumentRequest(
                 reference_number="BF-2026-000001",
                 resident_user_id=u.id,
@@ -55,8 +54,8 @@ def test_unique_email_and_reference(app_ctx):
                 status="Submitted",
             )
         )
-        db.session.commit()
-    db.session.rollback()
+        db.commit()
+    db.rollback()
 
 
 def test_transition_map_matches_requirements():

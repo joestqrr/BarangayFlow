@@ -4,16 +4,18 @@ Creating/editing is admin-only (per docs/requirements.md section 2);
 staff see the read-only catalog unless an admin authorizes changes.
 """
 
-from flask import Blueprint, jsonify, request
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
-from extensions import db
+from database import get_db
 from models import DocumentRequirement, DocumentType
-from services.auth import require_auth, require_roles
+from services.auth import get_current_user, require_roles
 
-doc_types_bp = Blueprint("doc_types", __name__, url_prefix="/api/document-types")
+router = APIRouter(prefix="/api/document-types", tags=["document-types"])
 
 
-def _type_json(doc: DocumentType, with_requirements: bool = False) -> dict:
+def _type_json(db: Session, doc: DocumentType, with_requirements: bool = False) -> dict:
     data = {
         "id": doc.id,
         "name": doc.name,
@@ -24,7 +26,8 @@ def _type_json(doc: DocumentType, with_requirements: bool = False) -> dict:
     }
     if with_requirements:
         reqs = (
-            DocumentRequirement.query.filter_by(document_type_id=doc.id)
+            db.query(DocumentRequirement)
+            .filter_by(document_type_id=doc.id)
             .order_by(DocumentRequirement.sort_order)
             .all()
         )
@@ -35,24 +38,30 @@ def _type_json(doc: DocumentType, with_requirements: bool = False) -> dict:
     return data
 
 
-@doc_types_bp.get("")
-@require_auth
-def list_types():
+@router.get("")
+def list_types(
+    _current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     docs = (
-        DocumentType.query.filter_by(is_active=True)
+        db.query(DocumentType)
+        .filter_by(is_active=True)
         .order_by(DocumentType.name)
         .all()
     )
-    return jsonify({"success": True, "data": [_type_json(d) for d in docs]})
+    return {"success": True, "data": [_type_json(db, d) for d in docs]}
 
 
-@doc_types_bp.get("/<int:doc_id>")
-@require_auth
-def get_type(doc_id: int):
-    doc = db.session.get(DocumentType, doc_id)
+@router.get("/{doc_id}")
+def get_type(
+    doc_id: int,
+    _current: tuple = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    doc = db.get(DocumentType, doc_id)
     if doc is None or not doc.is_active:
-        return jsonify({"success": False, "message": "Not found."}), 404
-    return jsonify({"success": True, "data": _type_json(doc, True)})
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
+    return {"success": True, "data": _type_json(db, doc, True)}
 
 
 def _parse_requirements(raw) -> tuple[list | None, str | None]:
@@ -78,10 +87,10 @@ def _parse_requirements(raw) -> tuple[list | None, str | None]:
     return items, None
 
 
-def _replace_requirements(doc: DocumentType, items: list) -> None:
-    DocumentRequirement.query.filter_by(document_type_id=doc.id).delete()
+def _replace_requirements(db: Session, doc: DocumentType, items: list) -> None:
+    db.query(DocumentRequirement).filter_by(document_type_id=doc.id).delete()
     for i, entry in enumerate(items):
-        db.session.add(
+        db.add(
             DocumentRequirement(
                 document_type_id=doc.id,
                 label=entry["label"],
@@ -92,24 +101,33 @@ def _replace_requirements(doc: DocumentType, items: list) -> None:
         )
 
 
-@doc_types_bp.post("")
-@require_roles("admin")
-def create_type():
+async def _json_body(request: Request) -> dict:
+    try:
+        data = await request.json()
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@router.post("")
+async def create_type(
+    request: Request,
+    _current: tuple = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
     """Admin-only: add a document type with optional requirements."""
-    data = request.get_json(silent=True) or {}
+    data = await _json_body(request)
     name = (data.get("name") or "").strip()
     if not name:
-        return jsonify({"success": False, "message": "Name is required."}), 422
-    if DocumentType.query.filter_by(name=name).first():
-        return (
-            jsonify(
-                {"success": False, "message": "Document type already exists."}
-            ),
-            409,
+        return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
+    if db.query(DocumentType).filter_by(name=name).first():
+        return JSONResponse(
+            {"success": False, "message": "Document type already exists."},
+            status_code=409,
         )
     reqs, err = _parse_requirements(data.get("requirements"))
     if err:
-        return jsonify({"success": False, "message": err}), 422
+        return JSONResponse({"success": False, "message": err}, status_code=422)
 
     doc = DocumentType(
         name=name,
@@ -120,43 +138,44 @@ def create_type():
         pickup_note=(data.get("pickup_note") or "").strip() or None,
         is_active=bool(data.get("is_active", True)),
     )
-    db.session.add(doc)
-    db.session.flush()
+    db.add(doc)
+    db.flush()
     if reqs is not None:
-        _replace_requirements(doc, reqs)
-    db.session.commit()
-    return (
-        jsonify(
-            {
-                "success": True,
-                "message": "Document type created.",
-                "data": _type_json(doc, True),
-            }
-        ),
-        201,
+        _replace_requirements(db, doc, reqs)
+    db.commit()
+    db.refresh(doc)
+    return JSONResponse(
+        {
+            "success": True,
+            "message": "Document type created.",
+            "data": _type_json(db, doc, True),
+        },
+        status_code=201,
     )
 
 
-@doc_types_bp.patch("/<int:doc_id>")
-@require_roles("admin")
-def update_type(doc_id: int):
+@router.patch("/{doc_id}")
+async def update_type(
+    doc_id: int,
+    request: Request,
+    _current: tuple = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
     """Admin-only: edit notes, toggle active, or replace requirements."""
-    doc = db.session.get(DocumentType, doc_id)
+    doc = db.get(DocumentType, doc_id)
     if doc is None:
-        return jsonify({"success": False, "message": "Not found."}), 404
-    data = request.get_json(silent=True) or {}
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
+    data = await _json_body(request)
 
     if "name" in data:
         name = (data.get("name") or "").strip()
         if not name:
-            return jsonify({"success": False, "message": "Name is required."}), 422
-        clash = DocumentType.query.filter_by(name=name).first()
+            return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
+        clash = db.query(DocumentType).filter_by(name=name).first()
         if clash is not None and clash.id != doc.id:
-            return (
-                jsonify(
-                    {"success": False, "message": "Document type already exists."}
-                ),
-                409,
+            return JSONResponse(
+                {"success": False, "message": "Document type already exists."},
+                status_code=409,
             )
         doc.name = name
     for field in ("description", "pickup_note"):
@@ -171,13 +190,12 @@ def update_type(doc_id: int):
     if "requirements" in data:
         reqs, err = _parse_requirements(data.get("requirements"))
         if err:
-            return jsonify({"success": False, "message": err}), 422
-        _replace_requirements(doc, reqs or [])
-    db.session.commit()
-    return jsonify(
-        {
-            "success": True,
-            "message": "Document type updated.",
-            "data": _type_json(doc, True),
-        }
-    )
+            return JSONResponse({"success": False, "message": err}, status_code=422)
+        _replace_requirements(db, doc, reqs or [])
+    db.commit()
+    db.refresh(doc)
+    return {
+        "success": True,
+        "message": "Document type updated.",
+        "data": _type_json(db, doc, True),
+    }

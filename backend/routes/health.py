@@ -1,18 +1,24 @@
 """Health check — used by Phase 0 exit criteria and future CI."""
 
-from flask import Blueprint, jsonify
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from extensions import db
+from database import get_db
 
-health_bp = Blueprint("health", __name__, url_prefix="/api")
+router = APIRouter(prefix="/api", tags=["health"])
 
 
-@health_bp.get("/health")
-def health():
+@router.get("/health")
+def health(db: Session = Depends(get_db)):
     try:
-        db.session.execute(text("SELECT 1"))
+        db.execute(text("SELECT 1"))
         db_status = "up"
     except Exception:
         db_status = "down"
-    return jsonify({"success": True, "message": "ok", "data": {"service": "barangayflow-api", "phase": 6, "db": db_status}}), 200
+    return JSONResponse(
+        {"success": True, "message": "ok",
+         "data": {"service": "barangayflow-api", "phase": 6, "db": db_status}},
+        status_code=200,
+    )

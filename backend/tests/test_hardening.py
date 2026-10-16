@@ -1,47 +1,46 @@
-"""Phase 9 hardening tests — rate limits, headers, body cap, staff mgmt."""
+"""Hardening tests — rate limits, headers, body cap, staff mgmt."""
 
-from extensions import db
+from config import Config
 from models import AuditLog, Role, User
 from services.auth import hash_password
 from services.rate_limit import reset_limiter
 
 
-def _seed_roles():
+def _seed_roles(db):
     roles = {}
     for name in ("resident", "staff", "admin"):
-        role = Role.query.filter_by(name=name).first()
+        role = db.query(Role).filter_by(name=name).first()
         if role is None:
             role = Role(name=name, description="test")
-            db.session.add(role)
-            db.session.flush()
+            db.add(role)
+            db.flush()
         roles[name] = role
     return roles
 
 
-def _user(email, password, role_name, active=True):
-    roles = _seed_roles()
+def _user(db, email, password, role_name, active=True):
+    roles = _seed_roles(db)
     user = User(
         email=email,
         password_hash=hash_password(password),
         role_id=roles[role_name].id,
         is_active=active,
     )
-    db.session.add(user)
-    db.session.commit()
+    db.add(user)
+    db.commit()
     return user
 
 
 def _login(client, email, password):
     res = client.post("/api/auth/login", json={"email": email, "password": password})
-    assert res.status_code == 200, res.get_json()
-    return {"Authorization": f"Bearer {res.get_json()['data']['token']}"}
+    assert res.status_code == 200, res.json()
+    return {"Authorization": f"Bearer {res.json()['data']['token']}"}
 
 
-def _setup(app_ctx):
-    _user("res@example.com", "Password123", "resident")
-    _user("staff@example.com", "Staff123!", "staff")
-    _user("admin@example.com", "Admin123!", "admin")
-    client = app_ctx.test_client()
+def _setup(client, db):
+    _user(db, "res@example.com", "Password123", "resident")
+    _user(db, "staff@example.com", "Staff123!", "staff")
+    _user(db, "admin@example.com", "Admin123!", "admin")
     return (
         client,
         _login(client, "res@example.com", "Password123"),
@@ -50,44 +49,52 @@ def _setup(app_ctx):
     )
 
 
-def test_auth_rate_limit(app_ctx):
-    client, _, _, _ = _setup(app_ctx)
-    app_ctx.config["RATELIMIT_AUTH_PER_MINUTE"] = 2
+def test_auth_rate_limit(client, db):
+    client, _, _, _ = _setup(client, db)
+    old = Config.RATELIMIT_AUTH_PER_MINUTE
+    Config.RATELIMIT_AUTH_PER_MINUTE = 2
     reset_limiter()
-    bad = {"email": "nobody@example.com", "password": "WrongPass1"}
-    assert client.post("/api/auth/login", json=bad).status_code == 401
-    assert client.post("/api/auth/login", json=bad).status_code == 401
-    limited = client.post("/api/auth/login", json=bad)
-    assert limited.status_code == 429
-    assert limited.get_json()["success"] is False
-    # Counter reset restores access (and other scopes are independent).
-    reset_limiter()
-    assert client.post("/api/auth/login", json=bad).status_code == 401
-    app_ctx.config["RATELIMIT_AUTH_PER_MINUTE"] = 30
+    try:
+        bad = {"email": "nobody@example.com", "password": "WrongPass1"}
+        assert client.post("/api/auth/login", json=bad).status_code == 401
+        assert client.post("/api/auth/login", json=bad).status_code == 401
+        limited = client.post("/api/auth/login", json=bad)
+        assert limited.status_code == 429
+        assert limited.json()["success"] is False
+        # Counter reset restores access (and other scopes are independent).
+        reset_limiter()
+        assert client.post("/api/auth/login", json=bad).status_code == 401
+    finally:
+        Config.RATELIMIT_AUTH_PER_MINUTE = old
+        reset_limiter()
 
 
-def test_security_headers_and_body_cap(app_ctx):
-    client, res_h, _, _ = _setup(app_ctx)
+def test_security_headers_and_body_cap(client, db):
+    client, res_h, _, _ = _setup(client, db)
     res = client.get("/api/health")
-    assert res.headers.get("X-Content-Type-Options") == "nosniff"
-    assert res.headers.get("X-Frame-Options") == "DENY"
-    assert res.headers.get("Referrer-Policy") == "no-referrer"
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("referrer-policy") == "no-referrer"
 
-    app_ctx.config["MAX_CONTENT_LENGTH"] = 100
-    big = client.post(
-        "/api/requests",
-        headers=res_h,
-        json={"document_type_id": 1, "purpose": "x" * 500},
-    )
-    assert big.status_code == 413
-    assert big.get_json()["success"] is False
+    old = Config.MAX_CONTENT_LENGTH
+    Config.MAX_CONTENT_LENGTH = 100
+    try:
+        big = client.post(
+            "/api/requests",
+            headers=res_h,
+            json={"document_type_id": 1, "purpose": "x" * 500},
+        )
+        assert big.status_code == 413
+        assert big.json()["success"] is False
+    finally:
+        Config.MAX_CONTENT_LENGTH = old
 
 
-def test_staff_update_guards(app_ctx):
-    client, res_h, staff_h, admin_h = _setup(app_ctx)
-    staff = User.query.filter_by(email="staff@example.com").first()
-    admin = User.query.filter_by(email="admin@example.com").first()
-    resident = User.query.filter_by(email="res@example.com").first()
+def test_staff_update_guards(client, db):
+    client, res_h, staff_h, admin_h = _setup(client, db)
+    staff = db.query(User).filter_by(email="staff@example.com").first()
+    admin = db.query(User).filter_by(email="admin@example.com").first()
+    resident = db.query(User).filter_by(email="res@example.com").first()
 
     # Callers: residents and staff are forbidden, anonymous unauthorized.
     assert (
@@ -144,13 +151,13 @@ def test_staff_update_guards(app_ctx):
     promo = client.patch(
         f"/api/admin/staff/{staff.id}", json={"role": "admin"}, headers=admin_h
     )
-    assert promo.status_code == 200, promo.get_json()
-    assert promo.get_json()["data"]["role"] == "admin"
+    assert promo.status_code == 200, promo.json()
+    assert promo.json()["data"]["role"] == "admin"
     off = client.patch(
         f"/api/admin/staff/{staff.id}", json={"is_active": False}, headers=admin_h
     )
     assert off.status_code == 200
-    assert off.get_json()["data"]["is_active"] is False
+    assert off.json()["data"]["is_active"] is False
     assert (
         client.post(
             "/api/auth/login",
@@ -164,18 +171,18 @@ def test_staff_update_guards(app_ctx):
         headers=admin_h,
     )
     assert on.status_code == 200
-    assert AuditLog.query.filter_by(action="staff.update").count() >= 2
+    assert db.query(AuditLog).filter_by(action="staff.update").count() >= 2
 
 
-def test_admin_settings_readout(app_ctx):
-    client, res_h, staff_h, admin_h = _setup(app_ctx)
+def test_admin_settings_readout(client, db):
+    client, res_h, staff_h, admin_h = _setup(client, db)
     assert client.get("/api/admin/settings").status_code == 401
     assert client.get("/api/admin/settings", headers=res_h).status_code == 403
     assert client.get("/api/admin/settings", headers=staff_h).status_code == 403
 
     res = client.get("/api/admin/settings", headers=admin_h)
-    assert res.status_code == 200, res.get_json()
-    data = res.get_json()["data"]
+    assert res.status_code == 200, res.json()
+    data = res.json()["data"]
     assert set(data) == {
         "max_upload_mb",
         "jwt_expires_hours",
@@ -183,4 +190,4 @@ def test_admin_settings_readout(app_ctx):
         "flask_env",
         "rate_limit_auth_per_minute",
     }
-    assert "secret" not in res.get_data(as_text=True).lower()
+    assert "secret" not in res.text.lower()

@@ -1,21 +1,21 @@
-"""Route blueprints. Import each domain blueprint here."""
+"""Route routers. Import each domain router here."""
 
-from routes.admin import admin_bp
-from routes.auth import auth_bp
-from routes.document_types import doc_types_bp
-from routes.health import health_bp
-from routes.notifications import notifications_bp
-from routes.reports import reports_bp
-from routes.requests import requests_bp
-from routes.staff import staff_bp
+from routes.admin import router as admin_router
+from routes.auth import router as auth_router
+from routes.document_types import router as doc_types_router
+from routes.health import router as health_router
+from routes.notifications import router as notifications_router
+from routes.reports import router as reports_router
+from routes.requests import router as requests_router
+from routes.staff import router as staff_router
 
 __all__ = [
-    "admin_bp",
-    "auth_bp",
-    "doc_types_bp",
-    "health_bp",
-    "notifications_bp",
-    "reports_bp",
-    "requests_bp",
-    "staff_bp",
+    "admin_router",
+    "auth_router",
+    "doc_types_router",
+    "health_router",
+    "notifications_router",
+    "reports_router",
+    "requests_router",
+    "staff_router",
 ]
