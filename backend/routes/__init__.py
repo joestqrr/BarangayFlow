@@ -6,6 +6,7 @@ from routes.document_types import doc_types_bp
 from routes.health import health_bp
 from routes.notifications import notifications_bp
 from routes.requests import requests_bp
+from routes.staff import staff_bp
 
 __all__ = [
     "admin_bp",
@@ -14,4 +15,5 @@ __all__ = [
     "health_bp",
     "notifications_bp",
     "requests_bp",
+    "staff_bp",
 ]

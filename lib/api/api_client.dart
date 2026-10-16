@@ -106,4 +106,24 @@ class ApiClient {
     final res = await http.Response.fromStream(streamed);
     return _decode(res);
   }
+
+  /// Authenticated file download (staff attachment review). Returns raw bytes;
+  /// callers save them via `saveBytes` in `file_download.dart`.
+  Future<List<int>> downloadBytes(String path) async {
+    final res = await http.get(
+      Uri.parse('$baseUrl$path'),
+      headers: _headers(json: false),
+    );
+    if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
+    dynamic body;
+    try {
+      body = res.body.isEmpty ? {} : jsonDecode(res.body);
+    } catch (_) {
+      body = {};
+    }
+    final message = (body is Map && body['message'] is String)
+        ? body['message'] as String
+        : 'Download failed (${res.statusCode}).';
+    throw ApiException(message, res.statusCode);
+  }
 }
