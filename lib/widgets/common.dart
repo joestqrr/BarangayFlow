@@ -1,8 +1,7 @@
-// Shared small widgets copied from prototype (Button, TextField, StatusChip,
+// Shared small widgets copied from prototype (Button, TextField,
 // Logo, Eyebrow, PersonaSwitch). Student-readable, one file.
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import '../data/mock_data.dart';
 import '../theme/app_tokens.dart';
 
 class Eyebrow extends StatelessWidget {
@@ -123,60 +122,6 @@ class FlowField extends StatelessWidget {
           decoration: InputDecoration(hintText: hint),
         ),
       ],
-    );
-  }
-}
-
-class StatusChip extends StatelessWidget {
-  const StatusChip(this.status, {super.key});
-  final ReqStatus status;
-  @override
-  Widget build(BuildContext context) {
-    Color fg;
-    Color bg;
-    bool outlined = false;
-    switch (status) {
-      case ReqStatus.submitted:
-        fg = AppTokens.primary;
-        bg = AppTokens.primarySoft;
-        break;
-      case ReqStatus.underReview:
-      case ReqStatus.processing:
-        fg = AppTokens.orange;
-        bg = AppTokens.orangeSoft;
-        break;
-      case ReqStatus.needsCorrection:
-        fg = AppTokens.orange;
-        bg = Colors.white;
-        outlined = true;
-        break;
-      case ReqStatus.readyForPickup:
-        fg = AppTokens.green;
-        bg = AppTokens.greenSoft;
-        break;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(16),
-        border: outlined ? Border.all(color: fg) : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (status == ReqStatus.needsCorrection)
-            Icon(Icons.priority_high, size: 14, color: fg),
-          Text(
-            status.label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: fg,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

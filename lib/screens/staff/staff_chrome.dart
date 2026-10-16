@@ -1,20 +1,29 @@
-// Staff chrome: sidebar + header + data table, prototype copy.
+// Staff chrome: sidebar + header + API-driven data table.
 import 'package:flutter/material.dart';
-import '../../data/mock_data.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 
 class StaffSidebar extends StatelessWidget {
   const StaffSidebar(
-      {super.key, required this.active, required this.onNavigate});
+      {super.key,
+      required this.active,
+      required this.onNavigate,
+      required this.displayName,
+      required this.roleLabel,
+      required this.onSignOut});
   final String active;
   final ValueChanged<String> onNavigate;
+  final String displayName;
+  final String roleLabel;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
-    Widget item(String key, IconData icon, String label,
-        {String? badge}) {
-      final isActive = active == key || (active == 'review' && key == 'requests');
+    Widget item(String key, IconData icon, String label) {
+      final isActive = active == key ||
+          (active == 'review' && key == 'requests') ||
+          (active == 'resident-detail' && key == 'residents');
       return GestureDetector(
         onTap: () => onNavigate(key),
         child: Container(
@@ -43,17 +52,6 @@ class StaffSidebar extends StatelessWidget {
                             ? FontWeight.w800
                             : FontWeight.w400)),
               ),
-              if (badge != null)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8EDF3),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(badge,
-                      style: const TextStyle(fontSize: 9)),
-                ),
             ],
           ),
         ),
@@ -83,7 +81,7 @@ class StaffSidebar extends StatelessWidget {
           ),
           const SizedBox(height: 9),
           item('overview', Icons.space_dashboard_outlined, 'Overview'),
-          item('requests', Icons.description_outlined, 'Requests', badge: '12'),
+          item('requests', Icons.description_outlined, 'Requests'),
           item('residents', Icons.groups_outlined, 'Residents'),
           item('documents', Icons.folder_open_outlined, 'Document Types'),
           item('reports', Icons.bar_chart_outlined, 'Reports'),
@@ -108,34 +106,49 @@ class StaffSidebar extends StatelessWidget {
               color: const Color(0xFFF7F5FB),
               borderRadius: BorderRadius.circular(17),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 CircleAvatar(
                   radius: 14,
-                  backgroundColor: Color(0xFFEDEDF7),
-                  child: Text('AR', style: TextStyle(fontSize: 8)),
+                  backgroundColor: const Color(0xFFEDEDF7),
+                  child: Text(_initials(displayName),
+                      style: const TextStyle(fontSize: 8)),
                 ),
-                SizedBox(width: 9),
+                const SizedBox(width: 9),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Alex Rivera',
-                          style: TextStyle(
+                      Text(displayName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
                               fontSize: 11, fontWeight: FontWeight.w700)),
-                      Text('Barangay Staff',
-                          style: TextStyle(
+                      Text(roleLabel,
+                          style: const TextStyle(
                               fontSize: 9, color: AppTokens.muted)),
                     ],
                   ),
                 ),
-                Icon(Icons.more_vert, size: 18, color: AppTokens.muted),
+                IconButton(
+                  tooltip: 'Sign out',
+                  onPressed: onSignOut,
+                  icon: const Icon(Icons.logout,
+                      size: 18, color: AppTokens.muted),
+                ),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  String _initials(String name) {
+    final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'S';
+    return ((parts.first[0]) +
+            (parts.length > 1 ? parts.last[0] : ''))
+        .toUpperCase();
   }
 }
 
@@ -163,72 +176,20 @@ class StaffHeader extends StatelessWidget {
               ],
             ),
           ),
-          Container(
-            width: 260,
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTokens.border),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.search, size: 20, color: Color(0xFF778391)),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text('Search requests, residents...',
-                      style: TextStyle(
-                          fontSize: 12, color: Color(0xFF778391))),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Stack(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3F6FA),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.notifications_outlined,
-                    color: Color(0xFF34495F)),
-              ),
-              Positioned(
-                right: 7,
-                top: 7,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: AppTokens.red,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
   }
 }
 
+/// Queue table driven by GET /api/requests items (never mock data).
 class StaffTable extends StatelessWidget {
-  const StaffTable(
-      {super.key, required this.onOpen, this.rows, this.compact = false});
-  final VoidCallback onOpen;
-  final List<MockRequest>? rows;
-  final bool compact;
+  const StaffTable({super.key, required this.rows, required this.onOpen});
+  final List<Map<String, dynamic>> rows;
+  final void Function(int id) onOpen;
+
   @override
   Widget build(BuildContext context) {
-    final data = (rows ?? MockData.requests)
-        .take(compact ? 5 : 99)
-        .toList();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
@@ -243,11 +204,11 @@ class StaffTable extends StatelessWidget {
           DataColumn(label: Text('')),
         ],
         rows: [
-          for (final r in data)
+          for (final r in rows)
             DataRow(
-              onSelectChanged: (_) => onOpen(),
+              onSelectChanged: (_) => onOpen(r['id'] as int),
               cells: [
-                DataCell(Text(r.ref,
+                DataCell(Text('${r['reference_number']}',
                     style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
@@ -258,22 +219,23 @@ class StaffTable extends StatelessWidget {
                     CircleAvatar(
                       radius: 13,
                       backgroundColor: const Color(0xFFEEECFF),
-                      child: Text(MockData.initials(r.resident),
+                      child: Text(
+                          _initials(_residentName(r)),
                           style: const TextStyle(
                               fontSize: 8,
                               fontWeight: FontWeight.w800,
                               color: AppTokens.primary)),
                     ),
                     const SizedBox(width: 8),
-                    Text(r.resident,
+                    Text(_residentName(r),
                         style: const TextStyle(
                             fontSize: 11, fontWeight: FontWeight.w600)),
                   ],
                 )),
-                DataCell(Text(r.type,
+                DataCell(Text('${r['document_type'] ?? '-'}',
                     style: const TextStyle(fontSize: 11))),
-                DataCell(StatusChip(r.status)),
-                DataCell(Text(r.updated,
+                DataCell(ApiStatusChip('${r['status']}')),
+                DataCell(Text(_shortDate('${r['updated_at'] ?? ''}'),
                     style: const TextStyle(
                         fontSize: 11, color: Color(0xFF485664)))),
                 const DataCell(Icon(Icons.chevron_right,
@@ -283,6 +245,36 @@ class StaffTable extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _residentName(Map<String, dynamic> r) {
+    final res = r['resident'];
+    if (res is Map) {
+      final name = res['full_name'];
+      if (name != null && '$name'.isNotEmpty) return '$name';
+      final email = res['email'];
+      if (email != null && '$email'.isNotEmpty) return '$email';
+    }
+    return 'Resident #${r['resident_user_id'] ?? '?'}';
+  }
+
+  String _initials(String name) => name
+      .split(' ')
+      .where((p) => p.isNotEmpty)
+      .map((p) => p[0])
+      .take(2)
+      .join()
+      .toUpperCase();
+
+  String _shortDate(String iso) {
+    if (iso.isEmpty) return '-';
+    final d = DateTime.tryParse(iso);
+    if (d == null) return iso;
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return '${months[d.month - 1]} ${d.day}, ${d.year}';
   }
 }
 

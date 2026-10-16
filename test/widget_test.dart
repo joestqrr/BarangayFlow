@@ -14,4 +14,17 @@ void main() {
     expect(find.text('Sign in'), findsWidgets);
     expect(find.text('No account yet? Create one'), findsOneWidget);
   });
+
+  testWidgets('Staff persona boots to staff sign-in (role-routed)', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const BarangayFlowApp());
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Staff'));
+    await tester.pump(const Duration(milliseconds: 500));
+    // Staff login screen, not the dashboard: no API calls were made.
+    expect(find.text('Barangay dashboard'), findsOneWidget);
+    expect(find.text('Good morning, Alex'), findsNothing);
+  });
 }

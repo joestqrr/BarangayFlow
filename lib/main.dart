@@ -74,7 +74,7 @@ class _BarangayFlowAppState extends State<BarangayFlowApp> {
                         ),
                       ),
                     )
-                  : const StaffApp(),
+                  : StaffRoot(session: session),
             ),
             Positioned(
               top: 20,

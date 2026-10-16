@@ -93,3 +93,58 @@ def list_staff():
     return jsonify(
         {"success": True, "data": [_staff_json(u) for u in users]}
     )
+
+
+def _audit_json(log: AuditLog) -> dict:
+    actor = db.session.get(User, log.actor_user_id) if log.actor_user_id else None
+    return {
+        "id": log.id,
+        "actor_email": actor.email if actor else None,
+        "action": log.action,
+        "request_id": log.request_id,
+        "details": log.details,
+        "created_at": log.created_at.isoformat() if log.created_at else None,
+    }
+
+
+@admin_bp.get("/audit-logs")
+@require_roles("admin")
+def list_audit_logs():
+    """Admin-only audit trail (staff decisions + admin changes)."""
+    action = (request.args.get("action") or "").strip() or None
+    request_id = (request.args.get("request_id") or "").strip() or None
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+        per_page = min(max(int(request.args.get("per_page", 20)), 1), 100)
+    except ValueError:
+        return jsonify({"success": False, "message": "Invalid pagination."}), 422
+
+    query = AuditLog.query
+    if action:
+        query = query.filter(AuditLog.action.ilike(f"%{action}%"))
+    if request_id:
+        try:
+            query = query.filter_by(request_id=int(request_id))
+        except ValueError:
+            return jsonify({"success": False, "message": "Invalid request id."}), 422
+
+    total = query.count()
+    pages = max((total + per_page - 1) // per_page, 1)
+    rows = (
+        query.order_by(AuditLog.created_at.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "items": [_audit_json(r) for r in rows],
+                "page": page,
+                "per_page": per_page,
+                "total": total,
+                "pages": pages,
+            },
+        }
+    )
