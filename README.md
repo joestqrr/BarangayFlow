@@ -27,7 +27,14 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.5:5000
 
 Phase 6 (complete): resident mobile runs on live API — sign in/register,
 real document catalog, submit with optional file, My Requests, timeline,
-notifications, profile. Staff dashboard still shows mock data (Phase 7).
+notifications, profile.
+Phase 7 (complete): staff web dashboard runs on the same live API — staff
+sign-in (role-routed; resident accounts are blocked client-side and denied
+server-side), overview counts, server-side queue search/filter/pagination,
+review with transition-guarded status updates + remarks/pickup instructions,
+authenticated attachment download, resident lookup, reports aggregates.
+Admin: doc-type create/edit/deactivate, staff provisioning, audit-log review.
+No mock data remains in the app.
 
 ### 2. Backend API (from `backend/` folder)
 
@@ -60,7 +67,14 @@ Health check: `GET http://localhost:5000/api/health` → `{"success": true, "mes
 - `POST /api/requests/:id/cancel` — owner/staff cancellation rules
 - Attachments: `POST /:id/attachments` (JPG/PNG/PDF ≤5MB), `GET /:id/attachments`, `GET /:id/attachments/:aid/download` — bytes in `backend/uploads/` (gitignored), auth-only download
 
-### 5. Database (Phase 3 — complete)
+### 5. Staff support API (Phase 7 — complete)
+
+- `GET /api/staff/residents`, `GET /api/staff/residents/:id` — staff/admin resident lookup, permitted fields only (residents get 403, never data)
+- `GET /api/admin/audit-logs` — admin-only audit trail of staff decisions + admin changes (staff get 403)
+- `POST /api/document-types`, `PATCH /api/document-types/:id` — admin-only catalog management (create/edit/deactivate); staff are read-only
+- Reports are MVP client-side aggregates from `GET /api/requests` (server-side reports arrive in Phase 9)
+
+### 6. Database (Phase 3 — complete)
 
 PostgreSQL is authoritative (`backend/docker-compose.yml` pins `postgres:18`).
 Reproducible setup from `backend/`:
