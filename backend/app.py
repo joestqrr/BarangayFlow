@@ -37,17 +37,28 @@ def create_app():
     from routes.document_types import doc_types_bp
     from routes.health import health_bp
     from routes.notifications import notifications_bp
+    from routes.reports import reports_bp
     from routes.requests import requests_bp
     from routes.staff import staff_bp
 
-    # Blueprints (notifications: list/read now; push/email stays Phase 9+)
+    # Blueprints (notifications: in-app authoritative, push/email pluggable
+    # via services/notifications.py — nothing paid wired by default)
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(doc_types_bp)
     app.register_blueprint(requests_bp)
     app.register_blueprint(staff_bp)
+    app.register_blueprint(reports_bp)
     app.register_blueprint(notifications_bp)
+
+    @app.after_request
+    def _security_headers(resp):
+        """Baseline headers (Phase 9). HTTPS/HSTS terminate at staging."""
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        return resp
 
     @app.cli.command("init-db")
     def init_db():
@@ -66,6 +77,10 @@ def create_app():
     @app.errorhandler(404)
     def not_found(_e):
         return jsonify({"success": False, "message": "Not found"}), 404
+
+    @app.errorhandler(413)
+    def too_large(_e):
+        return jsonify({"success": False, "message": "Request is too large."}), 413
 
     @app.errorhandler(500)
     def server_error(_e):

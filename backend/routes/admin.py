@@ -6,6 +6,7 @@ regardless of what the Flutter UI shows or what URL is typed.
 
 from flask import Blueprint, g, jsonify, request
 
+from config import Config
 from extensions import db
 from models import AuditLog, Role, User
 from services.auth import (
@@ -92,6 +93,97 @@ def list_staff():
     )
     return jsonify(
         {"success": True, "data": [_staff_json(u) for u in users]}
+    )
+
+
+@admin_bp.patch("/staff/<int:user_id>")
+@require_roles("admin")
+def update_staff(user_id: int):
+    """Admin-only: change a staff/admin role or activate/deactivate.
+
+    Guards: residents are never managed here (404); an admin cannot change
+    their own role or deactivate themselves (would lock everyone out).
+    """
+    target = db.session.get(User, user_id)
+    if target is None or target.role.name not in STAFF_ROLES:
+        return jsonify({"success": False, "message": "Not found."}), 404
+    data = request.get_json(silent=True) or {}
+    if not data:
+        return jsonify({"success": False, "message": "Nothing to update."}), 422
+
+    changes = []
+    if "role" in data:
+        role_name = (data.get("role") or "").strip().lower()
+        if role_name not in STAFF_ROLES:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "message": f"Role must be one of: {', '.join(STAFF_ROLES)}.",
+                    }
+                ),
+                422,
+            )
+        if target.id == g.current_user.id and role_name != target.role.name:
+            return (
+                jsonify(
+                    {"success": False, "message": "You cannot change your own role."}
+                ),
+                422,
+            )
+        if role_name != target.role.name:
+            role = Role.query.filter_by(name=role_name).first()
+            target.role_id = role.id
+            changes.append(f"role->{role_name}")
+    if "is_active" in data:
+        active = bool(data.get("is_active"))
+        if target.id == g.current_user.id and not active:
+            return (
+                jsonify(
+                    {"success": False, "message": "You cannot deactivate yourself."}
+                ),
+                422,
+            )
+        if active != target.is_active:
+            target.is_active = active
+            changes.append("activated" if active else "deactivated")
+    if not changes:
+        return jsonify({"success": False, "message": "Nothing to update."}), 422
+
+    db.session.add(
+        AuditLog(
+            actor_user_id=g.current_user.id,
+            action="staff.update",
+            details=f"Updated {target.email}: {', '.join(changes)}.",
+        )
+    )
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "message": "Staff account updated.",
+            "data": _staff_json(target),
+        }
+    )
+
+
+@admin_bp.get("/settings")
+@require_roles("admin")
+def get_settings():
+    """Admin-only readout of effective non-secret knobs (never secrets)."""
+    from services.requests import max_upload_mb
+
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "max_upload_mb": max_upload_mb(),
+                "jwt_expires_hours": Config.JWT_EXPIRES_HOURS,
+                "cors_origins": Config.CORS_ORIGINS,
+                "flask_env": Config.FLASK_ENV,
+                "rate_limit_auth_per_minute": Config.RATELIMIT_AUTH_PER_MINUTE,
+            },
+        }
     )
 
 
