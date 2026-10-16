@@ -28,7 +28,19 @@ ALLOWED_MIME = {
     "image/png": ".png",
     "application/pdf": ".pdf",
 }
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+
+def max_upload_bytes() -> int:
+    """Upload cap from MAX_UPLOAD_MB (default 5). Read live so staging can
+    override it without a code change."""
+    try:
+        return int(getattr(Config, "MAX_UPLOAD_MB", 5)) * 1024 * 1024
+    except (TypeError, ValueError):
+        return 5 * 1024 * 1024
+
+
+def max_upload_mb() -> int:
+    return max_upload_bytes() // (1024 * 1024)
 
 # Remarks required for these target statuses (instructions / reasons).
 REMARKS_REQUIRED = {"Needs Correction", "Rejected"}
@@ -104,14 +116,14 @@ def _notify_resident(req, new_status, remarks=None):
     )
     if new_status in ("Needs Correction", "Rejected") and remarks:
         body = f"{body} Note: {remarks}"
-    db.session.add(
-        Notification(
-            user_id=req.resident_user_id,
-            request_id=req.id,
-            title=title,
-            body=body,
-        )
+    note = Notification(
+        user_id=req.resident_user_id,
+        request_id=req.id,
+        title=title,
+        body=body,
     )
+    db.session.add(note)
+    return note
 
 
 def create_request(resident, document_type_id, purpose, request_type=None):
@@ -168,7 +180,7 @@ def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
     prev = req.status
     req.status = new_status
     _record_history(req, actor.id, prev, new_status, remarks)
-    _notify_resident(req, new_status, remarks)
+    note = _notify_resident(req, new_status, remarks)
     if getattr(g, "current_role", None) in REVIEW_ROLES:
         db.session.add(
             AuditLog(
@@ -179,6 +191,11 @@ def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
             )
         )
     db.session.commit()
+    # Pluggable push/email fan-out (Phase 8). In-app delivery already
+    # committed above; dispatch is best-effort and never breaks the flow.
+    from services.notifications import dispatch
+
+    dispatch(note)
     return True, None
 
 
@@ -218,8 +235,9 @@ def save_attachment(req, file_storage, uploader_id):
     file_storage.stream.seek(0)
     if size <= 0:
         return None, ("Empty file.", 422)
-    if size > MAX_UPLOAD_BYTES:
-        return None, ("File exceeds the 5 MB limit.", 413)
+    limit = max_upload_bytes()
+    if size > limit:
+        return None, (f"File exceeds the {max_upload_mb()} MB limit.", 413)
     ext = ALLOWED_MIME[mime]
     stored = f"{req.id}_{uuid.uuid4().hex}{ext}"
     dest = os.path.join(upload_dir(), stored)

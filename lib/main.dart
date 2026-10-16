@@ -1,4 +1,4 @@
-// BarangayFlow resident app (Phase 6: live API) + staff mock (Phase 7).
+// BarangayFlow: resident app + staff dashboard, both on the live API.
 // Persona toggle mirrors the prototype switch (demo only; real RBAC
 // is enforced by the backend, never by this client toggle).
 import 'package:flutter/material.dart';

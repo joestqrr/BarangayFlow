@@ -58,7 +58,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Status chip driven by API status strings (not the old mock enum).
+/// Status chip driven by API status strings.
 class ApiStatusChip extends StatelessWidget {
   const ApiStatusChip(this.status, {super.key});
   final String status;
