@@ -1,0 +1,237 @@
+"""Request workflow service: reference numbers, transitions, files.
+
+Enforces docs/requirements.md section 5 on the backend — the Flutter UI
+can never bypass these rules.
+"""
+
+import os
+import uuid
+from datetime import datetime, timezone
+
+from flask import g
+from werkzeug.utils import secure_filename
+
+from config import Config
+from extensions import db
+from models import (
+    VALID_TRANSITIONS,
+    AuditLog,
+    DocumentRequest,
+    DocumentType,
+    Notification,
+    RequestAttachment,
+    RequestStatusHistory,
+)
+
+ALLOWED_MIME = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "application/pdf": ".pdf",
+}
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+# Remarks required for these target statuses (instructions / reasons).
+REMARKS_REQUIRED = {"Needs Correction", "Rejected"}
+# Statuses a resident may attach files in (plus staff any time).
+RESIDENT_ATTACHABLE = {"Submitted", "Under Review", "Needs Correction"}
+# Staff roles for review endpoints.
+REVIEW_ROLES = ("staff", "admin")
+
+
+def make_reference(year: int, request_id: int) -> str:
+    return f"BF-{year}-{request_id:06d}"
+
+
+def request_json(req: DocumentRequest, include_resident: bool = False) -> dict:
+    data = {
+        "id": req.id,
+        "reference_number": req.reference_number,
+        "document_type_id": req.document_type_id,
+        "document_type": req.document_type.name if req.document_type else None,
+        "purpose": req.purpose,
+        "request_type": req.request_type,
+        "status": req.status,
+        "staff_remarks": req.staff_remarks,
+        "pickup_instructions": req.pickup_instructions,
+        "created_at": req.created_at.isoformat() if req.created_at else None,
+        "updated_at": req.updated_at.isoformat() if req.updated_at else None,
+        "attachments": [
+            {
+                "id": a.id,
+                "file_name": a.file_name,
+                "mime_type": a.mime_type,
+                "size_bytes": a.size_bytes,
+            }
+            for a in req.attachments
+        ],
+    }
+    if include_resident:
+        profile = req.resident.resident_profile if req.resident else None
+        data["resident"] = {
+            "id": req.resident_user_id,
+            "email": req.resident.email if req.resident else None,
+            "full_name": profile.full_name if profile else None,
+        }
+    return data
+
+
+def _record_history(req, actor_id, prev, new, remarks):
+    db.session.add(
+        RequestStatusHistory(
+            request_id=req.id,
+            actor_user_id=actor_id,
+            prev_status=prev,
+            new_status=new,
+            remarks=remarks,
+        )
+    )
+
+
+NOTIFICATION_COPY = {
+    "Under Review": ("Request is under review", "Your request is now being reviewed by staff."),
+    "Needs Correction": ("Correction needed", "Staff requested corrections. Open the request to see the instructions."),
+    "Processing": ("Request is processing", "Your request was approved for processing."),
+    "Ready for Pickup": ("Ready for pickup", "Your document is ready. Check the pickup instructions."),
+    "Completed": ("Request completed", "Your request was marked as completed."),
+    "Rejected": ("Request rejected", "Your request was rejected. Open it to see the reason."),
+    "Cancelled": ("Request cancelled", "The request was cancelled."),
+}
+
+
+def _notify_resident(req, new_status, remarks=None):
+    title, body = NOTIFICATION_COPY.get(
+        new_status, ("Request updated", "Your request status changed.")
+    )
+    if new_status in ("Needs Correction", "Rejected") and remarks:
+        body = f"{body} Note: {remarks}"
+    db.session.add(
+        Notification(
+            user_id=req.resident_user_id,
+            request_id=req.id,
+            title=title,
+            body=body,
+        )
+    )
+
+
+def create_request(resident, document_type_id, purpose, request_type=None):
+    doc = db.session.get(DocumentType, document_type_id)
+    if doc is None or not doc.is_active:
+        return None, ("Document type is not available.", 404)
+    purpose = (purpose or "").strip()
+    if not purpose:
+        return None, ("Purpose of request is required.", 422)
+    req = DocumentRequest(
+        reference_number="PENDING",
+        resident_user_id=resident.id,
+        document_type_id=doc.id,
+        purpose=purpose,
+        request_type=(request_type or "").strip() or None,
+        status="Submitted",
+    )
+    db.session.add(req)
+    db.session.flush()  # assigns id for the reference number
+    year = (req.created_at or datetime.now(timezone.utc)).year
+    req.reference_number = make_reference(year, req.id)
+    _record_history(req, resident.id, None, "Submitted", None)
+    db.session.commit()
+    return req, None
+
+
+def transition(req, actor, new_status, remarks=None, pickup_instructions=None):
+    """Move a request to new_status after validating the transition map.
+
+    Returns (ok, (message, http_code)) — ok False means error response.
+    """
+    if new_status not in VALID_TRANSITIONS:
+        return False, (f"Unknown status: {new_status}.", 422)
+    allowed = VALID_TRANSITIONS.get(req.status, set())
+    if new_status not in allowed:
+        return False, (
+            f"Cannot move from {req.status} to {new_status}.",
+            422,
+        )
+    remarks = (remarks or "").strip() or None
+    if new_status in REMARKS_REQUIRED and not remarks:
+        return False, (
+            f"Remarks are required when moving to {new_status}.",
+            422,
+        )
+    if new_status == "Ready for Pickup":
+        pickup_instructions = (pickup_instructions or "").strip() or None
+        if not pickup_instructions:
+            return False, ("Pickup instructions are required.", 422)
+        req.pickup_instructions = pickup_instructions
+    if new_status in ("Needs Correction", "Rejected", "Processing"):
+        req.staff_remarks = remarks
+
+    prev = req.status
+    req.status = new_status
+    _record_history(req, actor.id, prev, new_status, remarks)
+    _notify_resident(req, new_status, remarks)
+    if getattr(g, "current_role", None) in REVIEW_ROLES:
+        db.session.add(
+            AuditLog(
+                actor_user_id=actor.id,
+                action=f"request.{new_status.lower().replace(' ', '_')}",
+                request_id=req.id,
+                details=remarks,
+            )
+        )
+    db.session.commit()
+    return True, None
+
+
+def cancel_request(req, actor, role, remarks=None):
+    """Cancel rules: resident from Submitted/Needs Correction (own);
+    staff/admin from any non-terminal state."""
+    terminal = {"Completed", "Rejected", "Cancelled"}
+    if req.status in terminal:
+        return False, (f"Cannot cancel a {req.status} request.", 422)
+    if role == "resident":
+        if req.resident_user_id != actor.id:
+            return False, ("Not found.", 404)
+        if req.status not in ("Submitted", "Needs Correction"):
+            return False, (
+                f"Cannot cancel a request that is {req.status}.",
+                422,
+            )
+    return transition(req, actor, "Cancelled", remarks)
+
+
+def upload_dir() -> str:
+    path = getattr(Config, "UPLOAD_DIR", None) or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "uploads"
+    )
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def save_attachment(req, file_storage, uploader_id):
+    if file_storage is None or not file_storage.filename:
+        return None, ("No file provided.", 422)
+    mime = file_storage.mimetype or ""
+    if mime not in ALLOWED_MIME:
+        return None, ("Only JPG, PNG, or PDF files are accepted.", 422)
+    file_storage.stream.seek(0, os.SEEK_END)
+    size = file_storage.stream.tell()
+    file_storage.stream.seek(0)
+    if size <= 0:
+        return None, ("Empty file.", 422)
+    if size > MAX_UPLOAD_BYTES:
+        return None, ("File exceeds the 5 MB limit.", 413)
+    ext = ALLOWED_MIME[mime]
+    stored = f"{req.id}_{uuid.uuid4().hex}{ext}"
+    dest = os.path.join(upload_dir(), stored)
+    file_storage.save(dest)
+    att = RequestAttachment(
+        request_id=req.id,
+        file_name=secure_filename(file_storage.filename),
+        mime_type=mime,
+        size_bytes=size,
+        storage_path=stored,
+        uploaded_by_user_id=uploader_id,
+    )
+    db.session.add(att)
+    db.session.commit()
+    return att, None
