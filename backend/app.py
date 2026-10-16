@@ -1,8 +1,8 @@
-"""BarangayFlow Flask API — Phase 3 with PostgreSQL/SQLite via SQLAlchemy.
+"""BarangayFlow Flask API — Phase 4 with auth + RBAC.
 
 Run from backend/ folder:
     pip install -r requirements.txt
-    flask --app app init-db
+    flask --app app db upgrade
     flask --app app seed
     python app.py
 
@@ -32,10 +32,14 @@ def create_app():
     # Import models so Flask-Migrate sees them.
     import models  # noqa: F401
 
+    from routes.admin import admin_bp
+    from routes.auth import auth_bp
     from routes.health import health_bp
 
-    # Blueprints (one module per domain starting Phase 4-5)
+    # Blueprints (one module per domain; request routes land in Phase 5)
     app.register_blueprint(health_bp)
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(admin_bp)
 
     @app.cli.command("init-db")
     def init_db():
@@ -70,7 +74,7 @@ app = create_app()
 def index():
     return jsonify({
         "success": True,
-        "message": "BarangayFlow API (Phase 3). See /api/health.",
+        "message": "BarangayFlow API (Phase 4). See /api/health.",
     })
 
 
