@@ -65,7 +65,7 @@ Health check: `GET http://localhost:5000/api/health` → `{"success": true, "mes
 - `PATCH /api/requests/:id/status` — staff review, transition-map guarded, mandatory remarks where required
 - `POST /api/requests/:id/resubmit` — owner resubmit from Needs Correction
 - `POST /api/requests/:id/cancel` — owner/staff cancellation rules
-- Attachments: `POST /:id/attachments` (JPG/PNG/PDF ≤5MB), `GET /:id/attachments`, `GET /:id/attachments/:aid/download` — bytes in `backend/uploads/` (gitignored), auth-only download
+- Attachments: `POST /:id/attachments` (JPG/PNG/PDF, cap from `MAX_UPLOAD_MB`, default 5), `GET /:id/attachments`, `GET /:id/attachments/:aid/download` — bytes in `backend/uploads/` (gitignored), auth-only download. Residents can view/download their own files and add files while a request is Submitted / Under Review / Needs Correction.
 
 ### 5. Staff support API (Phase 7 — complete)
 
@@ -93,6 +93,19 @@ Reversibility proof: `flask db downgrade base` then `flask db upgrade` re-applie
 migration `ac7763002e07` cleanly. Without `DATABASE_URL`, the API uses SQLite
 (`backend/instance/`, gitignored, dev only). All 10 tables compile to PostgreSQL
 DDL (verified via SQLAlchemy `postgresql` dialect).
+
+### 7. Integration (Phase 8 — complete)
+
+- One database drives both UIs: resident mobile + staff web talk only to this Flask API (CORS origins via `CORS_ORIGINS`, base URL via `--dart-define=API_BASE_URL=...`).
+- In-app notifications are authoritative (`backend/services/notifications.py`); push/email providers are a pluggable seam — register with `register_provider`, nothing paid is wired by default.
+- Joint demo on a single DB: seed once, then (1) resident registers/submits with a file → (2) staff signs in, finds it in the queue, downloads the file, moves it to Processing → (3) resident sees the timeline + notification + staff remarks.
+
+### 8. Staging checklist (before any pilot)
+
+- `DATABASE_URL` → managed PostgreSQL; run `flask --app app db upgrade` + `seed` once.
+- `SECRET_KEY` + `JWT_SECRET_KEY` → random ≥32-char strings (dev defaults reject nothing — replace them).
+- `CORS_ORIGINS` → exact app origins (no `*`); serve the API over HTTPS; keep `backend/uploads/` outside the web root with backups.
+- Confirm Data Privacy Act of 2012 obligations with the adviser/participating barangay before real resident data enters the system.
 
 ## Git Workflow (stop at every phase)
 
