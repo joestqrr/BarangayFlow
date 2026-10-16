@@ -38,3 +38,8 @@ class Config:
 
     # CORS — Flutter app origin(s), comma-separated
     CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
+
+    # Attachments — metadata in PostgreSQL, bytes in this protected folder.
+    # Never served as public URLs; downloads require auth (Phase 5 routes).
+    UPLOAD_DIR = os.getenv("UPLOAD_DIR", "")
+    MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "5"))

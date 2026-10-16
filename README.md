@@ -43,7 +43,18 @@ Health check: `GET http://localhost:5000/api/health` → `{"success": true, "mes
 - Passwords hashed with scrypt (Werkzeug); JWT expiry 12h via `JWT_EXPIRES_HOURS`
 - Demo accounts from `flask seed` (local dev only): `maria.santos@example.com` / `Resident123!`, `alex.rivera@example.com` / `Staff123!`, `admin@example.com` / `Admin123!`
 
-### 4. Database (Phase 3 — complete)
+### 4. Request workflow (Phase 5 — complete)
+
+- `GET /api/document-types`, `GET /api/document-types/:id` — catalog + requirements
+- `POST /api/requests` — resident submit, returns `BF-YYYY-NNNNNN` reference number
+- `GET /api/requests?status=&document_type_id=&search=&page=&per_page=` — own requests (resident) or full queue (staff), paginated
+- `GET /api/requests/:id`, `GET /api/requests/:id/history` — detail + timeline
+- `PATCH /api/requests/:id/status` — staff review, transition-map guarded, mandatory remarks where required
+- `POST /api/requests/:id/resubmit` — owner resubmit from Needs Correction
+- `POST /api/requests/:id/cancel` — owner/staff cancellation rules
+- Attachments: `POST /:id/attachments` (JPG/PNG/PDF ≤5MB), `GET /:id/attachments`, `GET /:id/attachments/:aid/download` — bytes in `backend/uploads/` (gitignored), auth-only download
+
+### 5. Database (Phase 3 — complete)
 
 PostgreSQL is authoritative (`backend/docker-compose.yml` pins `postgres:18`).
 Reproducible setup from `backend/`:
