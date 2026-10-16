@@ -704,6 +704,44 @@ class _StaffManagePageState extends State<StaffManagePage> {
 
   void _reload() => setState(() => _future = _load());
 
+  Future<void> _update(int id, Map<String, dynamic> patch) async {
+    try {
+      final res = await widget.api.patch('/api/admin/staff/$id', patch);
+      if (mounted) {
+        _reload();
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${res['message'] ?? 'Updated.'}')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _confirmDeactivate(Map<String, dynamic> s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Deactivate account?'),
+        content: Text(
+            '${s['email']} will no longer be able to sign in. You cannot deactivate yourself.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Deactivate')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await _update(s['id'] as int, {'is_active': false});
+    }
+  }
+
   Future<void> _create() async {
     final emailCtl = TextEditingController();
     final passCtl = TextEditingController();
@@ -853,18 +891,58 @@ class _StaffManagePageState extends State<StaffManagePage> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: s['role'] == 'admin'
-                                ? AppTokens.greenSoft
-                                : AppTokens.primarySoft,
+                            color: s['is_active'] == false
+                                ? const Color(0xFFEFF1F4)
+                                : s['role'] == 'admin'
+                                    ? AppTokens.greenSoft
+                                    : AppTokens.primarySoft,
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          child: Text('${s['role']}',
+                          child: Text(
+                              '${s['is_active'] == false ? 'inactive' : s['role']}',
                               style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w800,
-                                  color: s['role'] == 'admin'
-                                      ? AppTokens.green
-                                      : AppTokens.primaryDark)),
+                                  color: s['is_active'] == false
+                                      ? AppTokens.muted
+                                      : s['role'] == 'admin'
+                                          ? AppTokens.green
+                                          : AppTokens.primaryDark)),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Manage account',
+                          onSelected: (action) {
+                            final id = s['id'] as int;
+                            if (action == 'toggle-role') {
+                              _update(id, {
+                                'role': s['role'] == 'admin'
+                                    ? 'staff'
+                                    : 'admin'
+                              });
+                            } else if (action == 'deactivate') {
+                              _confirmDeactivate(s);
+                            } else if (action == 'activate') {
+                              _update(id, {'is_active': true});
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'toggle-role',
+                              child: Text(s['role'] == 'admin'
+                                  ? 'Make staff'
+                                  : 'Make admin'),
+                            ),
+                            if (s['is_active'] == false)
+                              const PopupMenuItem(
+                                value: 'activate',
+                                child: Text('Activate'),
+                              )
+                            else
+                              const PopupMenuItem(
+                                value: 'deactivate',
+                                child: Text('Deactivate'),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -1085,7 +1163,7 @@ class _AuditPage {
   final int page;
 }
 
-// ---------------- Reports ----------------
+// ---------------- Reports (server-side, Phase 9) ----------------
 
 class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key, required this.api});
@@ -1096,7 +1174,8 @@ class ReportsPage extends StatefulWidget {
 }
 
 class _ReportsPageState extends State<ReportsPage> {
-  late Future<_Report> _future;
+  int days = 30;
+  late Future<Map<String, dynamic>> _future;
 
   @override
   void initState() {
@@ -1104,191 +1183,381 @@ class _ReportsPageState extends State<ReportsPage> {
     _future = _load();
   }
 
-  Future<_Report> _load() async {
-    // MVP aggregates: first 100 requests. Phase 9 adds server-side reports.
-    final res = await widget.api.get('/api/requests',
-        query: {'per_page': '100', 'page': '1'});
-    final data = Map<String, dynamic>.from(res['data'] as Map);
-    final items = List<Map<String, dynamic>>.from(data['items'] as List);
-    final byStatus = <String, int>{};
-    final byType = <String, int>{};
-    for (final r in items) {
-      final s = '${r['status']}';
-      byStatus[s] = (byStatus[s] ?? 0) + 1;
-      final t = '${r['document_type'] ?? 'Other'}';
-      byType[t] = (byType[t] ?? 0) + 1;
-    }
-    return _Report(byStatus, byType, data['total'] as int, items.length);
+  Future<Map<String, dynamic>> _load() async {
+    final res = await widget.api
+        .get('/api/reports/summary', query: {'days': '$days'});
+    return Map<String, dynamic>.from(res['data'] as Map);
   }
+
+  void _reload() => setState(() => _future = _load());
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
-      child: FutureBuilder<_Report>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Panel(
-              title: 'Monthly performance',
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            );
-          }
-          if (snap.hasError || !snap.hasData) {
-            return Panel(
-              title: 'Monthly performance',
-              child: LoadError(
-                message: 'Could not load reports.',
-                onRetry: () => setState(() => _future = _load()),
-              ),
-            );
-          }
-          final r = snap.data!;
-          final maxStatus = r.byStatus.values.fold<int>(
-              1, (a, b) => a > b ? a : b);
-          const order = [
-            'Submitted',
-            'Under Review',
-            'Needs Correction',
-            'Processing',
-            'Ready for Pickup',
-            'Completed',
-            'Rejected',
-            'Cancelled',
-          ];
-          return Column(
+      child: Column(
+        children: [
+          Row(
             children: [
-              Panel(
-                title: 'By status',
-                subtitle:
-                    'Based on the ${r.sampled} most recent of ${r.total} requests',
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-                  child: Column(
-                    children: [
-                      for (final s in order)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 130,
-                                child: ApiStatusChip(s),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: ClipRRect(
-                                  borderRadius:
-                                      BorderRadius.circular(5),
-                                  child: LinearProgressIndicator(
-                                    value: ((r.byStatus[s] ?? 0) /
-                                            maxStatus)
-                                        .clamp(0.0, 1.0),
-                                    minHeight: 8,
-                                    backgroundColor:
-                                        const Color(0xFFEDF1F5),
-                                    color: AppTokens.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              SizedBox(
-                                width: 30,
-                                child: Text('${r.byStatus[s] ?? 0}',
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700)),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
+              const Text('Period:',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTokens.muted)),
+              const SizedBox(width: 10),
+              for (final d in [7, 30, 90])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('$d days'),
+                    selected: days == d,
+                    onSelected: (_) {
+                      setState(() => days = d);
+                      _reload();
+                    },
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Panel(
-                title: 'By document type',
-                subtitle: 'Same recent sample',
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-                  child: Column(
-                    children: [
-                      for (final e in r.byType.entries)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Row(
-                            mainAxisAlignment:
-                                MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(e.key,
-                                  style: const TextStyle(
-                                      fontSize: 11)),
-                              Text('${e.value}',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700)),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
             ],
-          );
-        },
+          ),
+          const SizedBox(height: 16),
+          FutureBuilder<Map<String, dynamic>>(
+            future: _future,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Panel(
+                  title: 'Service performance',
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                );
+              }
+              if (snap.hasError || !snap.hasData) {
+                return Panel(
+                  title: 'Service performance',
+                  child: LoadError(
+                    message: 'Could not load reports.',
+                    onRetry: _reload,
+                  ),
+                );
+              }
+              return _content(snap.data!);
+            },
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _content(Map<String, dynamic> r) {
+    final byStatus =
+        Map<String, dynamic>.from(r['by_status'] as Map? ?? {});
+    final byType = Map<String, dynamic>.from(r['by_type'] as Map? ?? {});
+    final perDay = List<Map<String, dynamic>>.from(r['per_day'] as List? ?? []);
+    final avg = r['avg_processing_hours'];
+    const order = [
+      'Submitted',
+      'Under Review',
+      'Needs Correction',
+      'Processing',
+      'Ready for Pickup',
+      'Completed',
+      'Rejected',
+      'Cancelled',
+    ];
+    final maxStatus = order
+        .map((s) => (byStatus[s] ?? 0) as int)
+        .fold<int>(1, (a, b) => a > b ? a : b);
+    final maxDay = perDay
+        .map((d) => (d['received'] ?? 0) as int)
+        .fold<int>(1, (a, b) => a > b ? a : b);
+    Widget stat(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(value,
+                    style: const TextStyle(
+                        fontSize: 24, fontWeight: FontWeight.w800)),
+                Text(label,
+                    style: const TextStyle(
+                        fontSize: 10, color: AppTokens.muted)),
+              ],
+            ),
+          ),
+        );
+    return Column(
+      children: [
+        Row(
+          children: [
+            stat('Received', '${r['received_total']}'),
+            const SizedBox(width: 12),
+            stat('Outstanding now', '${r['outstanding_now']}'),
+            const SizedBox(width: 12),
+            stat('Completed', '${r['completed']}'),
+            const SizedBox(width: 12),
+            stat('Rejected', '${r['rejected']}'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Panel(
+          title: 'Average processing time',
+          subtitle:
+              'Submitted \u2192 Completed${r['completed_sample'] == 0 ? '' : ' (${r['completed_sample']} completion${r['completed_sample'] == 1 ? '' : 's'} in period)'}',
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+                avg == null
+                    ? 'No completions in this period yet.'
+                    : '$avg hours',
+                style: const TextStyle(
+                    fontSize: 22, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Panel(
+          title: 'By status',
+          subtitle: '${r['from']} \u2192 ${r['to']}',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+            child: Column(
+              children: [
+                for (final s in order)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 130,
+                          child: ApiStatusChip(s),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: LinearProgressIndicator(
+                              value: (((byStatus[s] ?? 0) as int) /
+                                      maxStatus)
+                                  .clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor:
+                                  const Color(0xFFEDF1F5),
+                              color: AppTokens.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 30,
+                          child: Text('${byStatus[s] ?? 0}',
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Panel(
+          title: 'By document type',
+          subtitle: 'Received in period',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+            child: Column(
+              children: [
+                if (byType.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('No requests in this period.',
+                        style: TextStyle(
+                            fontSize: 11, color: AppTokens.muted)),
+                  )
+                else
+                  for (final e in byType.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(e.key,
+                              style:
+                                  const TextStyle(fontSize: 11)),
+                          Text('${e.value}',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Panel(
+          title: 'Received per day',
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: SizedBox(
+              height: 90,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final d in perDay)
+                      Tooltip(
+                        message:
+                            '${d['date']}: ${d['received']}',
+                        child: Container(
+                          width: 8,
+                          height: ((((d['received'] ?? 0) as int) /
+                                          maxDay) *
+                                      70)
+                                  .clamp(4.0, 70.0),
+                          margin:
+                              const EdgeInsets.only(right: 3),
+                          decoration: BoxDecoration(
+                            color: AppTokens.primary,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _Report {
-  _Report(this.byStatus, this.byType, this.total, this.sampled);
-  final Map<String, int> byStatus;
-  final Map<String, int> byType;
-  final int total;
-  final int sampled;
-}
-
 // ---------------- Settings ----------------
 
-class StaffSettings extends StatelessWidget {
+class StaffSettings extends StatefulWidget {
   const StaffSettings({super.key, required this.session});
   final AuthSession session;
 
   @override
+  State<StaffSettings> createState() => _StaffSettingsState();
+}
+
+class _StaffSettingsState extends State<StaffSettings> {
+  Future<Map<String, dynamic>>? _settings;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.session.role == 'admin') {
+      _settings = widget.session
+          .authed()
+          .get('/api/admin/settings')
+          .then((res) => Map<String, dynamic>.from(res['data'] as Map));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = widget.session;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
-      child: Panel(
-        title: 'Signed-in account',
-        subtitle: 'Session managed by the API (JWT, 12h expiry)',
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${session.user?['email'] ?? ''}',
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700)),
-              Text('Role: ${session.role}',
-                  style: const TextStyle(
-                      fontSize: 11, color: AppTokens.muted)),
-              const SizedBox(height: 16),
-              FlowButton(
-                label: 'Sign out',
-                icon: Icons.logout,
-                secondary: true,
-                onTap: () => session.signOut(),
+      child: Column(
+        children: [
+          Panel(
+            title: 'Signed-in account',
+            subtitle: 'Session managed by the API (JWT, 12h expiry)',
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${session.user?['email'] ?? ''}',
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700)),
+                  Text('Role: ${session.role}',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTokens.muted)),
+                  const SizedBox(height: 16),
+                  FlowButton(
+                    label: 'Sign out',
+                    icon: Icons.logout,
+                    secondary: true,
+                    onTap: () => session.signOut(),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+          if (_settings != null) ...[
+            const SizedBox(height: 16),
+            Panel(
+              title: 'Effective server settings',
+              subtitle: 'Admin readout — secrets are never exposed here',
+              child: FutureBuilder<Map<String, dynamic>>(
+                future: _settings,
+                builder: (context, snap) {
+                  if (snap.connectionState != ConnectionState.done) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (snap.hasError || !snap.hasData) {
+                    return const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text('Could not load settings.',
+                          style: TextStyle(
+                              fontSize: 11, color: AppTokens.muted)),
+                    );
+                  }
+                  final s = snap.data!;
+                  Widget row(String k, String v) => Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 10),
+                        child: Row(
+                          mainAxisAlignment:
+                              MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(k,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppTokens.muted)),
+                            Text(v,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      );
+                  return Column(
+                    children: [
+                      row('Upload cap', '${s['max_upload_mb']} MB'),
+                      row('Session expiry',
+                          '${s['jwt_expires_hours']} hours'),
+                      row('Auth rate limit',
+                          '${s['rate_limit_auth_per_minute']}/min'),
+                      row('CORS origins', '${s['cors_origins']}'),
+                      row('Environment', '${s['flask_env']}'),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

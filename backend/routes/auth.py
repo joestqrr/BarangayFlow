@@ -12,6 +12,7 @@ from services.auth import (
     validate_password,
     verify_password,
 )
+from services.rate_limit import rate_limit
 from flask import g
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
@@ -41,6 +42,7 @@ def _error(message: str, code: int = 422):
 
 
 @auth_bp.post("/register")
+@rate_limit("auth:register")
 def register():
     """Resident self-registration. Staff accounts are provisioned, never self-registered."""
     data = request.get_json(silent=True) or {}
@@ -88,6 +90,7 @@ def register():
 
 
 @auth_bp.post("/login")
+@rate_limit("auth:login")
 def login():
     """Resident + staff + admin login with email and password."""
     data = request.get_json(silent=True) or {}

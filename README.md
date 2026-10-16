@@ -72,7 +72,9 @@ Health check: `GET http://localhost:5000/api/health` → `{"success": true, "mes
 - `GET /api/staff/residents`, `GET /api/staff/residents/:id` — staff/admin resident lookup, permitted fields only (residents get 403, never data)
 - `GET /api/admin/audit-logs` — admin-only audit trail of staff decisions + admin changes (staff get 403)
 - `POST /api/document-types`, `PATCH /api/document-types/:id` — admin-only catalog management (create/edit/deactivate); staff are read-only
-- Reports are MVP client-side aggregates from `GET /api/requests` (server-side reports arrive in Phase 9)
+- `PATCH /api/admin/staff/:id` — admin-only role change / activate / deactivate (self-lockout guarded, audit-logged)
+- `GET /api/admin/settings` — admin-only readout of effective non-secret knobs (never secrets)
+- `GET /api/reports/summary?days=30` (or `from`/`to`) — staff/admin aggregates only (no resident PII): received per day, by status/type, completed/rejected/outstanding, avg Submitted→Completed hours
 
 ### 6. Database (Phase 3 — complete)
 
@@ -104,8 +106,15 @@ DDL (verified via SQLAlchemy `postgresql` dialect).
 
 - `DATABASE_URL` → managed PostgreSQL; run `flask --app app db upgrade` + `seed` once.
 - `SECRET_KEY` + `JWT_SECRET_KEY` → random ≥32-char strings (dev defaults reject nothing — replace them).
-- `CORS_ORIGINS` → exact app origins (no `*`); serve the API over HTTPS; keep `backend/uploads/` outside the web root with backups.
+- `CORS_ORIGINS` → exact app origins (no `*`); serve the API over HTTPS with HSTS at the proxy; keep `backend/uploads/` outside the web root with backups.
 - Confirm Data Privacy Act of 2012 obligations with the adviser/participating barangay before real resident data enters the system.
+
+### 9. Hardening, backups, retention, privacy (Phase 9)
+
+- Auth endpoints are rate-limited (`RATELIMIT_AUTH_PER_MINUTE`, in-memory per instance; terminate stricter limits at the proxy). Request bodies are capped (`MAX_UPLOAD_MB` + headroom, JSON 413s). Responses carry `nosniff` / `DENY` / `no-referrer` headers.
+- Backups (run outside the app): `pg_dump barangayflow > bf-$(date +%F).sql` nightly + copy `backend/uploads/` alongside it; test-restore on a scratch DB monthly.
+- Retention: undecided until the barangay confirms — current default keeps records while the account exists. Purge procedure (per-account export + delete) is a v0.2 item; do not hand-delete rows (history/audit must stay consistent).
+- Privacy: fictional sample data only until sign-off; staff see permitted fields only; residents are isolated to their own data (404, never 403-leak); audit logs record staff/admin decisions without passwords, tokens, or file bytes.
 
 ## Git Workflow (stop at every phase)
 

@@ -43,3 +43,10 @@ class Config:
     # Never served as public URLs; downloads require auth (Phase 5 routes).
     UPLOAD_DIR = os.getenv("UPLOAD_DIR", "")
     MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "5"))
+
+    # Hardening (Phase 9): cap every request body (uploads + 2 MB headroom so
+    # multipart framing never masks the service's precise 413 message),
+    # rate-limit public auth endpoints per minute (single-instance, in-memory;
+    # terminate stricter limits at the staging reverse proxy).
+    MAX_CONTENT_LENGTH = (int(os.getenv("MAX_UPLOAD_MB", "5")) + 2) * 1024 * 1024
+    RATELIMIT_AUTH_PER_MINUTE = int(os.getenv("RATELIMIT_AUTH_PER_MINUTE", "30"))
