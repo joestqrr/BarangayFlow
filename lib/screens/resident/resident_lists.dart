@@ -1,8 +1,11 @@
 // My Requests + Detail + Notifications + Profile, backed by the live API.
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/file_download.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -306,6 +309,78 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     }
   }
 
+  /// Statuses the API accepts resident uploads in (mirror of
+  /// RESIDENT_ATTACHABLE in backend/services/requests.py — enforced there).
+  static const _uploadable = {'Submitted', 'Under Review', 'Needs Correction'};
+  bool _uploading = false;
+
+  Future<void> _download(Map<String, dynamic> att) async {
+    try {
+      final bytes = await widget.api.downloadBytes(
+          '/api/requests/${widget.requestId}/attachments/${att['id']}/download');
+      final where = await saveBytes(bytes, '${att['file_name']}');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(where)));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Download failed on this device.')));
+      }
+    }
+  }
+
+  Future<void> _addFile() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      withData: kIsWeb,
+    );
+    if (picked == null || picked.files.isEmpty || !mounted) return;
+    final file = picked.files.single;
+    // Client pre-check only; the server limit (MAX_UPLOAD_MB) is authoritative.
+    if (file.size > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File exceeds the 5 MB limit.')));
+      return;
+    }
+    setState(() => _uploading = true);
+    try {
+      if (file.bytes != null) {
+        await widget.api.uploadBytes(
+          '/api/requests/${widget.requestId}/attachments',
+          file.bytes!,
+          file.name,
+          'file',
+        );
+      } else if (file.path != null) {
+        await widget.api.upload(
+          '/api/requests/${widget.requestId}/attachments',
+          file.path!,
+          'file',
+        );
+      }
+      if (mounted) {
+        setState(() => _future = _load());
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('File uploaded.')));
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -457,6 +532,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          _attachments(req),
+          const SizedBox(height: 12),
           if (req['status'] == 'Needs Correction')
             FlowButton(
               label: 'Resubmit for review',
@@ -474,6 +551,102 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 onTap: _cancel,
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _attachments(Map<String, dynamic> req) {
+    final atts =
+        List<Map<String, dynamic>>.from((req['attachments'] as List?) ?? []);
+    final canAdd = _uploadable.contains(req['status']);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                  'Attachments (${atts.length})',
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w800)),
+              if (canAdd)
+                _uploading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : TextButton.icon(
+                        onPressed: _addFile,
+                        icon: const Icon(Icons.upload_file, size: 18),
+                        label: const Text('Add file',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppTokens.primary)),
+                      ),
+            ],
+          ),
+          if (atts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('No files attached yet.',
+                  style: TextStyle(fontSize: 11, color: AppTokens.muted)),
+            )
+          else
+            for (final a in atts)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: AppTokens.primarySoft,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                          '${a['file_name']}'
+                                  .toLowerCase()
+                                  .endsWith('.pdf')
+                              ? Icons.picture_as_pdf_outlined
+                              : Icons.image_outlined,
+                          color: AppTokens.primary,
+                          size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${a['file_name']}',
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700)),
+                          Text(
+                              '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
+                              style: const TextStyle(
+                                  fontSize: 9,
+                                  color: AppTokens.muted)),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Download',
+                      onPressed: () => _download(a),
+                      icon: const Icon(Icons.download_outlined,
+                          color: AppTokens.primary),
+                    ),
+                  ],
+                ),
+              ),
         ],
       ),
     );
