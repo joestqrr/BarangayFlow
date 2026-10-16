@@ -1,7 +1,9 @@
-// BarangayFlow MVP prototype — exact Flutter copy of Figma web export.
-// Persona toggle mirrors prototype .persona-switch (demo only; real RBAC
-// enforced by backend in Phase 4, never by client toggle alone).
+// BarangayFlow resident app (Phase 6: live API) + staff mock (Phase 7).
+// Persona toggle mirrors the prototype switch (demo only; real RBAC
+// is enforced by the backend, never by this client toggle).
 import 'package:flutter/material.dart';
+
+import 'api/auth_session.dart';
 import 'screens/resident/resident_app.dart';
 import 'screens/staff/staff_app.dart';
 import 'theme/app_tokens.dart';
@@ -19,6 +21,26 @@ class BarangayFlowApp extends StatefulWidget {
 
 class _BarangayFlowAppState extends State<BarangayFlowApp> {
   String persona = 'resident';
+  late final AuthSession session;
+
+  @override
+  void initState() {
+    super.initState();
+    session = AuthSession();
+    session.addListener(_refresh);
+    session.load();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_refresh);
+    session.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,10 +66,11 @@ class _BarangayFlowAppState extends State<BarangayFlowApp> {
                           ],
                         ),
                       ),
-                      child: const Center(
+                      child: Center(
                         child: SingleChildScrollView(
-                          padding: EdgeInsets.symmetric(vertical: 88),
-                          child: ResidentApp(),
+                          padding:
+                              const EdgeInsets.symmetric(vertical: 88),
+                          child: ResidentRoot(session: session),
                         ),
                       ),
                     )

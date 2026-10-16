@@ -36,14 +36,16 @@ def create_app():
     from routes.auth import auth_bp
     from routes.document_types import doc_types_bp
     from routes.health import health_bp
+    from routes.notifications import notifications_bp
     from routes.requests import requests_bp
 
-    # Blueprints (notifications/reports/admin UI land in later phases)
+    # Blueprints (notifications: list/read now; push/email stays Phase 9+)
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(doc_types_bp)
     app.register_blueprint(requests_bp)
+    app.register_blueprint(notifications_bp)
 
     @app.cli.command("init-db")
     def init_db():

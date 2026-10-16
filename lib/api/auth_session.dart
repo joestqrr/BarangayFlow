@@ -1,0 +1,126 @@
+// Auth session: JWT + user profile, persisted with SharedPreferences.
+// Works on mobile and web (Phase 6 resident auth; staff follows in Phase 7).
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api_client.dart';
+
+class AuthSession extends ChangeNotifier {
+  AuthSession({ApiClient? api}) : _baseUrl = api?.baseUrl;
+
+  final String? _baseUrl;
+  String? _token;
+  Map<String, dynamic>? _user;
+  bool _loaded = false;
+
+  String? get token => _token;
+  Map<String, dynamic>? get user => _user;
+  bool get isSignedIn => _token != null;
+  bool get loaded => _loaded;
+  String get role => _user?['role'] as String? ?? '';
+
+  Map<String, dynamic>? get profile =>
+      _user?['profile'] as Map<String, dynamic>?;
+
+  String get displayName {
+    final name = profile?['full_name'] as String?;
+    if (name != null && name.isNotEmpty) return name.split(' ').first;
+    return 'Resident';
+  }
+
+  ApiClient authed() =>
+      ApiClient(baseUrl: _baseUrl, tokenReader: () => _token);
+
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _token = prefs.getString('bf_token');
+      final raw = prefs.getString('bf_user');
+      if (_token != null && raw != null) {
+        try {
+          _user = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        } catch (_) {
+          _token = null;
+          _user = null;
+        }
+      } else {
+        _token = null;
+        _user = null;
+      }
+    } catch (_) {
+      // Offline/test boot without storage plugin: stay signed out.
+      _token = null;
+      _user = null;
+    }
+    _loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_token == null) {
+      await prefs.remove('bf_token');
+      await prefs.remove('bf_user');
+    } else {
+      await prefs.setString('bf_token', _token!);
+      await prefs.setString('bf_user', jsonEncode(_user ?? {}));
+    }
+  }
+
+  Future<void> signIn(String email, String password) async {
+    final body = await authed().post('/api/auth/login', {
+      'email': email,
+      'password': password,
+    });
+    await _applyAuthPayload(body);
+  }
+
+  Future<void> register({
+    required String email,
+    required String password,
+    required String fullName,
+    required String address,
+    String? contactNumber,
+  }) async {
+    final body = await authed().post('/api/auth/register', {
+      'email': email,
+      'password': password,
+      'full_name': fullName,
+      'address': address,
+      if (contactNumber != null && contactNumber.isNotEmpty)
+        'contact_number': contactNumber,
+    });
+    await _applyAuthPayload(body);
+  }
+
+  Future<void> refreshMe() async {
+    final body = await authed().get('/api/auth/me');
+    _user = Map<String, dynamic>.from(body['data'] as Map);
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> updateProfile(Map<String, dynamic> fields) async {
+    final body = await authed().put('/api/auth/me', fields);
+    _user = Map<String, dynamic>.from(body['data'] as Map);
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    _token = null;
+    _user = null;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> _applyAuthPayload(dynamic body) async {
+    final data = Map<String, dynamic>.from(body['data'] as Map);
+    _token = data['token'] as String;
+    _user = Map<String, dynamic>.from(data['user'] as Map);
+    await _persist();
+    notifyListeners();
+  }
+}

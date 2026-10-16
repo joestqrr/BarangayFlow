@@ -21,7 +21,13 @@ Full plan: `docs/development-phases.md`.
 flutter pub get
 flutter analyze
 flutter run
+# point at a LAN backend when testing on a device:
+flutter run --dart-define=API_BASE_URL=http://192.168.1.5:5000
 ```
+
+Phase 6 (complete): resident mobile runs on live API — sign in/register,
+real document catalog, submit with optional file, My Requests, timeline,
+notifications, profile. Staff dashboard still shows mock data (Phase 7).
 
 ### 2. Backend API (from `backend/` folder)
 
