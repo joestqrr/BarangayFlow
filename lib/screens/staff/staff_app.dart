@@ -236,12 +236,18 @@ class _StaffAppState extends State<StaffApp> {
   String view = 'overview';
   int? requestId;
   int? residentId;
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   void go(String v, {int? requestId, int? residentId}) => setState(() {
         view = v;
         this.requestId = requestId;
         this.residentId = residentId;
       });
+
+  void _goAndCloseDrawer(String v) {
+    go(v);
+    _scaffoldKey.currentState?.closeDrawer();
+  }
 
   String get headerTitle {
     switch (view) {
@@ -332,59 +338,75 @@ class _StaffAppState extends State<StaffApp> {
     }
 
     final wide = MediaQuery.of(context).size.width > 760;
-    return Row(
+    Widget sidebar({required ValueChanged<String> onNavigate}) => StaffSidebar(
+          active: view,
+          onNavigate: onNavigate,
+          displayName: _staffName(),
+          roleLabel: isAdmin ? 'Administrator' : 'Barangay Staff',
+          onSignOut: () => widget.session.signOut(),
+        );
+    final content = Column(
       children: [
-        if (wide)
-          StaffSidebar(
-            active: view,
-            onNavigate: (v) => go(v),
-            displayName: _staffName(),
-            roleLabel: isAdmin ? 'Administrator' : 'Barangay Staff',
-            onSignOut: () => widget.session.signOut(),
+        if (view == 'review')
+          _ReviewHeader(
+            api: api,
+            requestId: requestId ?? 0,
+            onBack: () => go('requests'),
+            onDone: () => go('requests'),
+          )
+        else
+          StaffHeader(
+            title: headerTitle,
+            subtitle: headerSub,
+            onMenu: wide
+                ? null
+                : () => _scaffoldKey.currentState?.openDrawer(),
           ),
         Expanded(
-          child: Column(
+          child: Stack(
             children: [
-              if (view == 'review')
-                _ReviewHeader(
-                  api: api,
-                  requestId: requestId ?? 0,
-                  onBack: () => go('requests'),
-                  onDone: () => go('requests'),
-                )
-              else
-                StaffHeader(title: headerTitle, subtitle: headerSub),
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: body),
-                    const Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.shield_outlined,
-                                  size: 14, color: Color(0xFF7C8791)),
-                              SizedBox(width: 6),
-                              Text(
-                                  'Resident accounts cannot open this page \u2014 enforced by API, not just hidden navigation.',
-                                  style: TextStyle(
-                                      fontSize: 9,
-                                      color: Color(0xFF7C8791))),
-                            ],
-                          ),
-                        ),
-                      ),
+              Positioned.fill(child: body),
+              const Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.shield_outlined,
+                            size: 14, color: Color(0xFF7C8791)),
+                        SizedBox(width: 6),
+                        Text(
+                            'Resident accounts cannot open this page \u2014 enforced by API, not just hidden navigation.',
+                            style: TextStyle(
+                                fontSize: 9,
+                                color: Color(0xFF7C8791))),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+    return Row(
+      children: [
+        if (wide) sidebar(onNavigate: (v) => go(v)),
+        Expanded(
+          child: Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: Colors.transparent,
+            drawer: wide
+                ? null
+                : Drawer(
+                    child: sidebar(onNavigate: _goAndCloseDrawer),
+                  ),
+            body: content,
           ),
         ),
       ],
