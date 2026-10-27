@@ -137,32 +137,39 @@ class ApiStatusChip extends StatelessWidget {
         fg = AppTokens.red;
         bg = AppTokens.redSoft;
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: outlined ? Border.all(color: fg) : null,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) Icon(icon, size: 14, color: fg),
-          if (icon != null) const SizedBox(width: 3),
-          // Flexible so long statuses ellipsis instead of overflowing
-          // narrow table cells.
-          //
-          // Badge device: the ONE deliberate w800 at small size — status is
-          // the most-scanned element in every list, and the live-refresh
-          // tests scope chips by this weight (11px w800 vs filter 11px w700).
-          Flexible(
-            child: Text(status,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800, color: fg, height: 1)),
-          ),
-        ],
+    return Semantics(
+      // The chip is ONE semantic unit — "Status: Processing". Without
+      // excludeSemantics the inner Text would be announced a second time;
+      // the color and any glyph are visual reinforcement only.
+      label: 'Status: $status',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+          border: outlined ? Border.all(color: fg) : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) Icon(icon, size: 14, color: fg),
+            if (icon != null) const SizedBox(width: 3),
+            // Flexible so long statuses ellipsis instead of overflowing
+            // narrow table cells.
+            //
+            // Badge device: the ONE deliberate w800 at small size — status is
+            // the most-scanned element in every list, and the live-refresh
+            // tests scope chips by this weight (11px w800 vs filter 11px w700).
+            Flexible(
+              child: Text(status,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800, color: fg, height: 1)),
+            ),
+          ],
+        ),
       ),
     );
   }

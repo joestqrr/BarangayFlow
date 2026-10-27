@@ -1003,10 +1003,14 @@ class SuccessScreen extends StatelessWidget {
                         },
                         // Copy glyph alone is 18px — pad to a 44px target.
                         behavior: HitTestBehavior.opaque,
-                        child: const Padding(
-                          padding: EdgeInsets.all(13),
-                          child: Icon(Icons.content_copy,
-                              size: 18, color: AppTokens.primary),
+                        child: Semantics(
+                          button: true,
+                          label: 'Copy reference number',
+                          child: const Padding(
+                            padding: EdgeInsets.all(13),
+                            child: Icon(Icons.content_copy,
+                                size: 18, color: AppTokens.primary),
+                          ),
                         ),
                       ),
                     ],

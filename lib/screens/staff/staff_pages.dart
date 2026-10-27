@@ -587,13 +587,20 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                 });
                                 _reload();
                               },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                decoration: BoxDecoration(
-                                  color: AppTokens.redSoft,
-                                  borderRadius: BorderRadius.circular(14),
+                              // Icon-only — needs a name for screen readers.
+                              child: Semantics(
+                                button: true,
+                                label: 'Clear search',
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: AppTokens.redSoft,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: const Icon(Icons.close,
+                                      size: 18, color: AppTokens.red),
                                 ),
-                                child: const Icon(Icons.close, size: 18, color: AppTokens.red),
                               ),
                             ),
                           ],
@@ -698,7 +705,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                               _pgBtn(Icons.chevron_left, data.page > 1, () {
                                 setState(() => page = data.page - 1);
                                 _reload();
-                              }, null),
+                              }, null, semanticLabel: 'Previous page'),
                               for (final n in pageNums)
                                 _pgBtn(null, true, n == data.page
                                     ? null
@@ -706,11 +713,12 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                         setState(() => page = n);
                                         _reload();
                                       }, '$n',
-                                    active: n == data.page),
+                                    active: n == data.page,
+                                    semanticLabel: 'Page $n'),
                               _pgBtn(Icons.chevron_right, data.page < data.pages, () {
                                 setState(() => page = data.page + 1);
                                 _reload();
-                              }, null),
+                              }, null, semanticLabel: 'Next page'),
                             ],
                           ),
                         ],
@@ -727,10 +735,16 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
     );
   }
 
-  Widget _pgBtn(IconData? icon, bool enabled, VoidCallback? onTap, String? label, {bool active = false}) {
+  Widget _pgBtn(IconData? icon, bool enabled, VoidCallback? onTap, String? label,
+      {bool active = false, String? semanticLabel}) {
     return GestureDetector(
       onTap: enabled ? onTap : null,
-      child: Container(
+      // Icon-only pager buttons are meaningless to a screen reader without
+      // a label; numbered buttons fall through to their text.
+      child: Semantics(
+        button: enabled,
+        label: semanticLabel,
+        child: Container(
         // 44×44 pager buttons (matches the resident list pager).
         width: 44,
         height: 44,
@@ -746,6 +760,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
             : Text(label!,
                 style: TextStyle(
                     fontSize: AppTokens.fsMeta, color: active ? Colors.white : AppTokens.muted, fontWeight: FontWeight.w700)),
+      ),
       ),
     );
   }

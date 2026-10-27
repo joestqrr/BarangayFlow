@@ -386,7 +386,12 @@ class _RequestListScreenState extends State<RequestListScreen>
     final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
-      child: GestureDetector(
+      // Tooltip exposes its message to screen readers, but the button trait
+      // is what makes TalkBack/VoiceOver announce it as actionable.
+      child: Semantics(
+        button: enabled,
+        label: tooltip,
+        child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
@@ -404,6 +409,7 @@ class _RequestListScreenState extends State<RequestListScreen>
                 ? AppTokens.primary
                 : AppTokens.muted.withValues(alpha: 0.4),
           ),
+        ),
         ),
       ),
     );

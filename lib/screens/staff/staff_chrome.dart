@@ -260,7 +260,10 @@ class _SidebarItemState extends State<_SidebarItem> {
           HapticFeedback.selectionClick();
           widget.onTap();
         },
-        child: AnimatedContainer(
+        child: Semantics(
+          button: true,
+          selected: widget.active,
+          child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
           height: 44,
@@ -299,6 +302,7 @@ class _SidebarItemState extends State<_SidebarItem> {
               ),
               if (widget.badge != null) widget.badge!,
             ],
+          ),
           ),
         ),
       ),
@@ -388,18 +392,23 @@ class StaffHeader extends StatelessWidget {
           child: Row(
             children: [
               if (onBack != null) ...[
-                GestureDetector(
-                  onTap: onBack,
-                  child: Container(
-                    // 44×44 — header has 56px of content height, so this
-                    // still fits comfortably inside the bar.
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppTokens.fieldBg,
-                      borderRadius: BorderRadius.circular(14),
+                Semantics(
+                  button: true,
+                  label: 'Back',
+                  child: GestureDetector(
+                    onTap: onBack,
+                    child: Container(
+                      // 44×44 — header has 56px of content height, so this
+                      // still fits comfortably inside the bar.
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppTokens.fieldBg,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(Icons.arrow_back,
+                          size: 22, color: AppTokens.iconBtnFg),
                     ),
-                    child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -441,34 +450,42 @@ class StaffHeader extends StatelessWidget {
                     : SystemMouseCursors.click,
                 child: GestureDetector(
                   onTap: onNotifications,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: AppTokens.iconBtnBg,
-                          borderRadius: BorderRadius.circular(14),
+                  // The unread dot is visual only — the label carries the
+                  // state so the bell announces "unread" when lit.
+                  child: Semantics(
+                    button: true,
+                    label: hasUnread
+                        ? 'Notifications, unread items'
+                        : 'Notifications',
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: AppTokens.iconBtnBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.notifications_outlined,
+                              size: 22, color: AppTokens.iconBtnFg),
                         ),
-                        child: const Icon(Icons.notifications_outlined,
-                            size: 22, color: AppTokens.iconBtnFg),
-                      ),
-                      if (hasUnread)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: AppTokens.accent,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
+                        if (hasUnread)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: AppTokens.accent,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

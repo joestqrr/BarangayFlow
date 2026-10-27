@@ -568,16 +568,20 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
       color: const Color(0xDBF6F5F1),
       child: Row(
         children: [
-          GestureDetector(
-            onTap: widget.onBack,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AppTokens.fieldBg,
-                borderRadius: BorderRadius.circular(14),
+          Semantics(
+            button: true,
+            label: 'Back',
+            child: GestureDetector(
+              onTap: widget.onBack,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTokens.fieldBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
               ),
-              child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
             ),
           ),
           const SizedBox(width: 12),

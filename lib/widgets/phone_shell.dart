@@ -65,7 +65,10 @@ class MobileHeader extends StatelessWidget {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            _IconBtn(icon: Icons.notifications_outlined, onTap: onNotifications),
+            _IconBtn(
+                icon: Icons.notifications_outlined,
+                semanticLabel: 'Notifications',
+                onTap: onNotifications),
             if (hasUnread)
               Positioned(
                 top: 8,
@@ -130,7 +133,10 @@ class MobileHeader extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: back
-                        ? _IconBtn(icon: Icons.arrow_back, onTap: onBack)
+                        ? _IconBtn(
+                            icon: Icons.arrow_back,
+                            semanticLabel: 'Back',
+                            onTap: onBack)
                         : const FlowLogo(compact: true),
                   ),
                 ),
@@ -179,6 +185,7 @@ class FloatingBackHeader extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: _IconBtn(
           icon: Icons.arrow_back,
+          semanticLabel: 'Back',
           onTap: onBack,
           background: AppTokens.primarySoft,
           foreground: AppTokens.primary,
@@ -191,11 +198,16 @@ class FloatingBackHeader extends StatelessWidget {
 class _IconBtn extends StatefulWidget {
   const _IconBtn({
     required this.icon,
+    required this.semanticLabel,
     this.onTap,
     this.background,
     this.foreground,
   });
   final IconData icon;
+
+  /// Spoken by screen readers — an icon-only button is invisible to
+  /// non-sighted users without it.
+  final String semanticLabel;
   final VoidCallback? onTap;
   final Color? background;
   final Color? foreground;
@@ -223,7 +235,11 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
         }),
         onTapUp: (_) => pressEnds(() => setState(() => _down = false)),
         onTapCancel: () => pressEnds(() => setState(() => _down = false)),
-        child: AnimatedContainer(
+        child: Semantics(
+          // One semantic unit: a named button, not a bare 22px glyph.
+          button: true,
+          label: widget.semanticLabel,
+          child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
           // 44×44 is the smallest comfortable finger target (Apple HIG /
@@ -237,6 +253,7 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(widget.icon, size: 22, color: restFg),
+          ),
         ),
       ),
     );
@@ -274,7 +291,11 @@ class ResidentBottomNav extends StatelessWidget {
             onNavigate(_tabKeys[index]);
           },
           behavior: HitTestBehavior.opaque,
-          child: Column(
+          child: Semantics(
+            // Spoken as "Home, tab, 1 of 3, selected" rather than bare text.
+            button: true,
+            selected: isActive,
+            child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // Icon color lerps instead of snapping on tab change.
@@ -301,7 +322,8 @@ class ResidentBottomNav extends StatelessWidget {
                 ),
                 child: Text(label),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       );

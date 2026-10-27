@@ -349,9 +349,13 @@ class FigmaToast extends StatelessWidget {
               // 16px glyph is far too small to dismiss reliably — pad the
               // tap area to ~44px.
               behavior: HitTestBehavior.opaque,
-              child: const Padding(
-                padding: EdgeInsets.all(14),
-                child: Icon(Icons.close, size: 16, color: AppTokens.green),
+              child: Semantics(
+                button: true,
+                label: 'Dismiss',
+                child: const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Icon(Icons.close, size: 16, color: AppTokens.green),
+                ),
               ),
             ),
           ],
