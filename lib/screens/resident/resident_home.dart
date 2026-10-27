@@ -742,16 +742,14 @@ class _ResidentHomeState extends State<ResidentHome>
         'created_at': d.createdAt.toIso8601String(),
       };
 
-  /// Month + day for the recent-card subtitle. The subtitle shares one
-  /// line with the reference number and the status chip, so the full
-  /// "Oct 28, 2026" was getting chopped mid-year ("Oct 28, 20…") on phone
-  /// widths — which reads as a rendering bug, not a truncation. The year
-  /// is appended only when it isn't the current one; detail screens and
-  /// the timeline still show full dates.
+  /// Full month, day, and year for the recent-card subtitle. The chip now
+  /// hugs the card's right edge (LayoutBuilder cap in [_recentCard]), so
+  /// the text line owns all the freed width and the full date fits — the
+  /// mid-year "Oct 28, 20…" chop only happened while the chip was parked
+  /// mid-card. Detail screens and the timeline also show full dates.
   String _formatStamp(DateTime d) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    final monthDay = '${months[d.month - 1]} ${d.day}';
-    return d.year == DateTime.now().year ? monthDay : '$monthDay, ${d.year}';
+    return '${months[d.month - 1]} ${d.day}, ${d.year}';
   }
 
   String _formatDate(String iso) {
