@@ -97,17 +97,18 @@ class _FakeLiveApi extends ApiClient {
   }
 }
 
-/// Timeline node labels render at 11px, while the summary status chip is
-/// 9px — scope timeline assertions to the node size.
+/// Timeline node labels render at 12px (AppTokens.fsSmall), while the
+/// summary status chip is 11px (fsMeta) — scope timeline assertions to the
+/// node size. Sizes from the type-scale pass.
 Finder node(String s) => find.byWidgetPredicate((w) =>
-    w is Text && w.data == s && (w.style?.fontSize ?? 0) == 11);
+    w is Text && w.data == s && (w.style?.fontSize ?? 0) == 12);
 
-/// Status chips (summary/card) render at 9px w800 with no wrapping; the
-/// list's filter chips also use 9px but w700.
+/// Status chips (summary/card) render at 11px w800 with no wrapping; the
+/// list's filter chips also use 11px but w700.
 Finder chip(String s) => find.byWidgetPredicate((w) =>
     w is Text &&
     w.data == s &&
-    (w.style?.fontSize ?? 0) == 9 &&
+    (w.style?.fontSize ?? 0) == 11 &&
     w.style?.fontWeight == FontWeight.w800);
 
 Future<void> _settle(WidgetTester tester) async {

@@ -51,6 +51,18 @@ class AppTokens {
   static const progressBg = Color(0xFFEFEEEB);
   static const successHalo = Color(0xFFEFFDF3);
 
+  // ── Type scale (legibility pass) ───────────────────────
+  // Single source of truth for text sizes on both surfaces.
+  // The old 8–10px literals are retired: this is a civic app used by
+  // residents of all ages, and sub-11px text fails practical readability
+  // (and AA contrast margins on tinted surfaces).
+  static const fsEyebrow = 10.0; // uppercase micro-labels, wide tracking
+  static const fsMeta = 11.0; // dates, reference numbers, captions
+  static const fsSmall = 12.0; // secondary text, labels, buttons, hints
+  static const fsBody = 13.0; // body copy
+  // Headings (14/15/16/18/23/25) stay contextual literals on purpose —
+  // they are one-off display sizes, not a recurring scale step.
+
   // ── Radii (sm 14 / md 20 / lg 28) ──────────────────────
   static const radiusSm = 14.0;
   static const radiusMd = 20.0;
@@ -130,7 +142,7 @@ class AppTokens {
           ),
           textStyle: GoogleFonts.plusJakartaSans(
             fontWeight: FontWeight.w800,
-            fontSize: 11,
+            fontSize: AppTokens.fsSmall,
           ),
         ),
       ),
@@ -144,7 +156,7 @@ class AppTokens {
           ),
           textStyle: GoogleFonts.plusJakartaSans(
             fontWeight: FontWeight.w800,
-            fontSize: 11,
+            fontSize: AppTokens.fsSmall,
           ),
         ),
       ),
@@ -165,9 +177,9 @@ class AppTokens {
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        hintStyle: const TextStyle(fontSize: 12, color: muted),
+        hintStyle: const TextStyle(fontSize: AppTokens.fsSmall, color: muted),
         labelStyle: const TextStyle(
-          fontSize: 11,
+          fontSize: AppTokens.fsSmall,
           fontWeight: FontWeight.w800,
           color: Color(0xFF334155),
         ),

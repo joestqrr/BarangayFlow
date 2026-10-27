@@ -54,7 +54,7 @@ class _AdminOnly extends StatelessWidget {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text('Only administrators can manage $what.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
+                style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
           ],
         ),
       ),
@@ -204,16 +204,16 @@ class _ResidentsPageState extends State<ResidentsPage> {
                 children: [
                   Text(name,
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w700)),
+                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   Text('${r['email'] ?? ''}',
                       style: const TextStyle(
-                          fontSize: 10, color: AppTokens.muted)),
+                          fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                 ],
               ),
             ),
             Text('${r['contact_number'] ?? ''}',
                 style:
-                    const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                    const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
             const SizedBox(width: 8),
             const Icon(Icons.chevron_right, color: Color(0xFF8A96A2)),
           ],
@@ -233,7 +233,7 @@ class _ResidentsPageState extends State<ResidentsPage> {
         children: [
           Text('Page ${data.page} of ${data.pages} \u00b7 ${data.total} total',
               style:
-                  const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                  const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
           Row(
             children: [
               OutlinedButton(
@@ -364,7 +364,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                         padding: EdgeInsets.all(20),
                         child: Text('No requests yet.',
                             style: TextStyle(
-                                fontSize: 11, color: AppTokens.muted)),
+                                fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                       )
                     : Column(
                         children: [
@@ -390,7 +390,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                                           Text(
                                               '${q['reference_number']}',
                                               style: const TextStyle(
-                                                  fontSize: 11,
+                                                  fontSize: AppTokens.fsSmall,
                                                   fontWeight:
                                                       FontWeight.w700,
                                                   color: AppTokens
@@ -398,7 +398,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                                           Text(
                                               '${q['document_type'] ?? '-'} \u00b7 ${shortDate('${q['updated_at'] ?? ''}')}',
                                               style: const TextStyle(
-                                                  fontSize: 10,
+                                                  fontSize: AppTokens.fsSmall,
                                                   color: AppTokens.muted)),
                                         ],
                                       ),
@@ -428,11 +428,11 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
           children: [
             Text(small,
                 style:
-                    const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                    const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
             const SizedBox(height: 4),
             Text(strong,
                 style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600)),
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w600)),
           ],
         ),
       );
@@ -518,7 +518,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                     const SizedBox(height: 8),
                     Text(error!,
                         style: const TextStyle(
-                            fontSize: 12, color: AppTokens.red)),
+                            fontSize: AppTokens.fsSmall, color: AppTokens.red)),
                   ],
                 ],
               ),
@@ -682,7 +682,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                   Flexible(
                                     child: Text('${d['name']}',
                                         style: const TextStyle(
-                                            fontSize: 12,
+                                            fontSize: AppTokens.fsSmall,
                                             fontWeight: FontWeight.w700)),
                                   ),
                                   if (d['is_active'] == false) ...[
@@ -697,7 +697,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                       ),
                                       child: const Text('Inactive',
                                           style: TextStyle(
-                                              fontSize: 8,
+                                              fontSize: AppTokens.fsEyebrow,
                                               fontWeight: FontWeight.w800,
                                               color: AppTokens.orange)),
                                     ),
@@ -709,7 +709,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: AppTokens.fsSmall,
                                       color: AppTokens.muted)),
                             ],
                           ),
@@ -867,7 +867,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
                   const SizedBox(height: 8),
                   Text(error!,
                       style: const TextStyle(
-                          fontSize: 12, color: AppTokens.red)),
+                          fontSize: AppTokens.fsSmall, color: AppTokens.red)),
                 ],
               ],
             ),
@@ -974,12 +974,12 @@ class _StaffManagePageState extends State<StaffManagePage> {
                             children: [
                               Text('${s['email']}',
                                   style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: AppTokens.fsSmall,
                                       fontWeight: FontWeight.w700)),
                               Text(
                                   'Created ${shortDate('${s['created_at'] ?? ''}')}',
                                   style: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: AppTokens.fsSmall,
                                       color: AppTokens.muted)),
                             ],
                           ),
@@ -998,7 +998,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
                           child: Text(
                               '${s['is_active'] == false ? 'inactive' : s['role']}',
                               style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w800,
                                   color: s['is_active'] == false
                                       ? AppTokens.muted
@@ -1016,7 +1016,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
                             ),
                             child: const Text('You',
                                 style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: AppTokens.fsSmall,
                                     fontWeight: FontWeight.w800,
                                     color: AppTokens.primaryDark)),
                           )
@@ -1199,18 +1199,18 @@ class _AuditPageState extends State<AuditPage> {
                                   children: [
                                     Text('${l['action']}',
                                         style: const TextStyle(
-                                            fontSize: 11,
+                                            fontSize: AppTokens.fsSmall,
                                             fontWeight: FontWeight.w700)),
                                     Text(
                                         '${l['actor_email'] ?? 'system'} \u00b7 ${shortDate('${l['created_at'] ?? ''}')}'
                                         '${l['request_id'] != null ? ' \u00b7 request #${l['request_id']}' : ''}',
                                         style: const TextStyle(
-                                            fontSize: 10,
+                                            fontSize: AppTokens.fsSmall,
                                             color: AppTokens.muted)),
                                     if ((l['details'] ?? '') != '')
                                       Text('${l['details']}',
                                           style: const TextStyle(
-                                              fontSize: 10,
+                                              fontSize: AppTokens.fsSmall,
                                               color: AppTokens.muted)),
                                   ],
                                 ),
@@ -1231,7 +1231,7 @@ class _AuditPageState extends State<AuditPage> {
                           Text(
                               'Page ${data.page} of ${data.pages}',
                               style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: AppTokens.fsSmall,
                                   color: AppTokens.muted)),
                           Row(
                             children: [
@@ -1323,7 +1323,7 @@ class _ReportsPageState extends State<ReportsPage> {
             children: [
               const Text('Period:',
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: AppTokens.fsSmall,
                       fontWeight: FontWeight.w700,
                       color: AppTokens.muted)),
               const SizedBox(width: 10),
@@ -1410,7 +1410,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         fontSize: 24, fontWeight: FontWeight.w800)),
                 Text(label,
                     style: const TextStyle(
-                        fontSize: 10, color: AppTokens.muted)),
+                        fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
               ],
             ),
           ),
@@ -1481,7 +1481,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           child: Text('${byStatus[s] ?? 0}',
                               textAlign: TextAlign.right,
                               style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w700)),
                         ),
                       ],
@@ -1504,7 +1504,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text('No requests in this period.',
                         style: TextStyle(
-                            fontSize: 11, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                   )
                 else
                   for (final e in byType.entries)
@@ -1516,10 +1516,10 @@ class _ReportsPageState extends State<ReportsPage> {
                         children: [
                           Text(e.key,
                               style:
-                                  const TextStyle(fontSize: 11)),
+                                  const TextStyle(fontSize: AppTokens.fsSmall)),
                           Text('${e.value}',
                               style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w700)),
                         ],
                       ),
@@ -1614,7 +1614,7 @@ class _StaffSettingsState extends State<StaffSettings> {
                           fontSize: 14, fontWeight: FontWeight.w700)),
                   Text('Role: ${session.role}',
                       style: const TextStyle(
-                          fontSize: 11, color: AppTokens.muted)),
+                          fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                   const SizedBox(height: 16),
                   FlowButton(
                     label: 'Sign out',
@@ -1647,7 +1647,7 @@ class _StaffSettingsState extends State<StaffSettings> {
                       padding: EdgeInsets.all(20),
                       child: Text('Could not load settings.',
                           style: TextStyle(
-                              fontSize: 11, color: AppTokens.muted)),
+                              fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                     );
                   }
                   final s = snap.data!;
@@ -1660,11 +1660,11 @@ class _StaffSettingsState extends State<StaffSettings> {
                           children: [
                             Text(k,
                                 style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: AppTokens.fsSmall,
                                     color: AppTokens.muted)),
                             Text(v,
                                 style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: AppTokens.fsSmall,
                                     fontWeight: FontWeight.w700)),
                           ],
                         ),

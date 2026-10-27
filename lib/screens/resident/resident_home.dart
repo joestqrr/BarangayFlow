@@ -182,16 +182,17 @@ class _ResidentHomeState extends State<ResidentHome>
         const gap = 12.0;
         final cards = recent.isEmpty ? 1 : recent.length;
         // Empty-state card is taller than a row (icon + two lines + padding);
-        // per-card rows need ~64 to stay legible.
-        final recentMin = recent.isEmpty ? 104.0 : cards * 64.0;
-        final recentCap = recent.isEmpty ? 104.0 : cards * 84.0;
+        // per-card rows need ~64 to stay legible. The empty card's budget
+        // grew with the type-scale pass — its subtitle is now 12px.
+        final recentMin = recent.isEmpty ? 118.0 : cards * 64.0;
+        final recentCap = recent.isEmpty ? 118.0 : cards * 84.0;
         double fixed(double hero, bool assist) =>
             hero + gap + ctaH + 16 + headingH + 8 + (assist ? gap + assistH : 0);
         var heroH = 148.0;
         var showAssist = true;
         if (fixed(148, true) + recentMin > h) showAssist = false;
-        if (fixed(148, false) + recentMin > h) heroH = 118;
-        if (fixed(118, false) + recentMin > h) heroH = 98;
+        if (fixed(148, false) + recentMin > h) heroH = 126;
+        if (fixed(126, false) + recentMin > h) heroH = 108;
         // If even the most compact arrangement can't fit (very short window,
         // e.g. a landscape phone), fall back to scrolling rather than
         // overflowing — a fixed layout is impossible at that height.
@@ -305,16 +306,19 @@ class _ResidentHomeState extends State<ResidentHome>
                           ),
                         ),
                         const SizedBox(height: 5),
-                        Text(
-                          'What document do you need today?',
-                          maxLines: height >= 148 ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.45,
-                            color: Colors.white.withValues(alpha: 0.75),
+                        // The deepest compact hero drops the tagline so the
+                        // larger type still fits without overflow.
+                        if (height >= 126)
+                          Text(
+                            'What document do you need today?',
+                            maxLines: height >= 148 ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTokens.fsSmall,
+                              height: 1.45,
+                              color: Colors.white.withValues(alpha: 0.75),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -364,7 +368,7 @@ class _ResidentHomeState extends State<ResidentHome>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 13,
+                          fontSize: AppTokens.fsBody,
                           fontWeight: FontWeight.w800,
                           color: AppTokens.ink)),
                   SizedBox(height: 2),
@@ -372,7 +376,7 @@ class _ResidentHomeState extends State<ResidentHome>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 10, color: AppTokens.muted, height: 1.5)),
+                          fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
                 ],
               ),
             ),
@@ -412,12 +416,12 @@ class _ResidentHomeState extends State<ResidentHome>
             SizedBox(height: 8),
             Text('No requests yet.',
                 style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w800,
                     color: AppTokens.ink)),
             SizedBox(height: 2),
             Text('Your recent documents will appear here.',
-                style: TextStyle(fontSize: 10, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
           ],
         ),
       );
@@ -465,13 +469,13 @@ class _ResidentHomeState extends State<ResidentHome>
               children: [
                 Text('Need assistance?',
                     style: TextStyle(
-                        fontSize: 12,
+                        fontSize: AppTokens.fsSmall,
                         fontWeight: FontWeight.w800,
                         color: AppTokens.ink)),
                 SizedBox(height: 2),
                 Text('Our barangay desk is open Mon–Fri, 8 AM–5 PM.',
                     style: TextStyle(
-                        fontSize: 10, color: AppTokens.muted, height: 1.5)),
+                        fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
               ],
             ),
           ),
@@ -526,7 +530,7 @@ class _ResidentHomeState extends State<ResidentHome>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: AppTokens.fsSmall,
                           fontWeight: FontWeight.w800,
                           color: AppTokens.ink)),
                   if (sub.isNotEmpty) ...[
@@ -535,13 +539,17 @@ class _ResidentHomeState extends State<ResidentHome>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 9, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   ],
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            ApiStatusChip('${r['status']}'),
+            // Flexible, not fixed: on very narrow phones (320px class) the
+            // larger status text must be allowed to ellipsize instead of
+            // pushing the row past the card edge. On normal widths the chip
+            // renders at its natural size, unchanged.
+            Flexible(child: ApiStatusChip('${r['status']}')),
             const SizedBox(width: 4),
             const Icon(Icons.chevron_right, color: AppTokens.muted, size: 20),
           ],
@@ -583,7 +591,7 @@ class _ResidentHomeState extends State<ResidentHome>
               ),
               if (types.isEmpty)
                 const Text('No document types available right now.',
-                    style: TextStyle(fontSize: 12, color: AppTokens.muted))
+                    style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted))
               else
                 for (int i = 0; i < types.length; i++) _docOption(types[i], i),
             ],
@@ -642,12 +650,12 @@ class _ResidentHomeState extends State<ResidentHome>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('${doc['name']}',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                      style: const TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w800, color: AppTokens.ink)),
                   if (hint != null && hint.isNotEmpty)
                     Text(hint,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 10, color: AppTokens.muted, height: 1.5)),
+                        style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
                 ],
               ),
             ),

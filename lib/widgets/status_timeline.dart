@@ -250,7 +250,7 @@ class TimelineNodeRow extends StatelessWidget {
               children: [
                 Text(node.label,
                     style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppTokens.fsSmall,
                         fontWeight: FontWeight.w800,
                         color: labelColor)),
                 if (node.sub.isNotEmpty)
@@ -258,14 +258,14 @@ class TimelineNodeRow extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(node.sub,
                         style: const TextStyle(
-                            fontSize: 8, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                   ),
                 if ((node.remarks ?? '').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 5),
                     child: Text(node.remarks!,
                         style: const TextStyle(
-                            fontSize: 9, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   ),
               ],
             ),

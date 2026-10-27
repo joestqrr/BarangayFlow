@@ -37,7 +37,7 @@ class Eyebrow extends StatelessWidget {
       text.toUpperCase(),
       style: TextStyle(
         color: light ? AppTokens.welcomeEyebrow : AppTokens.primary,
-        fontSize: 10,
+        fontSize: AppTokens.fsSmall,
         fontWeight: FontWeight.w800,
         letterSpacing: 1.2,
         height: 1.2,
@@ -225,7 +225,7 @@ class _FlowButtonState extends State<FlowButton> with QuickTapPulse {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w800,
                     color: fg,
                     height: 1.2,
@@ -259,13 +259,13 @@ class FlowField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155)),
+          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155)),
         ),
         const SizedBox(height: 7),
         TextFormField(
           initialValue: initial,
           maxLines: multiline ? 4 : 1,
-          style: const TextStyle(fontSize: 12, color: AppTokens.ink),
+          style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.ink),
           decoration: InputDecoration(hintText: hint),
         ),
       ],
@@ -321,7 +321,7 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                 child: TextField(
                   controller: widget.controller,
                   onSubmitted: widget.onSubmitted,
-                  style: const TextStyle(fontSize: 11, color: AppTokens.ink),
+                  style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.ink),
                   decoration: InputDecoration(
                     hintText: widget.hint,
                     border: InputBorder.none,
@@ -329,7 +329,7 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                     focusedBorder: InputBorder.none,
                     filled: false,
                     contentPadding: EdgeInsets.zero,
-                    hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF7C8797)),
+                    hintStyle: const TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF7C8797)),
                   ),
                 ),
               ),
@@ -448,7 +448,7 @@ class PersonaSwitch extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
                   color: active ? Colors.white : AppTokens.muted,
                 ),
@@ -602,7 +602,7 @@ class SectionHeading extends StatelessWidget {
                   Text(subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppTokens.muted, height: 1.5)),
+                      style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
               ],
             ),
           ),
@@ -622,7 +622,7 @@ class FigmaTextButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Text(label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
     );
   }
 }

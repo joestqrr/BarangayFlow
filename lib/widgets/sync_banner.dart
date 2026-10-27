@@ -88,7 +88,7 @@ class SyncBanner extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: AppTokens.fsSmall,
                       fontWeight: FontWeight.w800,
                       color: purelyFailed ? AppTokens.red : AppTokens.bannerFg,
                     ),
@@ -99,7 +99,7 @@ class SyncBanner extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 9,
+                      fontSize: AppTokens.fsMeta,
                       color: AppTokens.bannerSub,
                       height: 1.4,
                     ),

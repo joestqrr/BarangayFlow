@@ -11,7 +11,7 @@ import 'support/display_date.dart';
 
 /// Timeline node labels render at 11px; status chips render at 9px.
 Finder tnode(String s) => find.byWidgetPredicate(
-    (w) => w is Text && w.data == s && (w.style?.fontSize ?? 0) == 11);
+    (w) => w is Text && w.data == s && (w.style?.fontSize ?? 0) == 12);
 
 /// Orange unread dot: accent circle + 2px white border.
 Finder bellDot() {

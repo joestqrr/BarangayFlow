@@ -591,7 +591,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                     children: [
                       Text('REQUEST ${ref.isEmpty ? '…' : ref}'.toUpperCase(),
                           style: const TextStyle(
-                              fontSize: 8,
+                              fontSize: AppTokens.fsEyebrow,
                               fontWeight: FontWeight.w800,
                               color: AppTokens.primary,
                               letterSpacing: 0.96)),
@@ -647,7 +647,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                                       ? 'Cancel request'
                                       : t,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w600,
                             color: t == 'Rejected'
                                 ? AppTokens.red
@@ -677,7 +677,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                     SizedBox(width: 7),
                     Text('More',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: AppTokens.fsSmall,
                           fontWeight: FontWeight.w800,
                           color: AppTokens.iconBtnFg,
                           height: 1.2,

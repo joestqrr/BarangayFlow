@@ -104,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Eyebrow('Welcome back'),
                 Text('Sign in', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('Track your barangay requests with ease.',
-                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
               ],
             ),
           ),
@@ -137,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: widget.onSwitch,
             child: const Text("No account yet? Create one",
                 style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w700,
                     color: AppTokens.primary)),
           ),
@@ -155,7 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
       children: [
         Text(label,
             style: const TextStyle(
-                fontSize: 12,
+                fontSize: AppTokens.fsSmall,
                 fontWeight: FontWeight.w700,
                 color: Color(0xFF344255))),
         const SizedBox(height: 7),
@@ -203,7 +203,7 @@ class _ErrorBox extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(message,
-                style: const TextStyle(fontSize: 12, color: AppTokens.red)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.red)),
           ),
         ],
       ),
@@ -284,7 +284,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     style: TextStyle(
                         fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('One account for all your document requests.',
-                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
               ],
             ),
           ),
@@ -326,7 +326,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     onPressed: widget.onSwitch,
                     child: const Text('Already have an account? Sign in',
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w700,
                             color: AppTokens.primary)),
                   ),
@@ -348,7 +348,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         children: [
           Text(label,
               style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF344255))),
           const SizedBox(height: 7),

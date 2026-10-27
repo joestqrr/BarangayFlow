@@ -1,4 +1,4 @@
-﻿// Staff Overview + Request queue + Review — live API, exact Figma v2.
+// Staff Overview + Request queue + Review — live API, exact Figma v2.
 import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
@@ -186,9 +186,9 @@ class _StaffOverviewState extends State<StaffOverview> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(data.topTypes[i].key, style: const TextStyle(fontSize: 9)),
+                                Text(data.topTypes[i].key, style: const TextStyle(fontSize: AppTokens.fsMeta)),
                                 Text('${data.topTypes[i].value}',
-                                    style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800)),
+                                    style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800)),
                               ],
                             ),
                             const SizedBox(height: 8),
@@ -214,12 +214,12 @@ class _StaffOverviewState extends State<StaffOverview> {
                               Icon(Icons.trending_up, size: 16, color: AppTokens.primaryDark),
                               SizedBox(width: 5),
                               Text('Total requests',
-                                  style: TextStyle(fontSize: 9, color: AppTokens.primaryDark)),
+                                  style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.primaryDark)),
                             ],
                           ),
                           Text('${data.allTotal} requests',
                               style: const TextStyle(
-                                  fontSize: 9,
+                                  fontSize: AppTokens.fsMeta,
                                   fontWeight: FontWeight.w800,
                                   color: AppTokens.primaryDark)),
                         ],
@@ -300,7 +300,7 @@ class _MetricCardState extends State<_MetricCard> {
                   ),
                   child: Text(widget.note,
                       style: const TextStyle(
-                          fontSize: 8, color: AppTokens.green, fontWeight: FontWeight.w700)),
+                          fontSize: AppTokens.fsEyebrow, color: AppTokens.green, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
@@ -308,7 +308,7 @@ class _MetricCardState extends State<_MetricCard> {
             Text(widget.value,
                 style: const TextStyle(
                     fontSize: 29, fontWeight: FontWeight.w800, letterSpacing: -1.16, height: 1.1)),
-            Text(widget.label, style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+            Text(widget.label, style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
           ],
         ),
       ),
@@ -478,7 +478,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                     children: [
                                       Text(t,
                                           style: TextStyle(
-                                              fontSize: 10,
+                                              fontSize: AppTokens.fsSmall,
                                               fontWeight:
                                                   filter == t ? FontWeight.w800 : FontWeight.w400,
                                               color: filter == t ? AppTokens.primary : AppTokens.muted)),
@@ -491,7 +491,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                         ),
                                         child: Text(
                                             counts == null ? '…' : '${counts[t] ?? 0}',
-                                            style: const TextStyle(fontSize: 8, color: AppTokens.primary)),
+                                            style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.primary)),
                                       ),
                                     ],
                                   ),
@@ -608,13 +608,13 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                   const PopupMenuItem<int>(
                                     value: -1,
                                     child: Text('All document types',
-                                        style: TextStyle(fontSize: 11)),
+                                        style: TextStyle(fontSize: AppTokens.fsSmall)),
                                   ),
                                   for (final t in types)
                                     PopupMenuItem<int>(
                                       value: t['id'] as int,
                                       child: Text('${t['name']}',
-                                          style: const TextStyle(fontSize: 11)),
+                                          style: const TextStyle(fontSize: AppTokens.fsSmall)),
                                     ),
                                 ],
                                 child: Container(
@@ -631,7 +631,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                     children: [
                                       Text(docTypeName,
                                           style: TextStyle(
-                                              fontSize: 9,
+                                              fontSize: AppTokens.fsMeta,
                                               fontWeight: docTypeId != null
                                                   ? FontWeight.w800
                                                   : FontWeight.w400,
@@ -674,7 +674,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('Showing $from–$to of ${data.total} requests',
-                              style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                              style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                           Row(
                             children: [
                               _pgBtn(Icons.chevron_left, data.page > 1, () {
@@ -725,7 +725,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
             ? Icon(icon, size: 16, color: enabled ? AppTokens.muted : const Color(0xFFB7BFC8))
             : Text(label!,
                 style: TextStyle(
-                    fontSize: 9, color: active ? Colors.white : AppTokens.muted, fontWeight: FontWeight.w700)),
+                    fontSize: AppTokens.fsMeta, color: active ? Colors.white : AppTokens.muted, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -889,7 +889,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                         ? const Padding(
                             padding: EdgeInsets.all(20),
                             child: Text('No attachments.',
-                                style: TextStyle(fontSize: 11, color: AppTokens.muted)),
+                                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                           )
                         : Column(
                             children: [for (final a in atts) _file(a)],
@@ -912,7 +912,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                           : null,
                       child: const Text('View profile',
                           style:
-                              TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                              TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,9 +942,9 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                                   children: [
                                     Text(_residentName(req),
                                         style: const TextStyle(
-                                            fontSize: 11, fontWeight: FontWeight.w800)),
+                                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                                     Text(_sinceLabel(r.profile?['created_at']),
-                                        style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                                        style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                                   ],
                                 ),
                               ),
@@ -978,7 +978,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                         children: [
                           if (nodes.isEmpty)
                             const Text('No history yet.',
-                                style: TextStyle(fontSize: 11, color: AppTokens.muted))
+                                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted))
                           else
                             for (int i = 0; i < nodes.length; i++)
                               TimelineNodeRow(nodes[i], i == nodes.length - 1),
@@ -1015,10 +1015,10 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(small, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                Text(small, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                 const SizedBox(height: 2),
                 Text(strong.isEmpty ? '-' : strong,
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
               ],
             ),
           ),
@@ -1095,8 +1095,8 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800)),
-                Text(meta, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                Text(name, style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800)),
+                Text(meta, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
               ],
             ),
           ),
@@ -1125,9 +1125,9 @@ class _Info extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(small, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+          Text(small, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
           const SizedBox(height: 4),
-          Text(strong, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+          Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -1297,19 +1297,19 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
                 children: [
                   Text('${n['title']}',
                       style: const TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w800)),
+                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                   Padding(
                     padding: const EdgeInsets.only(top: 3),
                     child: Text('${n['body']}',
                         style: const TextStyle(
-                            fontSize: 10, color: AppTokens.muted, height: 1.5)),
+                            fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
                   ),
                   if (when.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(when,
                           style: const TextStyle(
-                              fontSize: 8, color: AppTokens.muted)),
+                              fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                     ),
                 ],
               ),

@@ -289,7 +289,7 @@ class ResidentBottomNav extends StatelessWidget {
                 curve: AppTokens.ease,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: AppTokens.fsMeta,
                   color: target,
                   fontWeight:
                       isActive ? FontWeight.w800 : FontWeight.w400,

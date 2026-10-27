@@ -23,7 +23,7 @@ class ServerAddressLink extends StatelessWidget {
           child: Text(
             'Server: $serverAuthority',
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: AppTokens.muted),
+            style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted),
           ),
         ),
         TextButton(
@@ -31,7 +31,7 @@ class ServerAddressLink extends StatelessWidget {
           child: const Text(
             'Change',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: AppTokens.fsSmall,
               fontWeight: FontWeight.w700,
               color: AppTokens.primary,
             ),
@@ -108,7 +108,7 @@ class _ServerAddressDialogState extends State<_ServerAddressDialog> {
           const Text(
             'Where the app looks for the API. On a phone, use the PC running '
             'the backend — both devices must be on the same Wi-Fi.',
-            style: TextStyle(fontSize: 12, color: AppTokens.muted),
+            style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted),
           ),
           const SizedBox(height: 14),
           TextField(
@@ -122,13 +122,13 @@ class _ServerAddressDialogState extends State<_ServerAddressDialog> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 11, color: AppTokens.red),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.red),
             ),
           ],
           const SizedBox(height: 12),
           Text(
             'Build default: $apiBaseUrl',
-            style: const TextStyle(fontSize: 11, color: AppTokens.muted),
+            style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted),
           ),
         ],
       ),

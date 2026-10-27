@@ -135,7 +135,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                               fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: -1.0, height: 1.2)),
                       const SizedBox(height: 7),
                       Text('${doc['description'] ?? ''}',
-                          style: const TextStyle(fontSize: 13, color: AppTokens.muted, height: 1.65)),
+                          style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted, height: 1.65)),
                     ],
                   ),
                 ),
@@ -159,7 +159,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.32)),
                       const SizedBox(height: 4),
                       const Text('Have these ready to complete your request.',
-                          style: TextStyle(fontSize: 11, color: AppTokens.muted)),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                       const SizedBox(height: 16),
                       for (final r in reqs.isEmpty
                           ? [
@@ -180,10 +180,10 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('${r['label']}',
-                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                                        style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                                     if ((r['detail'] ?? '') != '')
                                       Text('${r['detail']}',
-                                          style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                                          style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                                   ],
                                 ),
                               ),
@@ -227,7 +227,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                           (doc['pickup_note'] as String?)?.isNotEmpty == true
                               ? '${doc['pickup_note']}'
                               : 'You’ll receive a notification when your document is ready. Bring your original ID at pickup.',
-                          style: const TextStyle(fontSize: 10, color: Color(0xFF514F80), height: 1.6),
+                          style: const TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF514F80), height: 1.6),
                         ),
                       ),
                     ],
@@ -279,9 +279,9 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(small, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                  Text(small, style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   const SizedBox(height: 3),
-                  Text(strong, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                  Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                 ],
               ),
             ),
@@ -495,7 +495,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                           step == 0
                               ? 'Tell us what the document will be used for.'
                               : 'Check everything looks right before you send it.',
-                          style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
+                          style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
                     ],
                   ),
                 ),
@@ -507,12 +507,12 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Purpose of request',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       TextField(
                         controller: purpose,
                         maxLines: 4,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: AppTokens.fsSmall),
                         decoration: const InputDecoration(hintText: 'e.g. Employment requirement'),
                       ),
                     ],
@@ -525,12 +525,12 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Request type',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       DropdownButtonFormField<String>(
                         initialValue: requestType,
-                        hint: const Text('Select a request type', style: TextStyle(fontSize: 12)),
-                        style: const TextStyle(fontSize: 12, color: AppTokens.ink),
+                        hint: const Text('Select a request type', style: TextStyle(fontSize: AppTokens.fsSmall)),
+                        style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.ink),
                         items: const ['Employment', 'Business permit', 'Personal records']
                             .map((e) => DropdownMenuItem(value: e, child: Text(e)))
                             .toList(),
@@ -546,7 +546,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Supporting documents',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       MouseRegion(
                         onEnter: (_) => setState(() => _dragHover = true),
@@ -589,9 +589,9 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                                 const SizedBox(height: 5),
                                 Text(picked == null ? 'Tap to upload files' : picked!.name,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                                 const Text('JPG, PNG or PDF · Max 5 MB',
-                                    style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+                                    style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                               ],
                             ),
                           ),
@@ -610,7 +610,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                       SizedBox(width: 9),
                       Expanded(
                         child: Text('Your information is securely handled by authorized barangay staff.',
-                            style: TextStyle(fontSize: 9, color: AppTokens.primaryDark, height: 1.5)),
+                            style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.primaryDark, height: 1.5)),
                       ),
                     ],
                   ),
@@ -632,7 +632,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                         SizedBox(width: 9),
                         Expanded(
                           child: Text('Your information is securely handled by authorized barangay staff.',
-                              style: TextStyle(fontSize: 9, color: AppTokens.primaryDark, height: 1.5)),
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.primaryDark, height: 1.5)),
                         ),
                       ],
                     ),
@@ -643,7 +643,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: AppTokens.redSoft, borderRadius: BorderRadius.circular(12)),
-                    child: Text(error!, style: const TextStyle(fontSize: 12, color: AppTokens.red)),
+                    child: Text(error!, style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.red)),
                   ).animate().shake(duration: 350.ms).fadeIn(duration: 250.ms),
                 ],
               ],
@@ -713,7 +713,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     Icon(Icons.edit_outlined, size: 16, color: AppTokens.primary),
                     SizedBox(width: 4),
                     Text('Edit',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
                   ],
                 ),
               ),
@@ -721,7 +721,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           ),
           const SizedBox(height: 4),
           const Text('Confirm the details below, then submit.',
-              style: TextStyle(fontSize: 11, color: AppTokens.muted)),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
           const SizedBox(height: 14),
           _reviewRow(
             icon: Icons.description_outlined,
@@ -793,10 +793,10 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                Text(label, style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                 const SizedBox(height: 3),
                 Text(value,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
                 if (onAction != null || onClear != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -807,16 +807,16 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                             onTap: onAction,
                             child: Text(actionLabel ?? 'Edit',
                                 style: const TextStyle(
-                                    fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
                           ),
                         if (onAction != null && onClear != null) ...[
-                          const Text('  ·  ', style: TextStyle(fontSize: 10, color: AppTokens.muted)),
+                          const Text('  ·  ', style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                         ],
                         if (onClear != null)
                           GestureDetector(
                             onTap: onClear,
                             child: const Text('Remove',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.red)),
+                                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.red)),
                           ),
                       ],
                     ),
@@ -942,7 +942,7 @@ class SuccessScreen extends StatelessWidget {
             Text(
               copy,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: AppTokens.muted, height: 1.65),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.65),
             ),
             const SizedBox(height: 22),
             // reference-card
@@ -963,7 +963,7 @@ class SuccessScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(waiting ? 'Draft reference' : 'Reference number',
-                                style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                                style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                             Text(shownRef,
                                 style: const TextStyle(
                                     color: AppTokens.primaryDark,
@@ -1001,7 +1001,7 @@ class SuccessScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('What happens next?',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 13),
                     if (failed) ...[
                       _step('1', 'Saved on this device', 'Nothing was lost'),
@@ -1067,15 +1067,15 @@ class SuccessScreen extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Text(n,
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTokens.ink)),
-                Text(sub, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                Text(title, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                Text(sub, style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
               ],
             ),
           ),

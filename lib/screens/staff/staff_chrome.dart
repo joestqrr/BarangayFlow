@@ -170,7 +170,7 @@ class StaffSidebar extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(_initials(displayName),
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -179,8 +179,8 @@ class StaffSidebar extends StatelessWidget {
                       children: [
                         Text(displayName,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
-                        Text(roleLabel, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                            style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                        Text(roleLabel, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                       ],
                     ),
                   ),
@@ -291,7 +291,7 @@ class _SidebarItemState extends State<_SidebarItem> {
                   duration: const Duration(milliseconds: 250),
                   curve: AppTokens.ease,
                   style: TextStyle(
-                      fontSize: 11,
+                      fontSize: AppTokens.fsSmall,
                       color: labelTarget,
                       fontWeight: widget.active ? FontWeight.w800 : FontWeight.w400),
                   child: Text(widget.label),
@@ -319,7 +319,7 @@ class _NavLabel extends StatelessWidget {
         height: 10,
         child: Text(text.toUpperCase(),
             style: const TextStyle(
-                fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
+                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
       ),
     );
   }
@@ -346,7 +346,7 @@ class QueueCountBadge extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text('${snap.data}',
-              style: const TextStyle(fontSize: 8, color: AppTokens.iconBtnFg)),
+              style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.iconBtnFg)),
         );
       },
     );
@@ -417,7 +417,7 @@ class StaffHeader extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(subtitle,
-                          style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                          style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
                     ),
                   ],
                 ),
@@ -567,7 +567,7 @@ class _StaffTableState extends State<StaffTable> {
                                   alignment: Alignment.center,
                                   child: Text(_initials(_residentName(widget.rows[i])),
                                       style: const TextStyle(
-                                          fontSize: 8,
+                                          fontSize: AppTokens.fsEyebrow,
                                           fontWeight: FontWeight.w800,
                                           color: Color(0xFF596474))),
                                 ),
@@ -576,7 +576,7 @@ class _StaffTableState extends State<StaffTable> {
                                   child: Text(_residentName(widget.rows[i]),
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          fontSize: 10,
+                                          fontSize: AppTokens.fsSmall,
                                           fontWeight: FontWeight.w700,
                                           color: AppTokens.ink)),
                                 ),
@@ -590,7 +590,7 @@ class _StaffTableState extends State<StaffTable> {
                               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
                               child: Text('${widget.rows[i]['document_type'] ?? '-'}',
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 10, color: Color(0xFF596474))),
+                                  style: const TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF596474))),
                             )),
                         Expanded(
                           flex: 3,
@@ -659,7 +659,7 @@ class _Th extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
         child: Text(text.toUpperCase(),
             style: const TextStyle(
-                fontSize: 8, color: AppTokens.thFg, letterSpacing: 0.56, fontWeight: FontWeight.w700)),
+                fontSize: AppTokens.fsEyebrow, color: AppTokens.thFg, letterSpacing: 0.56, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -704,7 +704,7 @@ class Panel extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
                           child: Text(sub,
-                              style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                              style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                         ),
                     ],
                   ),
