@@ -721,16 +721,22 @@ class _ResidentHomeState extends State<ResidentHome>
         'created_at': d.createdAt.toIso8601String(),
       };
 
+  /// Month + day for the recent-card subtitle. The subtitle shares one
+  /// line with the reference number and the status chip, so the full
+  /// "Oct 28, 2026" was getting chopped mid-year ("Oct 28, 20…") on phone
+  /// widths — which reads as a rendering bug, not a truncation. The year
+  /// is appended only when it isn't the current one; detail screens and
+  /// the timeline still show full dates.
   String _formatStamp(DateTime d) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${months[d.month - 1]} ${d.day}, ${d.year}';
+    final monthDay = '${months[d.month - 1]} ${d.day}';
+    return d.year == DateTime.now().year ? monthDay : '$monthDay, ${d.year}';
   }
 
   String _formatDate(String iso) {
     final d = parseServerStamp(iso);
     if (d == null) return '';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${months[d.month - 1]} ${d.day}, ${d.year}';
+    return _formatStamp(d);
   }
 }
 
