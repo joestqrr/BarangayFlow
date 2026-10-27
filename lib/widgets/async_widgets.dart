@@ -40,9 +40,14 @@ class LoadError extends StatelessWidget {
 }
 
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.text});
+  const EmptyState({super.key, required this.icon, required this.text, this.action});
   final IconData icon;
   final String text;
+
+  /// Optional call-to-action rendered under the text — usually a
+  /// [FigmaTextButton] pointing the user at the screen that starts the
+  /// task, so an empty screen offers a next step instead of a dead end.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +70,7 @@ class EmptyState extends StatelessWidget {
             Text(text,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted, height: 1.6)),
+            ?action,
           ],
         ),
       ),

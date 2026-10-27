@@ -203,11 +203,12 @@ class _ResidentHomeState extends State<ResidentHome>
         const assistH = 72.0;
         const gap = 12.0;
         final cards = recent.isEmpty ? 1 : recent.length;
-        // Empty-state card is taller than a row (icon + two lines + padding);
-        // per-card rows need ~64 to stay legible. The empty card's budget
-        // grew with the type-scale pass — its subtitle is now 12px.
-        final recentMin = recent.isEmpty ? 118.0 : cards * 64.0;
-        final recentCap = recent.isEmpty ? 118.0 : cards * 84.0;
+        // Empty-state card is taller than a row (icon + two lines + CTA +
+        // padding); per-card rows need ~64 to stay legible. The empty card's
+        // budget grew with the type-scale pass (12px subtitle) and again with
+        // the "Request your first document" CTA added in the empty-state pass.
+        final recentMin = recent.isEmpty ? 152.0 : cards * 64.0;
+        final recentCap = recent.isEmpty ? 152.0 : cards * 84.0;
         double fixed(double hero, bool assist) =>
             hero + gap + ctaH + 16 + headingH + 8 + (assist ? gap + assistH : 0);
         var heroH = 148.0;
@@ -238,12 +239,14 @@ class _ResidentHomeState extends State<ResidentHome>
                   // assistance card stays pinned to the bottom.
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: recentCap),
-                    child: _recentList(recent, flex: true),
+                    child: _recentList(recent,
+                        flex: true, onStartRequest: () => _showDocPicker(data.types)),
                   ),
                 ),
               )
             else
-              _recentList(recent, flex: false),
+              _recentList(recent,
+                  flex: false, onStartRequest: () => _showDocPicker(data.types)),
             if (showAssist) ...[
               const SizedBox(height: 12),
               SoftRise(delay: 220.ms, child: _assistance()),
@@ -420,7 +423,8 @@ class _ResidentHomeState extends State<ResidentHome>
     );
   }
 
-  Widget _recentList(List<Map<String, dynamic>> recent, {required bool flex}) {
+  Widget _recentList(List<Map<String, dynamic>> recent,
+      {required bool flex, VoidCallback? onStartRequest}) {
     if (recent.isEmpty) {
       return Container(
         alignment: Alignment.center,
@@ -431,19 +435,25 @@ class _ResidentHomeState extends State<ResidentHome>
           border: Border.all(color: const Color(0xCCE8E7E2)),
           boxShadow: AppTokens.shadowSm,
         ),
-        child: const Column(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.description_outlined, color: AppTokens.muted, size: 26),
-            SizedBox(height: 8),
-            Text('No requests yet.',
+            const Icon(Icons.description_outlined, color: AppTokens.muted, size: 26),
+            const SizedBox(height: 8),
+            const Text('No requests yet.',
                 style: TextStyle(
                     fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w700,
                     color: AppTokens.ink)),
-            SizedBox(height: 2),
-            Text('Your recent documents will appear here.',
+            const SizedBox(height: 2),
+            const Text('Your recent documents will appear here.',
                 style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+            // A first-run resident gets the same picker the big CTA opens —
+            // an empty list should lead somewhere, not dead-end.
+            FigmaTextButton(
+              label: 'Request your first document',
+              onTap: onStartRequest,
+            ),
           ],
         ),
       );

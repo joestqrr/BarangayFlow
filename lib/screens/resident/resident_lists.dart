@@ -268,6 +268,15 @@ class _RequestListScreenState extends State<RequestListScreen>
                         text: _hasActiveFilters
                             ? 'No requests match this filter.'
                             : 'No requests yet. Start one from Home.',
+                        // Only the true "nothing yet" state gets a next
+                        // step — a filtered miss must not offer a CTA that
+                        // ignores the filter the resident just set.
+                        action: _hasActiveFilters
+                            ? null
+                            : FigmaTextButton(
+                                label: 'Request your first document',
+                                onTap: () => widget.onNavigate('home'),
+                              ),
                       );
                     }
                     return Column(
