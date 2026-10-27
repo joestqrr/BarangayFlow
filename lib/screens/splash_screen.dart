@@ -198,13 +198,25 @@ class _SplashScreenState extends State<SplashScreen>
       child: Scaffold(
         backgroundColor: AppTokens.phoneBg,
         body: Center(
-          child: _composition == null
-              ? (_failed ? const _FallbackMark() : const SizedBox.shrink())
-              : Lottie(
-                  composition: _composition,
-                  controller: _controller,
-                  fit: BoxFit.contain,
-                ),
+          // AnimatedOpacity, not a bare swap: the composition decodes async,
+          // so without the fade the artwork POPS in over the bare canvas
+          // after the decode gap (very visible in debug builds) — the boot
+          // read as "white screen, then the splash pops". A short fade
+          // materializes it instead; the artwork's own opening frames are
+          // blank canvas, so no content is lost mid-fade. The fallback mark
+          // fades in on the same driver when the asset can't be read.
+          child: AnimatedOpacity(
+            opacity: (_composition != null || _failed) ? 1 : 0,
+            duration: const Duration(milliseconds: 250),
+            curve: AppTokens.ease,
+            child: _composition == null
+                ? (_failed ? const _FallbackMark() : const SizedBox.shrink())
+                : Lottie(
+                    composition: _composition,
+                    controller: _controller,
+                    fit: BoxFit.contain,
+                  ),
+          ),
         ),
       ),
     );
