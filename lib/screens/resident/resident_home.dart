@@ -523,6 +523,13 @@ class _ResidentHomeState extends State<ResidentHome>
     final date = (r['date_display'] as String?) ??
         _formatDate('${r['created_at'] ?? r['updated_at'] ?? ''}');
     final sub = [ref, date].where((s) => s.isNotEmpty).join('  •  ');
+    // Widths of the row's fixed items — everything the status chip must
+    // leave room for. Kept next to the Row below so the two stay in sync.
+    const iconW = 40.0;
+    const iconGap = 12.0;
+    const chipGap = 8.0;
+    const chevGap = 4.0;
+    const chevW = 20.0;
     return Pressable(
       onTap: () => draftId != null
           ? widget.onNavigate('draft', draftId: draftId)
@@ -535,56 +542,70 @@ class _ResidentHomeState extends State<ResidentHome>
           border: Border.all(color: const Color(0xCCE8E7E2)),
           boxShadow: AppTokens.shadowSm,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: draftId != null ? AppTokens.orangeSoft : AppTokens.primarySoft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                  draftId != null
-                      ? Icons.cloud_upload_outlined
-                      : Icons.description_outlined,
-                  color: draftId != null ? AppTokens.orange : AppTokens.primary,
-                  size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${r['document_type']}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: AppTokens.fsSmall,
-                          fontWeight: FontWeight.w700,
-                          color: AppTokens.ink)),
-                  if (sub.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            // Flexible, not fixed: on very narrow phones (320px class) the
-            // larger status text must be allowed to ellipsize instead of
-            // pushing the row past the card edge. On normal widths the chip
-            // renders at its natural size, unchanged.
-            Flexible(child: ApiStatusChip('${r['status']}')),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, color: AppTokens.muted, size: 20),
-          ],
+        // LayoutBuilder, not a bare Row: the chip's width budget depends on
+        // the card's own width. A Flexible chip (the old fix) carries flex 1
+        // and competes with the Expanded text — on wide cards it was
+        // allocated half the free space, parked mid-card, and the unused
+        // share sat dead past the chevron. Capping the chip instead keeps
+        // it flush right at natural size, and it only ellipsizes (its own
+        // text is Flexible) when the card is genuinely too narrow — which
+        // 320px tests exercise because the test font renders ~2x wider
+        // than Roboto.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final chipMax = (box.maxWidth - iconW - iconGap - chipGap - chevGap - chevW)
+                .clamp(0.0, double.infinity);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: iconW,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: draftId != null ? AppTokens.orangeSoft : AppTokens.primarySoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                      draftId != null
+                          ? Icons.cloud_upload_outlined
+                          : Icons.description_outlined,
+                      color: draftId != null ? AppTokens.orange : AppTokens.primary,
+                      size: 20),
+                ),
+                const SizedBox(width: iconGap),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${r['document_type']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: AppTokens.fsSmall,
+                              fontWeight: FontWeight.w700,
+                              color: AppTokens.ink)),
+                      if (sub.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: chipGap),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: chipMax),
+                  child: ApiStatusChip('${r['status']}'),
+                ),
+                const SizedBox(width: chevGap),
+                const Icon(Icons.chevron_right, color: AppTokens.muted, size: chevW),
+              ],
+            );
+          },
         ),
       ),
     );

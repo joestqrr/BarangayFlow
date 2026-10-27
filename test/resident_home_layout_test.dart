@@ -13,6 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeHomeApi extends ApiClient {
+  /// Lets individual tests poison a card with the longest status label —
+  /// the chip's real worst case for the 320px no-overflow guarantee.
+  String recentStatus = 'Submitted';
+
   _FakeHomeApi() : super(baseUrl: 'http://localhost:1', tokenReader: () => 't');
 
   @override
@@ -35,7 +39,7 @@ class _FakeHomeApi extends ApiClient {
               'id': 1,
               'reference_number': 'BR-2026-0001',
               'document_type': 'Barangay Clearance',
-              'status': 'Submitted',
+              'status': recentStatus,
               'created_at': '2026-10-01T09:00:00',
             },
             {
@@ -84,7 +88,7 @@ Future<AuthSession> _session() async {
   return s;
 }
 
-Future<void> _pumpHome(WidgetTester tester) async {
+Future<void> _pumpHome(WidgetTester tester, {_FakeHomeApi? api}) async {
   final session = await _session();
   void nav(String v, {int? docId, int? requestId, String? refNo, String? draftId}) {}
   await tester.pumpWidget(MaterialApp(
@@ -92,7 +96,7 @@ Future<void> _pumpHome(WidgetTester tester) async {
       bottomNav: ResidentBottomNav(active: 'home', onNavigate: (_) {}),
       child: ResidentHome(
           session: session,
-          api: _FakeHomeApi(),
+          api: api ?? _FakeHomeApi(),
           sync: OfflineSync(session: session),
           onNavigate: nav),
     ),
@@ -139,6 +143,23 @@ void main() {
     // the whole desktop window.
     final body = tester.getSize(find.byType(ResidentHome));
     expect(body.width, lessThanOrEqualTo(520));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recent card survives the longest status chip at 320px',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // "Waiting for internet" is the longest label ApiStatusChip can render
+    // here (server statuses and draft states included). The chip is
+    // deliberately inflexible so it hugs the card's right edge on wide
+    // screens — this test pins that the smallest card still fits it.
+    final api = _FakeHomeApi()..recentStatus = 'Waiting for internet';
+    await _pumpHome(tester, api: api);
+
+    expect(find.text('Waiting for internet'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
