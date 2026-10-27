@@ -24,8 +24,8 @@ const stageIcons = {
   'Ready for Pickup': Icons.inventory_2_outlined,
   'Completed': Icons.check,
   'Needs Correction': Icons.edit_outlined,
-  'Rejected': Icons.close,
-  'Cancelled': Icons.close,
+  'Rejected': Icons.block,
+  'Cancelled': Icons.cancel_outlined,
 };
 
 enum TimelineState { done, current, todo, attention, blocked }

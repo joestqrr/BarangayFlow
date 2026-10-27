@@ -90,6 +90,10 @@ class LoadingDots extends StatelessWidget {
 }
 
 /// `.status-chip` + `.status-{key}` — 9px/800, radius 999, pad 6/10.
+///
+/// Every status also renders a distinct icon so the status is readable
+/// without relying on color alone (colorblind users, WCAG 1.4.1). The
+/// glyph set mirrors `status_timeline.dart`'s `stageIcons`.
 class ApiStatusChip extends StatelessWidget {
   const ApiStatusChip(this.status, {super.key});
   final String status;
@@ -99,16 +103,28 @@ class ApiStatusChip extends StatelessWidget {
     Color fg;
     Color bg;
     bool outlined = false;
-    IconData? icon;
+    // Every status renders a glyph — see the switch below. Non-nullable:
+    // no branch is allowed to skip it.
+    IconData icon;
+    // Colorblind-safe: EVERY status carries a distinct glyph so color is
+    // never the only channel (WCAG 1.4.1). Icons mirror the timeline's
+    // `stageIcons` map so the chip and the pipeline timeline tell the
+    // same story with the same vocabulary.
     switch (status) {
       case 'Submitted':
         fg = AppTokens.primary;
         bg = AppTokens.primarySoft;
+        icon = Icons.send_outlined;
         break;
       case 'Under Review':
+        fg = AppTokens.orange;
+        bg = AppTokens.orangeSoft;
+        icon = Icons.search;
+        break;
       case 'Processing':
         fg = AppTokens.orange;
         bg = AppTokens.orangeSoft;
+        icon = Icons.autorenew;
         break;
       case 'Needs Correction':
         fg = AppTokens.orange;
@@ -117,9 +133,14 @@ class ApiStatusChip extends StatelessWidget {
         icon = Icons.priority_high;
         break;
       case 'Ready for Pickup':
+        fg = AppTokens.green;
+        bg = AppTokens.greenSoft;
+        icon = Icons.inventory_2_outlined;
+        break;
       case 'Completed':
         fg = AppTokens.green;
         bg = AppTokens.greenSoft;
+        icon = Icons.check_circle_outline;
         break;
       // Client-side draft states. These never come from the API: they mean
       // "saved on this device, not received by the server yet".
@@ -133,9 +154,25 @@ class ApiStatusChip extends StatelessWidget {
         bg = AppTokens.redSoft;
         icon = Icons.error_outline;
         break;
+      // Terminal exception states — each gets its own glyph (all red, so
+      // the icon is the differentiator). The timeline's stageIcons map
+      // uses the same pair for these labels.
+      case 'Rejected':
+        fg = AppTokens.red;
+        bg = AppTokens.redSoft;
+        icon = Icons.block;
+        break;
+      case 'Cancelled':
+        fg = AppTokens.red;
+        bg = AppTokens.redSoft;
+        icon = Icons.cancel_outlined;
+        break;
+      // Anything unknown from the API — ✕, matching the timeline's
+      // blocked-state fallback.
       default:
         fg = AppTokens.red;
         bg = AppTokens.redSoft;
+        icon = Icons.close;
     }
     return Semantics(
       // The chip is ONE semantic unit — "Status: Processing". Without
@@ -153,8 +190,8 @@ class ApiStatusChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) Icon(icon, size: 14, color: fg),
-            if (icon != null) const SizedBox(width: 3),
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 3),
             // Flexible so long statuses ellipsis instead of overflowing
             // narrow table cells.
             //
