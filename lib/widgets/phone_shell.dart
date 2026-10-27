@@ -83,7 +83,7 @@ class MobileHeader extends StatelessWidget {
           ],
         );
       }
-      return const SizedBox(width: 40);
+      return const SizedBox(width: 44);
     }
 
     // Home header (no title, no back): logo gets all the room it needs,
@@ -126,7 +126,7 @@ class MobileHeader extends StatelessWidget {
             child: Row(
               children: [
                 SizedBox(
-                  width: 40,
+                  width: 44,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: back
@@ -145,7 +145,7 @@ class MobileHeader extends StatelessWidget {
                         ),
                 ),
                 SizedBox(
-                  width: 40,
+                  width: 44,
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: right(),
@@ -226,8 +226,10 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
-          width: 40,
-          height: 40,
+          // 44×44 is the smallest comfortable finger target (Apple HIG /
+          // Material) — the icon stays 22 so the visual weight is unchanged.
+          width: 44,
+          height: 44,
           // Press scale only — no hover shift (flickers under cursor).
           transform: Matrix4.identity()..scale(_down ? 0.94 : 1.0),
           decoration: BoxDecoration(

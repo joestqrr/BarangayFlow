@@ -571,8 +571,8 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
           GestureDetector(
             onTap: widget.onBack,
             child: Container(
-              width: 40,
-              height: 40,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: AppTokens.fieldBg,
                 borderRadius: BorderRadius.circular(14),

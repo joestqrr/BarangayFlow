@@ -197,7 +197,13 @@ class _RequestListScreenState extends State<RequestListScreen>
                             duration: const Duration(milliseconds: 250),
                             curve: AppTokens.ease,
                             margin: const EdgeInsets.only(right: 7),
-                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            // Filter pills are tap targets too — keep the
+                            // pill itself at least 44px tall.
+                            constraints:
+                                const BoxConstraints(minHeight: 44),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 13, vertical: 8),
                             decoration: BoxDecoration(
                               color: filter == f ? AppTokens.primary : AppTokens.chipBg,
                               borderRadius: BorderRadius.circular(999),
@@ -371,8 +377,9 @@ class _RequestListScreenState extends State<RequestListScreen>
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          width: 32,
-          height: 32,
+          // 44×44 pager buttons — 32px squares were too small for thumbs.
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: enabled ? AppTokens.primarySoft : AppTokens.fieldBg,
             borderRadius: BorderRadius.circular(10),
@@ -1221,14 +1228,25 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : GestureDetector(
                         onTap: _addFile,
-                        child: const Row(
-                          children: [
-                            Icon(Icons.upload_file, size: 18, color: AppTokens.primary),
-                            SizedBox(width: 4),
-                            Text('Add file',
-                                style: TextStyle(
-                                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
-                          ],
+                        // Full-height hit area: this inline link is only
+                        // ~18px of ink, but fingers need 44px.
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 13),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.upload_file,
+                                  size: 18, color: AppTokens.primary),
+                              SizedBox(width: 4),
+                              Text('Add file',
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTokens.primary)),
+                            ],
+                          ),
                         ),
                       ),
             ],

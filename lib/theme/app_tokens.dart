@@ -142,7 +142,9 @@ class AppTokens {
         style: FilledButton.styleFrom(
           backgroundColor: primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(0, 42),
+          // Touch-target floor: 48px tall so every themed button clears the
+          // WCAG 2.5.5 / Material guidance for primary pressables.
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
@@ -155,7 +157,7 @@ class AppTokens {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: iconBtnFg,
-          minimumSize: const Size(0, 42),
+          minimumSize: const Size(0, 48),
           side: const BorderSide(color: border),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),

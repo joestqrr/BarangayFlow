@@ -468,7 +468,13 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                 child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 250),
                                   curve: AppTokens.ease,
-                                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                                  // Chips are tap targets — 44px min height,
+                                  // content vertically centered.
+                                  constraints:
+                                      const BoxConstraints(minHeight: 44),
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 13, vertical: 9),
                                   decoration: BoxDecoration(
                                     color: filter == t ? Colors.white : Colors.transparent,
                                     borderRadius: BorderRadius.circular(12),
@@ -712,8 +718,9 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
     return GestureDetector(
       onTap: enabled ? onTap : null,
       child: Container(
-        width: 31,
-        height: 31,
+        // 44×44 pager buttons (matches the resident list pager).
+        width: 44,
+        height: 44,
         margin: const EdgeInsets.only(left: 4),
         decoration: BoxDecoration(
           color: active ? AppTokens.primary : Colors.white,
@@ -910,9 +917,18 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                           ? () => widget.onNavigate('resident-detail',
                               residentId: r.profile!['id'] as int)
                           : null,
-                      child: const Text('View profile',
-                          style:
-                              TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
+                      // The link is ~18px of ink — pad the hit area to 44px
+                      // and make the whole box tappable, not just the text.
+                      behavior: HitTestBehavior.opaque,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 13),
+                        child: Text('View profile',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall,
+                                fontWeight: FontWeight.w700,
+                                color: AppTokens.primary)),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

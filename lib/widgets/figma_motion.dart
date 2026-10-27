@@ -346,7 +346,13 @@ class FigmaToast extends StatelessWidget {
             const SizedBox(width: 10),
             GestureDetector(
               onTap: onClose,
-              child: const Icon(Icons.close, size: 16, color: AppTokens.green),
+              // 16px glyph is far too small to dismiss reliably — pad the
+              // tap area to ~44px.
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Icon(Icons.close, size: 16, color: AppTokens.green),
+              ),
             ),
           ],
         ],

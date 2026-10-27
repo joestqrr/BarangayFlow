@@ -427,7 +427,7 @@ class PersonaSwitch extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           curve: AppTokens.ease,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: active ? AppTokens.primary : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
@@ -623,8 +623,17 @@ class FigmaTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Text(label,
-          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
+      // Text links are still pressables — pad the hit area to ~44px and
+      // make the whole padded box tappable, not just the glyphs.
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+        child: Text(label,
+            style: const TextStyle(
+                fontSize: AppTokens.fsSmall,
+                fontWeight: FontWeight.w700,
+                color: AppTokens.primary)),
+      ),
     );
   }
 }

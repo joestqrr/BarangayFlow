@@ -391,8 +391,10 @@ class StaffHeader extends StatelessWidget {
                 GestureDetector(
                   onTap: onBack,
                   child: Container(
-                    width: 40,
-                    height: 40,
+                    // 44×44 — header has 56px of content height, so this
+                    // still fits comfortably inside the bar.
+                    width: 44,
+                    height: 44,
                     decoration: BoxDecoration(
                       color: AppTokens.fieldBg,
                       borderRadius: BorderRadius.circular(14),
@@ -443,8 +445,8 @@ class StaffHeader extends StatelessWidget {
                     clipBehavior: Clip.none,
                     children: [
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: 44,
+                        height: 44,
                         decoration: BoxDecoration(
                           color: AppTokens.iconBtnBg,
                           borderRadius: BorderRadius.circular(14),

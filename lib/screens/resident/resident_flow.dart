@@ -707,14 +707,20 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.32)),
               GestureDetector(
                 onTap: () => setState(() => step = 0),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.edit_outlined, size: 16, color: AppTokens.primary),
-                    SizedBox(width: 4),
-                    Text('Edit',
-                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
-                  ],
+                // Inline "Edit" is a pressable — 44px hit area, opaque so
+                // the whole padded box responds, not just the glyphs.
+                behavior: HitTestBehavior.opaque,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.edit_outlined, size: 16, color: AppTokens.primary),
+                      SizedBox(width: 4),
+                      Text('Edit',
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -805,9 +811,16 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                         if (onAction != null)
                           GestureDetector(
                             onTap: onAction,
-                            child: Text(actionLabel ?? 'Edit',
-                                style: const TextStyle(
-                                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 12),
+                              child: Text(actionLabel ?? 'Edit',
+                                  style: const TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTokens.primary)),
+                            ),
                           ),
                         if (onAction != null && onClear != null) ...[
                           const Text('  ·  ', style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
@@ -815,8 +828,16 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                         if (onClear != null)
                           GestureDetector(
                             onTap: onClear,
-                            child: const Text('Remove',
-                                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.red)),
+                            behavior: HitTestBehavior.opaque,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 12),
+                              child: Text('Remove',
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTokens.red)),
+                            ),
                           ),
                       ],
                     ),
@@ -980,7 +1001,13 @@ class SuccessScreen extends StatelessWidget {
                             const SnackBar(content: Text('Reference number copied')),
                           );
                         },
-                        child: const Icon(Icons.content_copy, size: 18, color: AppTokens.primary),
+                        // Copy glyph alone is 18px — pad to a 44px target.
+                        behavior: HitTestBehavior.opaque,
+                        child: const Padding(
+                          padding: EdgeInsets.all(13),
+                          child: Icon(Icons.content_copy,
+                              size: 18, color: AppTokens.primary),
+                        ),
                       ),
                     ],
                   ),
