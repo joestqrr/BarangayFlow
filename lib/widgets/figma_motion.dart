@@ -340,7 +340,7 @@ class FigmaToast extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(message,
-                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.green)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.green)),
           ),
           if (onClose != null) ...[
             const SizedBox(width: 10),

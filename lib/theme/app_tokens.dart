@@ -180,7 +180,7 @@ class AppTokens {
         hintStyle: const TextStyle(fontSize: AppTokens.fsSmall, color: muted),
         labelStyle: const TextStyle(
           fontSize: AppTokens.fsSmall,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: Color(0xFF334155),
         ),
       ),

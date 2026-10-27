@@ -38,7 +38,7 @@ class Eyebrow extends StatelessWidget {
       style: TextStyle(
         color: light ? AppTokens.welcomeEyebrow : AppTokens.primary,
         fontSize: AppTokens.fsSmall,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         letterSpacing: 1.2,
         height: 1.2,
       ),
@@ -259,7 +259,7 @@ class FlowField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155)),
+          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
         ),
         const SizedBox(height: 7),
         TextFormField(
@@ -622,7 +622,7 @@ class FigmaTextButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Text(label,
-          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
     );
   }
 }

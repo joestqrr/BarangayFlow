@@ -417,7 +417,7 @@ class _ResidentHomeState extends State<ResidentHome>
             Text('No requests yet.',
                 style: TextStyle(
                     fontSize: AppTokens.fsSmall,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: AppTokens.ink)),
             SizedBox(height: 2),
             Text('Your recent documents will appear here.',
@@ -470,7 +470,7 @@ class _ResidentHomeState extends State<ResidentHome>
                 Text('Need assistance?',
                     style: TextStyle(
                         fontSize: AppTokens.fsSmall,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: AppTokens.ink)),
                 SizedBox(height: 2),
                 Text('Our barangay desk is open Mon–Fri, 8 AM–5 PM.',
@@ -531,7 +531,7 @@ class _ResidentHomeState extends State<ResidentHome>
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: AppTokens.fsSmall,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppTokens.ink)),
                   if (sub.isNotEmpty) ...[
                     const SizedBox(height: 3),
@@ -650,7 +650,7 @@ class _ResidentHomeState extends State<ResidentHome>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('${doc['name']}',
-                      style: const TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                      style: const TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w700, color: AppTokens.ink)),
                   if (hint != null && hint.isNotEmpty)
                     Text(hint,
                         maxLines: 2,

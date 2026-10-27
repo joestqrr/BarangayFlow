@@ -188,7 +188,7 @@ class _StaffOverviewState extends State<StaffOverview> {
                               children: [
                                 Text(data.topTypes[i].key, style: const TextStyle(fontSize: AppTokens.fsMeta)),
                                 Text('${data.topTypes[i].value}',
-                                    style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800)),
+                                    style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w700)),
                               ],
                             ),
                             const SizedBox(height: 8),
@@ -220,7 +220,7 @@ class _StaffOverviewState extends State<StaffOverview> {
                           Text('${data.allTotal} requests',
                               style: const TextStyle(
                                   fontSize: AppTokens.fsMeta,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: AppTokens.primaryDark)),
                         ],
                       ),
@@ -480,7 +480,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                           style: TextStyle(
                                               fontSize: AppTokens.fsSmall,
                                               fontWeight:
-                                                  filter == t ? FontWeight.w800 : FontWeight.w400,
+                                                  filter == t ? FontWeight.w700 : FontWeight.w400,
                                               color: filter == t ? AppTokens.primary : AppTokens.muted)),
                                       Container(
                                         margin: const EdgeInsets.only(left: 5),
@@ -633,7 +633,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                           style: TextStyle(
                                               fontSize: AppTokens.fsMeta,
                                               fontWeight: docTypeId != null
-                                                  ? FontWeight.w800
+                                                  ? FontWeight.w700
                                                   : FontWeight.w400,
                                               color: docTypeId != null
                                                   ? AppTokens.primary
@@ -912,7 +912,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                           : null,
                       child: const Text('View profile',
                           style:
-                              TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                              TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -931,7 +931,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                                 alignment: Alignment.center,
                                 child: Text(_initials(_residentName(req)),
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 14,
                                         color: AppTokens.primaryDark)),
                               ),
@@ -942,7 +942,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                                   children: [
                                     Text(_residentName(req),
                                         style: const TextStyle(
-                                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                                     Text(_sinceLabel(r.profile?['created_at']),
                                         style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                                   ],
@@ -1095,7 +1095,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w800)),
+                Text(name, style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w700)),
                 Text(meta, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
               ],
             ),
@@ -1297,7 +1297,7 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
                 children: [
                   Text('${n['title']}',
                       style: const TextStyle(
-                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   Padding(
                     padding: const EdgeInsets.only(top: 3),
                     child: Text('${n['body']}',

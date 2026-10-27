@@ -170,7 +170,7 @@ class StaffSidebar extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(_initials(displayName),
                         style: const TextStyle(
-                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primaryDark)),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -179,7 +179,7 @@ class StaffSidebar extends StatelessWidget {
                       children: [
                         Text(displayName,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                            style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                         Text(roleLabel, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
                       ],
                     ),
@@ -319,7 +319,7 @@ class _NavLabel extends StatelessWidget {
         height: 10,
         child: Text(text.toUpperCase(),
             style: const TextStyle(
-                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
+                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
       ),
     );
   }
@@ -498,7 +498,7 @@ class _StaffTableState extends State<StaffTable> {
         child: Text(text,
             style: TextStyle(
                 fontSize: strong ? 9 : 10,
-                fontWeight: strong ? FontWeight.w800 : FontWeight.w400,
+                fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
                 color: strong ? AppTokens.primaryDark : color)),
       );
     }
@@ -568,7 +568,7 @@ class _StaffTableState extends State<StaffTable> {
                                   child: Text(_initials(_residentName(widget.rows[i])),
                                       style: const TextStyle(
                                           fontSize: AppTokens.fsEyebrow,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: Color(0xFF596474))),
                                 ),
                                 const SizedBox(width: 8),

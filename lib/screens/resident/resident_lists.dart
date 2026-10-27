@@ -310,7 +310,7 @@ class _RequestListScreenState extends State<RequestListScreen>
             ),
             const SizedBox(height: 10),
             Text('${r['document_type']}',
-                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
             const SizedBox(height: 3),
             Text('${r['reference_number']}',
                 style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
@@ -452,7 +452,7 @@ class _RequestListScreenState extends State<RequestListScreen>
             const SizedBox(height: 10),
             Text(d.docName,
                 style: const TextStyle(
-                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
             const SizedBox(height: 3),
             Text(d.localRef,
                 style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
@@ -702,26 +702,26 @@ class PendingRequestScreen extends StatelessWidget {
           const Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
           const SizedBox(height: 5),
           Text(d.docName,
-              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           const SizedBox(height: 5),
           const Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
           const SizedBox(height: 5),
           Text(d.purpose,
-              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           if (d.requestType != null && d.requestType!.isNotEmpty) ...[
             const SizedBox(height: 5),
             const Text('Request type',
                 style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
             const SizedBox(height: 5),
             Text(d.requestType!,
-                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           ],
           const SizedBox(height: 5),
           const Text('Saved on this device',
               style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
           const SizedBox(height: 5),
           Text(formatTimelineStamp(d.createdAt),
-              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -751,7 +751,7 @@ class PendingRequestScreen extends StatelessWidget {
                         : 'Waiting for internet',
                     style: TextStyle(
                         fontSize: AppTokens.fsSmall,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: failed ? AppTokens.red : AppTokens.bannerFg)),
                 const SizedBox(height: 3),
                 Text(
@@ -811,7 +811,7 @@ class PendingRequestScreen extends StatelessWidget {
             const SizedBox(height: 12),
             const Text('This request is no longer saved here',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w800)),
+                style: TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             const Text(
                 'It was either sent to the barangay office or deleted. Check My Requests for its current status.',
@@ -1092,12 +1092,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                   const Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   const SizedBox(height: 5),
                   Text('${req['document_type']}',
-                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 5),
                   const Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   const SizedBox(height: 5),
                   Text('${req['purpose']}',
-                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   if ((req['staff_remarks'] ?? '') != '') ...[
                     const SizedBox(height: 8),
                     Container(
@@ -1109,7 +1109,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                         children: [
                           const Text('Staff remarks',
                               style: TextStyle(
-                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primaryDark)),
                           Text('${req['staff_remarks']}',
                               style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.primaryDark)),
                         ],
@@ -1127,7 +1127,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                         children: [
                           const Text('Pickup instructions',
                               style: TextStyle(
-                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.green)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.green)),
                           Text('${req['pickup_instructions']}',
                               style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.green)),
                         ],
@@ -1498,7 +1498,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${n['title']}',
-                          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                       Padding(
                         padding: const EdgeInsets.only(top: 3, bottom: 3, right: 10),
                         child: Text('${n['body']}',

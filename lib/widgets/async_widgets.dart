@@ -151,6 +151,10 @@ class ApiStatusChip extends StatelessWidget {
           if (icon != null) const SizedBox(width: 3),
           // Flexible so long statuses ellipsis instead of overflowing
           // narrow table cells.
+          //
+          // Badge device: the ONE deliberate w800 at small size — status is
+          // the most-scanned element in every list, and the live-refresh
+          // tests scope chips by this weight (11px w800 vs filter 11px w700).
           Flexible(
             child: Text(status,
                 maxLines: 1,

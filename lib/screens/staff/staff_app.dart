@@ -592,7 +592,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                       Text('REQUEST ${ref.isEmpty ? '…' : ref}'.toUpperCase(),
                           style: const TextStyle(
                               fontSize: AppTokens.fsEyebrow,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: AppTokens.primary,
                               letterSpacing: 0.96)),
                       Padding(
@@ -678,7 +678,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                     Text('More',
                         style: TextStyle(
                           fontSize: AppTokens.fsSmall,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppTokens.iconBtnFg,
                           height: 1.2,
                         )),

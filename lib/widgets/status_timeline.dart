@@ -251,7 +251,7 @@ class TimelineNodeRow extends StatelessWidget {
                 Text(node.label,
                     style: TextStyle(
                         fontSize: AppTokens.fsSmall,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: labelColor)),
                 if (node.sub.isNotEmpty)
                   Padding(

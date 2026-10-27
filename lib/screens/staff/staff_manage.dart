@@ -194,7 +194,7 @@ class _ResidentsPageState extends State<ResidentsPage> {
               child: Text(
                   name.split(' ').where((p) => p.isNotEmpty).map((p) => p[0]).take(2).join().toUpperCase(),
                   style: const TextStyle(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AppTokens.primaryDark)),
             ),
             const SizedBox(width: 12),
@@ -698,7 +698,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                       child: const Text('Inactive',
                                           style: TextStyle(
                                               fontSize: AppTokens.fsEyebrow,
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w700,
                                               color: AppTokens.orange)),
                                     ),
                                   ],
@@ -999,7 +999,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
                               '${s['is_active'] == false ? 'inactive' : s['role']}',
                               style: TextStyle(
                                   fontSize: AppTokens.fsSmall,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: s['is_active'] == false
                                       ? AppTokens.muted
                                       : s['role'] == 'admin'
@@ -1017,7 +1017,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
                             child: const Text('You',
                                 style: TextStyle(
                                     fontSize: AppTokens.fsSmall,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: AppTokens.primaryDark)),
                           )
                         else

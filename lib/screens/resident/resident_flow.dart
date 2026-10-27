@@ -180,7 +180,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text('${r['label']}',
-                                        style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                                        style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                                     if ((r['detail'] ?? '') != '')
                                       Text('${r['detail']}',
                                           style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
@@ -281,7 +281,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                 children: [
                   Text(small, style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                   const SizedBox(height: 3),
-                  Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                  Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -507,7 +507,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Purpose of request',
-                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       TextField(
                         controller: purpose,
@@ -525,7 +525,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Request type',
-                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       DropdownButtonFormField<String>(
                         initialValue: requestType,
@@ -546,7 +546,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Supporting documents',
-                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: Color(0xFF334155))),
                       const SizedBox(height: 7),
                       MouseRegion(
                         onEnter: (_) => setState(() => _dragHover = true),
@@ -589,7 +589,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                                 const SizedBox(height: 5),
                                 Text(picked == null ? 'Tap to upload files' : picked!.name,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                                 const Text('JPG, PNG or PDF · Max 5 MB',
                                     style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                               ],
@@ -713,7 +713,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     Icon(Icons.edit_outlined, size: 16, color: AppTokens.primary),
                     SizedBox(width: 4),
                     Text('Edit',
-                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
                   ],
                 ),
               ),
@@ -807,7 +807,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                             onTap: onAction,
                             child: Text(actionLabel ?? 'Edit',
                                 style: const TextStyle(
-                                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
                           ),
                         if (onAction != null && onClear != null) ...[
                           const Text('  ·  ', style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
@@ -816,7 +816,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                           GestureDetector(
                             onTap: onClear,
                             child: const Text('Remove',
-                                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.red)),
+                                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.red)),
                           ),
                       ],
                     ),
@@ -1001,7 +1001,7 @@ class SuccessScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('What happens next?',
-                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800)),
+                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 13),
                     if (failed) ...[
                       _step('1', 'Saved on this device', 'Nothing was lost'),
@@ -1067,7 +1067,7 @@ class SuccessScreen extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Text(n,
-                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primary)),
           ),
           const SizedBox(width: 10),
           Expanded(
