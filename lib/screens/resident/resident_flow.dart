@@ -733,26 +733,33 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             icon: Icons.description_outlined,
             label: 'Document',
             value: docName.isEmpty ? '—' : docName,
+            placeholder: docName.isEmpty,
           ),
+          // No per-row Edit here: Purpose and Request type both live on the
+          // same form step, so an inline link could only repeat the
+          // step-0 jump the header "Edit" and the footer "Edit details"
+          // already offer — three doors to the same room.
           _reviewRow(
             icon: Icons.notes_outlined,
             label: 'Purpose of request',
             value: purposeText,
-            actionLabel: 'Edit',
-            onAction: () => setState(() => step = 0),
+            placeholder: purpose.text.trim().isEmpty,
           ),
           _reviewRow(
             icon: Icons.category_outlined,
             label: 'Request type',
             value: requestType ?? 'Not specified',
-            actionLabel: 'Edit',
-            onAction: () => setState(() => step = 0),
+            placeholder: requestType == null,
           ),
           _reviewRow(
             icon: picked == null ? Icons.upload_file : Icons.check_circle,
             iconColor: picked == null ? AppTokens.primary : AppTokens.green,
             label: 'Supporting document',
             value: picked?.name ?? 'None attached',
+            // The file row KEEPS its inline actions: attaching a file here
+            // is real work done in place, not a jump the header/footer
+            // buttons could do for the resident.
+            placeholder: picked == null,
             actionLabel: picked == null ? 'Add' : 'Change',
             onAction: () async {
               await _pickFile();
@@ -773,6 +780,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     required String label,
     required String value,
     Color iconColor = AppTokens.primary,
+    bool placeholder = false,
     String? actionLabel,
     VoidCallback? onAction,
     VoidCallback? onClear,
@@ -801,8 +809,15 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
               children: [
                 Text(label, style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
                 const SizedBox(height: 3),
+                // Filled fields read bold + ink; placeholders ('—', 'Not
+                // specified', 'None attached') read muted + regular so a
+                // quick scan separates what the resident provided from
+                // what is still empty.
                 Text(value,
-                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: placeholder ? FontWeight.w500 : FontWeight.w700,
+                        color: placeholder ? AppTokens.muted : AppTokens.ink)),
                 if (onAction != null || onClear != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
