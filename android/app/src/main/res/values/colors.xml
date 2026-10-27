@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app shell background (#FBFAF8, AppTokens.phoneBg). The native
+         window, the splash artwork and the first Flutter frame all paint this
+         exact colour, so a cold start has no flash and the splash hands off
+         without a tint step. -->
+    <color name="splash_background">#FBFAF8</color>
+</resources>

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
+import 'fetch_cache.dart';
 
 class AuthSession extends ChangeNotifier {
   AuthSession({ApiClient? api}) : _baseUrl = api?.baseUrl;
@@ -112,6 +113,9 @@ class AuthSession extends ChangeNotifier {
   Future<void> signOut() async {
     _token = null;
     _user = null;
+    // Drop every cached response so the next account on this device can
+    // never see the previous account's data.
+    clearApiCache();
     await _persist();
     notifyListeners();
   }

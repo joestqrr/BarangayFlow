@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/fetch_cache.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -12,7 +13,7 @@ import 'staff_app.dart';
 import 'staff_chrome.dart';
 
 String shortDate(String iso) {
-  final d = DateTime.tryParse(iso);
+  final d = parseServerStamp(iso);
   if (d == null) return iso.isEmpty ? '-' : iso;
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -93,7 +94,9 @@ class _ResidentsPageState extends State<ResidentsPage> {
   Future<_ResidentPage> _load() async {
     final query = <String, String>{'per_page': '10', 'page': '$page'};
     if (search.isNotEmpty) query['search'] = search;
-    final res = await widget.api.get('/api/staff/residents', query: query);
+    final key = '/api/staff/residents?per_page=10&page=$page'
+        '${search.isEmpty ? '' : '&search=$search'}';
+    final res = await fetch(key, () => widget.api.get('/api/staff/residents', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
     return _ResidentPage(
       List<Map<String, dynamic>>.from(data['items'] as List),
@@ -103,20 +106,21 @@ class _ResidentsPageState extends State<ResidentsPage> {
     );
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
-          TextField(
+          FigmaSearchField(
             controller: searchCtl,
-            decoration: const InputDecoration(
-              hintText: 'Search name, email, or contact number',
-              prefixIcon: Icon(Icons.search),
-            ),
+            minWidth: 0,
+            hint: 'Search name, email, or contact number',
             onSubmitted: (v) {
               search = v.trim();
               page = 1;
@@ -130,9 +134,11 @@ class _ResidentsPageState extends State<ResidentsPage> {
               if (snap.connectionState != ConnectionState.done) {
                 return const Panel(
                   title: 'Residents',
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: CircularProgressIndicator()),
+                  child: DelayedLoading(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
                   ),
                 );
               }
@@ -289,7 +295,10 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
   }
 
   Future<Map<String, dynamic>> _load() async {
-    final res = await widget.api.get('/api/staff/residents/${widget.residentId}');
+    final res = await fetch(
+      '/api/staff/residents/${widget.residentId}',
+      () => widget.api.get('/api/staff/residents/${widget.residentId}'),
+    );
     return Map<String, dynamic>.from(res['data'] as Map);
   }
 
@@ -299,14 +308,16 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
       future: _future,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const DelayedLoading(child: Center(child: CircularProgressIndicator()));
         }
         if (snap.hasError || !snap.hasData) {
           return SingleChildScrollView(
             padding: const EdgeInsets.all(38),
             child: LoadError(
               message: 'Could not load this resident.',
-              onRetry: () => setState(() => _future = _load()),
+              onRetry: () => setState(() {
+                _future = _load();
+              }),
             ),
           );
         }
@@ -314,7 +325,8 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
         final reqs =
             List<Map<String, dynamic>>.from(r['requests'] as List? ?? []);
         return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(38, 20, 38, 30),
+          padding: EdgeInsets.fromLTRB(
+              staffGutter(context), 20, staffGutter(context), 30),
           child: Column(
             children: [
               Align(
@@ -447,11 +459,14 @@ class _DocumentsPageState extends State<DocumentsPage> {
   }
 
   Future<List<Map<String, dynamic>>> _load() async {
-    final res = await widget.api.get('/api/document-types');
+    final res =
+        await fetch('/api/document-types', () => widget.api.get('/api/document-types'));
     return List<Map<String, dynamic>>.from(res['data'] as List);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   Future<void> _dialog({Map<String, dynamic>? existing}) async {
     final nameCtl = TextEditingController(text: '${existing?['name'] ?? ''}');
@@ -477,8 +492,12 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 children: [
                   TextField(
                       controller: nameCtl,
-                      decoration:
-                          const InputDecoration(labelText: 'Name *')),
+                      decoration: InputDecoration(
+                          labelText: 'Name *',
+                          errorText:
+                              error != null && nameCtl.text.trim().isEmpty
+                                  ? 'Name is required.'
+                                  : null)),
                   TextField(
                       controller: descCtl,
                       decoration:
@@ -511,8 +530,13 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 child: const Text('Cancel')),
             FilledButton(
               onPressed: () async {
+                final name = nameCtl.text.trim();
+                if (name.isEmpty) {
+                  setDlg(() => error = 'Name is required.');
+                  return;
+                }
                 final payload = {
-                  'name': nameCtl.text.trim(),
+                  'name': name,
                   'description': descCtl.text.trim(),
                   'fee_note': feeCtl.text.trim(),
                   'processing_time_note': procCtl.text.trim(),
@@ -521,9 +545,11 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 try {
                   if (existing == null) {
                     await widget.api.post('/api/document-types', payload);
+                    invalidateApiCache('/api/document-types');
                   } else {
                     await widget.api.patch(
                         '/api/document-types/${existing['id']}', payload);
+                    invalidateApiCache('/api/document-types');
                   }
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } on ApiException catch (e) {
@@ -562,6 +588,8 @@ class _DocumentsPageState extends State<DocumentsPage> {
     try {
       await widget.api.patch(
           '/api/document-types/${doc['id']}', {'is_active': active});
+      // Residents hide deactivated types, so the shared catalog key changed.
+      invalidateApiCache('/api/document-types');
       if (mounted) _reload();
     } on ApiException catch (e) {
       if (mounted) {
@@ -574,16 +602,19 @@ class _DocumentsPageState extends State<DocumentsPage> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: FutureBuilder<List<Map<String, dynamic>>>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
             return const Panel(
               title: 'Document catalog',
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator()),
+              child: DelayedLoading(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
               ),
             );
           }
@@ -597,6 +628,14 @@ class _DocumentsPageState extends State<DocumentsPage> {
             );
           }
           final docs = snap.data!;
+          if (docs.isEmpty) {
+            return const Panel(
+              title: 'Document catalog',
+              child: EmptyState(
+                  icon: Icons.folder_open_outlined,
+                  text: 'No document types yet.'),
+            );
+          }
           return Panel(
             title: 'Document catalog',
             subtitle: widget.isAdmin
@@ -638,10 +677,33 @@ class _DocumentsPageState extends State<DocumentsPage> {
                             crossAxisAlignment:
                                 CrossAxisAlignment.start,
                             children: [
-                              Text('${d['name']}',
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700)),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text('${d['name']}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700)),
+                                  ),
+                                  if (d['is_active'] == false) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppTokens.orangeSoft,
+                                        borderRadius:
+                                            BorderRadius.circular(6),
+                                      ),
+                                      child: const Text('Inactive',
+                                          style: TextStyle(
+                                              fontSize: 8,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTokens.orange)),
+                                    ),
+                                  ],
+                                ],
+                              ),
                               Text(
                                   '${d['description'] ?? ''} \u00b7 Fee: ${d['fee_note'] ?? '-'}',
                                   maxLines: 2,
@@ -660,9 +722,11 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           ),
                           const SizedBox(width: 4),
                           FlowButton(
-                            label: 'Deactivate',
+                            label: d['is_active'] == false
+                                ? 'Activate'
+                                : 'Deactivate',
                             ghost: true,
-                            onTap: () => _toggle(d, false),
+                            onTap: () => _toggle(d, d['is_active'] == false),
                           ),
                         ],
                       ],
@@ -680,9 +744,17 @@ class _DocumentsPageState extends State<DocumentsPage> {
 // ---------------- Staff management (admin) ----------------
 
 class StaffManagePage extends StatefulWidget {
-  const StaffManagePage({super.key, required this.api, required this.isAdmin});
+  const StaffManagePage(
+      {super.key,
+      required this.api,
+      required this.isAdmin,
+      this.currentUserId});
   final ApiClient api;
   final bool isAdmin;
+
+  /// Signed-in admin's user id — drives the "You" row so an admin can never
+  /// deactivate or demote their own account from this list.
+  final int? currentUserId;
 
   @override
   State<StaffManagePage> createState() => _StaffManagePageState();
@@ -698,15 +770,19 @@ class _StaffManagePageState extends State<StaffManagePage> {
   }
 
   Future<List<Map<String, dynamic>>> _load() async {
-    final res = await widget.api.get('/api/admin/staff');
+    final res = await fetch('/api/admin/staff', () => widget.api.get('/api/admin/staff'));
     return List<Map<String, dynamic>>.from(res['data'] as List);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   Future<void> _update(int id, Map<String, dynamic> patch) async {
     try {
       final res = await widget.api.patch('/api/admin/staff/$id', patch);
+      // Role/active flags changed, so the staff list is stale.
+      invalidateApiCache('/api/admin/staff');
       if (mounted) {
         _reload();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -760,14 +836,20 @@ class _StaffManagePageState extends State<StaffManagePage> {
                 TextField(
                     controller: emailCtl,
                     keyboardType: TextInputType.emailAddress,
-                    decoration:
-                        const InputDecoration(labelText: 'Email *')),
+                    decoration: InputDecoration(
+                        labelText: 'Email *',
+                        errorText:
+                            error == 'Email is required.' ? error : null)),
                 const SizedBox(height: 8),
                 TextField(
                     controller: passCtl,
                     obscureText: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Password (min. 8 chars) *')),
+                    decoration: InputDecoration(
+                        labelText: 'Password (min. 8 chars) *',
+                        errorText: error != null &&
+                                error!.startsWith('Password must')
+                            ? error
+                            : null)),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   initialValue: role,
@@ -796,12 +878,24 @@ class _StaffManagePageState extends State<StaffManagePage> {
                 child: const Text('Cancel')),
             FilledButton(
               onPressed: () async {
+                final email = emailCtl.text.trim();
+                final pass = passCtl.text;
+                if (email.isEmpty) {
+                  setDlg(() => error = 'Email is required.');
+                  return;
+                }
+                if (pass.length < 8) {
+                  setDlg(() =>
+                      error = 'Password must be at least 8 characters.');
+                  return;
+                }
                 try {
                   await widget.api.post('/api/admin/staff', {
-                    'email': emailCtl.text.trim(),
-                    'password': passCtl.text,
+                    'email': email,
+                    'password': pass,
                     'role': role,
                   });
+                  invalidateApiCache('/api/admin/staff');
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } on ApiException catch (e) {
                   setDlg(() => error = e.message);
@@ -820,16 +914,19 @@ class _StaffManagePageState extends State<StaffManagePage> {
   Widget build(BuildContext context) {
     if (!widget.isAdmin) return const _AdminOnly(what: 'staff accounts');
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: FutureBuilder<List<Map<String, dynamic>>>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
             return const Panel(
               title: 'Staff & roles',
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator()),
+              child: DelayedLoading(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
               ),
             );
           }
@@ -909,41 +1006,56 @@ class _StaffManagePageState extends State<StaffManagePage> {
                                           ? AppTokens.green
                                           : AppTokens.primaryDark)),
                         ),
-                        PopupMenuButton<String>(
-                          tooltip: 'Manage account',
-                          onSelected: (action) {
-                            final id = s['id'] as int;
-                            if (action == 'toggle-role') {
-                              _update(id, {
-                                'role': s['role'] == 'admin'
-                                    ? 'staff'
-                                    : 'admin'
-                              });
-                            } else if (action == 'deactivate') {
-                              _confirmDeactivate(s);
-                            } else if (action == 'activate') {
-                              _update(id, {'is_active': true});
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'toggle-role',
-                              child: Text(s['role'] == 'admin'
-                                  ? 'Make staff'
-                                  : 'Make admin'),
+                        if (s['id'] == widget.currentUserId)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: AppTokens.primarySoft,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                            if (s['is_active'] == false)
-                              const PopupMenuItem(
-                                value: 'activate',
-                                child: Text('Activate'),
-                              )
-                            else
-                              const PopupMenuItem(
-                                value: 'deactivate',
-                                child: Text('Deactivate'),
+                            child: const Text('You',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTokens.primaryDark)),
+                          )
+                        else
+                          PopupMenuButton<String>(
+                            tooltip: 'Manage account',
+                            onSelected: (action) {
+                              final id = s['id'] as int;
+                              if (action == 'toggle-role') {
+                                _update(id, {
+                                  'role': s['role'] == 'admin'
+                                      ? 'staff'
+                                      : 'admin'
+                                });
+                              } else if (action == 'deactivate') {
+                                _confirmDeactivate(s);
+                              } else if (action == 'activate') {
+                                _update(id, {'is_active': true});
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'toggle-role',
+                                child: Text(s['role'] == 'admin'
+                                    ? 'Make staff'
+                                    : 'Make admin'),
                               ),
-                          ],
-                        ),
+                              if (s['is_active'] == false)
+                                const PopupMenuItem(
+                                  value: 'activate',
+                                  child: Text('Activate'),
+                                )
+                              else
+                                const PopupMenuItem(
+                                  value: 'deactivate',
+                                  child: Text('Deactivate'),
+                                ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -988,7 +1100,9 @@ class _AuditPageState extends State<AuditPage> {
   Future<_AuditPage> _load() async {
     final query = <String, String>{'per_page': '15', 'page': '$page'};
     if (action.isNotEmpty) query['action'] = action;
-    final res = await widget.api.get('/api/admin/audit-logs', query: query);
+    final key = '/api/admin/audit-logs?per_page=15&page=$page'
+        '${action.isEmpty ? '' : '&action=$action'}';
+    final res = await fetch(key, () => widget.api.get('/api/admin/audit-logs', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
     return _AuditPage(
       List<Map<String, dynamic>>.from(data['items'] as List),
@@ -998,21 +1112,22 @@ class _AuditPageState extends State<AuditPage> {
     );
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   @override
   Widget build(BuildContext context) {
     if (!widget.isAdmin) return const _AdminOnly(what: 'audit logs');
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
-          TextField(
+          FigmaSearchField(
             controller: actionCtl,
-            decoration: const InputDecoration(
-              hintText: 'Filter by action (e.g. request.processing)',
-              prefixIcon: Icon(Icons.search),
-            ),
+            minWidth: 0,
+            hint: 'Filter by action (e.g. request.processing)',
             onSubmitted: (v) {
               action = v.trim();
               page = 1;
@@ -1026,9 +1141,11 @@ class _AuditPageState extends State<AuditPage> {
               if (snap.connectionState != ConnectionState.done) {
                 return const Panel(
                   title: 'Audit logs',
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: CircularProgressIndicator()),
+                  child: DelayedLoading(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
                   ),
                 );
               }
@@ -1184,17 +1301,22 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Future<Map<String, dynamic>> _load() async {
-    final res = await widget.api
-        .get('/api/reports/summary', query: {'days': '$days'});
+    final res = await fetch(
+      '/api/reports/summary?days=$days',
+      () => widget.api.get('/api/reports/summary', query: {'days': '$days'}),
+    );
     return Map<String, dynamic>.from(res['data'] as Map);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
           Row(
@@ -1226,9 +1348,11 @@ class _ReportsPageState extends State<ReportsPage> {
               if (snap.connectionState != ConnectionState.done) {
                 return const Panel(
                   title: 'Service performance',
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(child: CircularProgressIndicator()),
+                  child: DelayedLoading(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
                   ),
                 );
               }
@@ -1473,7 +1597,8 @@ class _StaffSettingsState extends State<StaffSettings> {
   Widget build(BuildContext context) {
     final session = widget.session;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(38, 24, 38, 30),
+      padding: EdgeInsets.fromLTRB(
+          staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
           Panel(
@@ -1510,9 +1635,11 @@ class _StaffSettingsState extends State<StaffSettings> {
                 future: _settings,
                 builder: (context, snap) {
                   if (snap.connectionState != ConnectionState.done) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(child: CircularProgressIndicator()),
+                    return const DelayedLoading(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
                     );
                   }
                   if (snap.hasError || !snap.hasData) {

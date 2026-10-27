@@ -1,224 +1,26 @@
-// Staff shell: auth gate (live API) + sidebar navigation.
-// Role routing: signed-out -> staff sign-in; resident role -> blocked screen
-// (backend RBAC remains the real enforcer); staff/admin -> dashboard.
+// Staff shell: sidebar navigation for the signed-in staff/admin account.
+// Role routing lives in main.dart — a signed-out user gets the single,
+// role-routed login, and only staff/admin accounts ever reach this shell.
 import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/fetch_cache.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
+import '../../widgets/page_through.dart';
 import 'staff_chrome.dart';
 import 'staff_manage.dart';
 import 'staff_pages.dart';
 
-/// Entry point used by main.dart. Keeps the demo persona toggle untouched —
-/// this gate only checks the signed-in account's server-side role.
+/// Entry point used by main.dart for staff/admin sessions.
 class StaffRoot extends StatelessWidget {
   const StaffRoot({super.key, required this.session});
   final AuthSession session;
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: session,
-      builder: (context, _) {
-        if (!session.loaded) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (!session.isSignedIn) {
-          return StaffLoginScreen(session: session);
-        }
-        if (session.role == 'resident') {
-          return _ResidentBlocked(session: session);
-        }
-        return StaffApp(session: session);
-      },
-    );
-  }
-}
-
-class _ResidentBlocked extends StatelessWidget {
-  const _ResidentBlocked({required this.session});
-  final AuthSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 460),
-        margin: const EdgeInsets.all(32),
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: AppTokens.redSoft,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(Icons.shield_outlined,
-                  size: 30, color: AppTokens.red),
-            ),
-            const SizedBox(height: 16),
-            const Text('Staff area only',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            const Text(
-              'This resident account cannot open staff tools. '
-              'Access is enforced by the API, not just hidden navigation. '
-              'Sign in with a staff account instead.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppTokens.muted),
-            ),
-            const SizedBox(height: 18),
-            FlowButton(
-              label: 'Sign out',
-              full: true,
-              onTap: () => session.signOut(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class StaffLoginScreen extends StatefulWidget {
-  const StaffLoginScreen({super.key, required this.session});
-  final AuthSession session;
-
-  @override
-  State<StaffLoginScreen> createState() => _StaffLoginScreenState();
-}
-
-class _StaffLoginScreenState extends State<StaffLoginScreen> {
-  final email = TextEditingController(text: 'alex.rivera@example.com');
-  final password = TextEditingController(text: 'Staff123!');
-  bool busy = false;
-  String? error;
-
-  @override
-  void dispose() {
-    email.dispose();
-    password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      await widget.session.signIn(email.text.trim(), password.text);
-    } on ApiException catch (e) {
-      setState(() => error = e.message);
-    } catch (_) {
-      setState(() => error = 'Could not reach the server. Is the API running?');
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 440),
-          padding: const EdgeInsets.all(32),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: AppTokens.primaryDark.withValues(alpha: 0.08),
-                blurRadius: 40,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const FlowLogo(),
-              const SizedBox(height: 24),
-              const Eyebrow('Staff sign in'),
-              const Text('Barangay dashboard',
-                  style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
-              const Text('Review and process resident requests.',
-                  style: TextStyle(fontSize: 13, color: AppTokens.muted)),
-              const SizedBox(height: 24),
-              const Text('Email',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF344255))),
-              const SizedBox(height: 7),
-              TextField(
-                controller: email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(hintText: 'staff@example.com'),
-              ),
-              const SizedBox(height: 17),
-              const Text('Password',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF344255))),
-              const SizedBox(height: 7),
-              TextField(
-                controller: password,
-                obscureText: true,
-                decoration: const InputDecoration(hintText: 'Your password'),
-                onSubmitted: (_) => _signIn(),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTokens.redSoft,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: AppTokens.red, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(error!,
-                            style: const TextStyle(
-                                fontSize: 12, color: AppTokens.red)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              busy
-                  ? const Center(child: CircularProgressIndicator())
-                  : FlowButton(label: 'Sign in', full: true, onTap: _signIn),
-              const SizedBox(height: 8),
-              const Text(
-                'Provisioned accounts only — residents cannot self-register as staff.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: AppTokens.muted),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => StaffApp(session: session);
 }
 
 /// Staff navigation: view name plus optional request/resident ids.
@@ -232,17 +34,76 @@ class StaffApp extends StatefulWidget {
   State<StaffApp> createState() => _StaffAppState();
 }
 
-class _StaffAppState extends State<StaffApp> {
+class _StaffAppState extends State<StaffApp> with UnreadDot {
   String view = 'overview';
   int? requestId;
   int? residentId;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  late Future<int> _queueTotal;
+  // Where the bell should return to when leaving the inbox.
+  String _notifReturn = 'overview';
+  // Bumps every time the review header or body changes the request status,
+  // so the other side reloads instead of showing a stale Approve button.
+  int _reviewTick = 0;
+
+  @override
+  ApiClient get unreadApi => widget.session.authed();
+
+  @override
+  void initState() {
+    super.initState();
+    _queueTotal = _loadQueueTotal();
+    startUnreadPoll();
+  }
+
+  @override
+  void dispose() {
+    stopUnreadPoll();
+    super.dispose();
+  }
+
+  Future<int> _loadQueueTotal() async {
+    try {
+      // Same key the Overview/queue counts use, so the badge and the
+      // per-chip totals agree, and both refresh when invalidated.
+      final res = await fetch(
+        '/api/requests?per_page=1&page=1',
+        () => widget.session.authed().get(
+          '/api/requests',
+          query: {'per_page': '1', 'page': '1'},
+        ),
+      );
+      return ((res['data'] as Map)['total'] as int);
+    } catch (_) {
+      return 0;
+    }
+  }
 
   void go(String v, {int? requestId, int? residentId}) => setState(() {
         view = v;
         this.requestId = requestId;
         this.residentId = residentId;
+        _queueTotal = _loadQueueTotal();
       });
+
+  /// Bell navigation: remembers where you were so the inbox back button
+  /// returns there instead of stranding you on the overview.
+  void goNotif() => setState(() {
+        if (view != 'notifications') _notifReturn = view;
+        view = 'notifications';
+      });
+
+  void _refreshReview() => setState(() {
+        _reviewTick++;
+        _queueTotal = _loadQueueTotal();
+      });
+
+  /// Sub-pages (request review, resident profile, inbox) get the push-style
+  /// slide transition. Sidebar section switches stay on the plain
+  /// fade-through — sliding between sibling sections felt like the whole
+  /// dashboard was scrolling sideways.
+  bool get _isSubView =>
+      view == 'review' || view == 'resident-detail' || view == 'notifications';
 
   void _goAndCloseDrawer(String v) {
     go(v);
@@ -269,9 +130,19 @@ class _StaffAppState extends State<StaffApp> {
         return 'Audit Logs';
       case 'settings':
         return 'Settings';
+      case 'notifications':
+        return 'Notifications';
       default:
-        return 'Good morning, ${widget.session.displayName}';
+        return '$_greeting, ${_greetFirstName()}';
     }
+  }
+
+  /// Time-of-day greeting — never a fixed "Good morning" at 8 PM.
+  String get _greeting {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 18) return 'Good afternoon';
+    return 'Good evening';
   }
 
   String get headerSub {
@@ -293,8 +164,10 @@ class _StaffAppState extends State<StaffApp> {
         return 'Staff decisions and admin changes (admin only).';
       case 'settings':
         return 'Your signed-in account.';
+      case 'notifications':
+        return 'Updates for your staff account.';
       default:
-        return 'Here\u2019s what\u2019s happening in Barangay Mabini today.';
+        return 'Here\u2019s what\u2019s happening at your barangay today.';
     }
   }
 
@@ -309,7 +182,11 @@ class _StaffAppState extends State<StaffApp> {
         break;
       case 'review':
         body = StaffReviewPage(
-            api: api, requestId: requestId ?? 0, onNavigate: go);
+          api: api,
+          requestId: requestId ?? 0,
+          onNavigate: go,
+          refreshTick: _reviewTick,
+        );
         break;
       case 'residents':
         body = ResidentsPage(api: api, onNavigate: go);
@@ -325,13 +202,20 @@ class _StaffAppState extends State<StaffApp> {
         body = ReportsPage(api: api);
         break;
       case 'staff':
-        body = StaffManagePage(api: api, isAdmin: isAdmin);
+        body = StaffManagePage(
+            api: api,
+            isAdmin: isAdmin,
+            currentUserId: widget.session.user?['id'] as int?);
         break;
       case 'audit':
         body = AuditPage(api: api, isAdmin: isAdmin);
         break;
       case 'settings':
         body = StaffSettings(session: widget.session);
+        break;
+      case 'notifications':
+        body = StaffNotificationsPage(
+            api: api, onNavigate: go, onBack: () => go(_notifReturn));
         break;
       default:
         body = StaffOverview(api: api, onNavigate: go);
@@ -344,52 +228,53 @@ class _StaffAppState extends State<StaffApp> {
           displayName: _staffName(),
           roleLabel: isAdmin ? 'Administrator' : 'Barangay Staff',
           onSignOut: () => widget.session.signOut(),
+          queueTotal: _queueTotal,
         );
     final content = Column(
       children: [
-        if (view == 'review')
-          _ReviewHeader(
-            api: api,
-            requestId: requestId ?? 0,
-            onBack: () => go('requests'),
-            onDone: () => go('requests'),
-          )
-        else
-          StaffHeader(
-            title: headerTitle,
-            subtitle: headerSub,
-            onMenu: wide
-                ? null
-                : () => _scaffoldKey.currentState?.openDrawer(),
-          ),
-        Expanded(
-          child: Stack(
-            children: [
-              Positioned.fill(child: body),
-              const Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.shield_outlined,
-                            size: 14, color: Color(0xFF7C8791)),
-                        SizedBox(width: 6),
-                        Text(
-                            'Resident accounts cannot open this page \u2014 enforced by API, not just hidden navigation.',
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: Color(0xFF7C8791))),
-                      ],
-                    ),
+        // Header title/subtitle moves with the page — same motion as the
+        // body below (fade-through between sections, slide for sub-pages),
+        // no hard cut, no stacked-text overlap.
+        PageThrough(
+          tag: 'header-$view-${view == 'review' ? requestId : ''}',
+          level: _isSubView ? 1 : 0,
+          child: KeyedSubtree(
+            key: ValueKey('header-$view-${view == 'review' ? requestId : ''}'),
+            child: view == 'review'
+                ? _ReviewHeader(
+                    api: api,
+                    requestId: requestId ?? 0,
+                    refreshTick: _reviewTick,
+                    onBack: () => go('requests'),
+                    onDone: () => go('requests'),
+                    onChanged: _refreshReview,
+                  )
+                : StaffHeader(
+                    title: headerTitle,
+                    subtitle: headerSub,
+                    onMenu: wide
+                        ? null
+                        : () => _scaffoldKey.currentState?.openDrawer(),
+                    onBack: view == 'notifications'
+                        ? () => go(_notifReturn)
+                        : null,
+                    onNotifications: () => goNotif(),
+                    hasUnread: hasUnread,
                   ),
-                ),
-              ),
-            ],
+          ),
+        ),
+        Expanded(
+          // Page transition: fade-through between sidebar sections,
+          // push-style slide into sub-pages (and back out of them). The old
+          // page always leaves before the new one appears, so panels and
+          // chips never sit overlapped mid-transition.
+          child: PageThrough(
+            tag: '$view-$requestId-$residentId',
+            level: _isSubView ? 1 : 0,
+            child: KeyedSubtree(
+              key: ValueKey('$view-$requestId-$residentId'),
+              child: body,
+            ),
           ),
         ),
       ],
@@ -414,6 +299,12 @@ class _StaffAppState extends State<StaffApp> {
   }
 
   String _staffName() {
+    // Prefer the real profile name; staff seed accounts have no profile,
+    // so fall back to the email handle ("alex.rivera" -> "Alex Rivera").
+    final profileName = widget.session.profile?['full_name'] as String?;
+    if (profileName != null && profileName.trim().isNotEmpty) {
+      return profileName.trim().split(RegExp(r'\s+')).join(' ');
+    }
     final email = widget.session.user?['email'] as String? ?? '';
     if (email.isNotEmpty) {
       final handle = email.split('@').first;
@@ -424,31 +315,68 @@ class _StaffAppState extends State<StaffApp> {
     }
     return 'Staff';
   }
+
+  String _greetFirstName() {
+    final name = _staffName();
+    return name.split(' ').firstWhere((p) => p.isNotEmpty, orElse: () => 'Staff');
+  }
 }
 
 class _ReviewHeader extends StatefulWidget {
-  const _ReviewHeader(
-      {required this.api,
-      required this.requestId,
-      required this.onBack,
-      required this.onDone});
+  const _ReviewHeader({
+    required this.api,
+    required this.requestId,
+    required this.onBack,
+    required this.onDone,
+    this.refreshTick = 0,
+    this.onChanged,
+  });
   final ApiClient api;
   final int requestId;
   final VoidCallback onBack;
   final VoidCallback onDone;
+  final int refreshTick;
+  final VoidCallback? onChanged;
 
   @override
   State<_ReviewHeader> createState() => _ReviewHeaderState();
 }
 
+/// Same transition map as the API (backend VALID_TRANSITIONS).
+/// Single source of truth for staff actions — the body shows no buttons.
+const _headerNextSteps = {
+  'Submitted': ['Under Review', 'Cancelled'],
+  'Under Review': ['Needs Correction', 'Processing', 'Rejected'],
+  'Needs Correction': ['Under Review', 'Cancelled'],
+  'Processing': ['Ready for Pickup', 'Needs Correction'],
+  'Ready for Pickup': ['Completed', 'Needs Correction'],
+  'Completed': <String>[],
+  'Rejected': <String>[],
+  'Cancelled': <String>[],
+};
+const _headerRemarksRequired = {'Needs Correction', 'Rejected'};
+
 class _ReviewHeaderState extends State<_ReviewHeader> {
   String ref = '';
   String doc = '';
+  String status = '';
+  bool _approving = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReviewHeader old) {
+    super.didUpdateWidget(old);
+    // Same widget reused for another request, or the body changed the
+    // status via its own dialog — reload so the chip + button never go stale.
+    if (old.requestId != widget.requestId ||
+        old.refreshTick != widget.refreshTick) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -459,39 +387,319 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
         setState(() {
           ref = '${data['reference_number']}';
           doc = '${data['document_type']}';
+          status = '${data['status']}';
         });
       }
     } catch (_) {}
   }
 
+  List<String> get _next => _headerNextSteps[status] ?? const <String>[];
+
+  /// Primary happy-path button. Secondary / destructive steps live in More.
+  String? get _primaryTarget {
+    if (status == 'Submitted' || status == 'Needs Correction') {
+      return 'Under Review';
+    }
+    if (status == 'Under Review') return 'Processing';
+    if (status == 'Processing') return 'Ready for Pickup';
+    if (status == 'Ready for Pickup') return 'Completed';
+    return null;
+  }
+
+  String get _primaryLabel {
+    switch (_primaryTarget) {
+      case 'Under Review':
+        return status == 'Submitted' ? 'Start review' : 'Accept resubmission';
+      case 'Processing':
+        return 'Approve for processing';
+      case 'Ready for Pickup':
+        return 'Mark ready for pickup';
+      case 'Completed':
+        return 'Mark completed';
+      default:
+        return 'Approve';
+    }
+  }
+
+  IconData get _primaryIcon {
+    switch (_primaryTarget) {
+      case 'Under Review':
+        return Icons.play_arrow;
+      case 'Processing':
+        return Icons.verified_outlined;
+      case 'Ready for Pickup':
+        return Icons.inventory_2_outlined;
+      case 'Completed':
+        return Icons.check_circle_outlined;
+      default:
+        return Icons.play_arrow;
+    }
+  }
+
+  /// Secondary steps for the More overflow menu.
+  List<String> get _moreTargets =>
+      _next.where((s) => s != _primaryTarget).toList();
+
+  /// Full review action with the same dialogs the body used to have:
+  /// remarks required for Needs Correction / Rejected, pickup
+  /// instructions required for Ready for Pickup.
+  Future<void> _act(String target) async {
+    final remarksCtl = TextEditingController();
+    final pickupCtl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final needsRemarks = _headerRemarksRequired.contains(target);
+        final needsPickup = target == 'Ready for Pickup';
+        String? error;
+        return StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text('Move to $target?'),
+            content: SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: remarksCtl,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: needsRemarks
+                          ? 'Remarks (required)'
+                          : 'Remarks (optional)',
+                      errorText:
+                          error != null && needsRemarks ? 'Remarks are required.' : null,
+                      hintText: target == 'Needs Correction'
+                          ? 'What must the resident fix?'
+                          : target == 'Rejected'
+                              ? 'Reason for rejection'
+                              : 'Optional note for the record',
+                    ),
+                  ),
+                  if (needsPickup) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: pickupCtl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Pickup instructions (required)',
+                        errorText: error != null && needsPickup
+                            ? 'Pickup instructions are required.'
+                            : null,
+                        hintText: 'Where, when, and what to bring',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () {
+                  final okRemarks =
+                      !needsRemarks || remarksCtl.text.trim().isNotEmpty;
+                  final okPickup =
+                      !needsPickup || pickupCtl.text.trim().isNotEmpty;
+                  if (!okRemarks || !okPickup) {
+                    setDlg(() => error = 'missing');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: Text('Move to $target'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    if (mounted) {
+      setState(() {
+        _approving = true;
+      });
+    }
+    try {
+      final payload = <String, dynamic>{'status': target};
+      if (remarksCtl.text.trim().isNotEmpty) {
+        payload['remarks'] = remarksCtl.text.trim();
+      }
+      if (target == 'Ready for Pickup') {
+        payload['pickup_instructions'] = pickupCtl.text.trim();
+      }
+      await widget.api.patch('/api/requests/${widget.requestId}/status', payload);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Request moved to ${target.toLowerCase()}')),
+        );
+        // Status changed, so every cached queue count, list, and detail
+        // for requests is stale — including this page's own entries.
+        invalidateApiCache('/api/requests');
+        await _load();
+        // Tell the body + queue to reload too, and stay on this page so
+        // staff can continue without re-opening.
+        widget.onChanged?.call();
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      invalidateApiCache('/api/requests');
+      await _load();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _approving = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // .staff-header.review-header — min-height 92, back-heading + actions.
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 16),
-      color: Colors.white,
+      constraints: const BoxConstraints(minHeight: 92),
+      padding: EdgeInsets.symmetric(
+          horizontal: staffGutter(context), vertical: 22),
+      color: const Color(0xDBF6F5F1),
       child: Row(
         children: [
-          IconButton(onPressed: widget.onBack, icon: const Icon(Icons.arrow_back)),
+          GestureDetector(
+            onTap: widget.onBack,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppTokens.fieldBg,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text('REQUEST ${ref.isEmpty ? '…' : ref}',
-                    style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF5146D8),
-                        letterSpacing: 0.8)),
-                Text(doc.isEmpty ? 'Loading…' : doc,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w800)),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('REQUEST ${ref.isEmpty ? '…' : ref}'.toUpperCase(),
+                          style: const TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w800,
+                              color: AppTokens.primary,
+                              letterSpacing: 0.96)),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(doc.isEmpty ? 'Loading…' : doc,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.36)),
+                      ),
+                    ],
+                  ),
+                ),
+                if (status.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  ApiStatusChip(status),
+                ],
               ],
             ),
           ),
-          OutlinedButton.icon(
-              onPressed: widget.onDone,
-              icon: const Icon(Icons.check, size: 18),
-              label: const Text('Back to queue')),
+          const SizedBox(width: 12),
+          if (_moreTargets.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'More review actions',
+              offset: const Offset(0, 48),
+              onSelected: _act,
+              itemBuilder: (_) => [
+                for (final t in _moreTargets)
+                  PopupMenuItem<String>(
+                    value: t,
+                    child: Row(
+                      children: [
+                        Icon(
+                          t == 'Needs Correction'
+                              ? Icons.rate_review_outlined
+                              : t == 'Rejected'
+                                  ? Icons.block_outlined
+                                  : t == 'Cancelled'
+                                      ? Icons.cancel_outlined
+                                      : Icons.arrow_forward,
+                          size: 18,
+                          color: t == 'Rejected'
+                              ? AppTokens.red
+                              : AppTokens.primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          t == 'Needs Correction'
+                              ? 'Request correction'
+                              : t == 'Rejected'
+                                  ? 'Reject request'
+                                  : t == 'Cancelled'
+                                      ? 'Cancel request'
+                                      : t,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t == 'Rejected'
+                                ? AppTokens.red
+                                : AppTokens.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 42),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius:
+                      BorderRadius.circular(AppTokens.radiusBtn),
+                  border: Border.all(color: AppTokens.border),
+                  boxShadow: AppTokens.shadowSm,
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.more_horiz,
+                        size: 18, color: AppTokens.iconBtnFg),
+                    SizedBox(width: 7),
+                    Text('More',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppTokens.iconBtnFg,
+                          height: 1.2,
+                        )),
+                  ],
+                ),
+              ),
+            ),
+          if (_primaryTarget != null) ...[
+            const SizedBox(width: 8),
+            _approving
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child:
+                        CircularProgressIndicator(strokeWidth: 2.5))
+                : FlowButton(
+                    label: _primaryLabel,
+                    icon: _primaryIcon,
+                    onTap: () => _act(_primaryTarget!),
+                  ),
+          ],
         ],
       ),
     );

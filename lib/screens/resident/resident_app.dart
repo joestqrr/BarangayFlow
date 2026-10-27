@@ -3,7 +3,10 @@
 import 'package:flutter/material.dart';
 
 import '../../api/auth_session.dart';
+import '../../offline/offline_sync.dart';
+import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
+import '../../widgets/sync_banner.dart';
 import 'auth_screens.dart';
 import 'resident_flow.dart';
 import 'resident_home.dart';
@@ -15,6 +18,7 @@ typedef ResidentNav = void Function(
   int? docId,
   int? requestId,
   String? refNo,
+  String? draftId,
 });
 
 class ResidentRoot extends StatelessWidget {
@@ -48,72 +52,184 @@ class ResidentApp extends StatefulWidget {
   State<ResidentApp> createState() => _ResidentAppState();
 }
 
-class _ResidentAppState extends State<ResidentApp> {
+class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
   String view = 'home';
   int? docId;
   int? requestId;
   String? refNo;
+  String? draftId;
 
-  void go(String v, {int? docId, int? requestId, String? refNo}) {
+  /// The offline outbox. Owned by the signed-in shell so a draft survives
+  /// navigation, and disposed on sign-out with the rest of the session.
+  late final OfflineSync sync;
+
+  /// View the notifications bell was opened from, so the inbox back button
+  /// returns there (Home or My Requests) instead of always to Home.
+  String _notifReturn = 'home';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    sync = OfflineSync(session: widget.session);
+    // Restores drafts saved by a previous run and flushes any that are due.
+    sync.start();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    sync.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Returning to the app is the strongest "connection may be back" signal
+    // we have without a connectivity plugin.
+    if (state == AppLifecycleState.resumed) sync.syncNow();
+  }
+
+  void go(String v, {int? docId, int? requestId, String? refNo, String? draftId}) {
     setState(() {
+      if (v == 'notifications' && view != 'notifications') _notifReturn = view;
       view = v;
       this.docId = docId;
       this.requestId = requestId;
       this.refNo = refNo;
+      this.draftId = draftId;
     });
   }
 
   String get nav {
-    if (view == 'requests' || view == 'detail') return 'requests';
+    if (view == 'requests' || view == 'detail' || view == 'draft') return 'requests';
     if (view == 'profile') return 'profile';
+    // The inbox is reached from Home or My Requests — keep the tab that
+    // opened it lit rather than always snapping the highlight to Home.
+    if (view == 'notifications') {
+      return _notifReturn == 'requests' ? 'requests' : 'home';
+    }
     return 'home';
   }
 
-  bool get fullBleed => view == 'success';
+  /// Only the three top-level tabs carry the bottom navigation. Every flow
+  /// that opens a document (requirements → form → receipt, request details,
+  /// saved drafts, notifications) is a focused sub-page with its own back
+  /// affordance — the nav bar would sit under the sticky action buttons.
+  bool get _showsBottomNav =>
+      view == 'home' || view == 'requests' || view == 'profile';
+
+  /// Sub-pages (details, requirements form, inbox, queued/success receipts)
+  /// get the push-style slide transition. The three bottom-nav tabs stay on
+  /// the plain fade-through — sliding between tabs felt like the whole app
+  /// was scrolling sideways.
+  bool get _isSubView =>
+      view != 'home' && view != 'requests' && view != 'profile';
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final api = session.authed();
-    Widget body;
-    switch (view) {
-      case 'requirements':
-        body = RequirementsScreen(
-          api: api,
-          docId: docId ?? 0,
-          onNavigate: go,
+    // Rebuilds the shell when a draft is queued, synced, or rejected, so the
+    // banner and every list showing drafts stay in step.
+    return AnimatedBuilder(
+      animation: sync,
+      builder: (context, _) {
+        Widget body;
+        switch (view) {
+          case 'requirements':
+            body = RequirementsScreen(
+              api: api,
+              docId: docId ?? 0,
+              onNavigate: go,
+            );
+            break;
+          case 'form':
+            body = RequestFormScreen(
+              api: api,
+              docId: docId ?? 0,
+              onNavigate: go,
+              sync: sync,
+            );
+            break;
+          case 'success':
+            body = SuccessScreen(refNo: refNo ?? '', requestId: requestId, onNavigate: go);
+            break;
+          case 'queued':
+            body = SuccessScreen(
+              refNo: refNo ?? '',
+              requestId: null,
+              onNavigate: go,
+              queued: true,
+              sync: sync,
+              draftId: draftId,
+            );
+            break;
+          case 'requests':
+            body = RequestListScreen(api: api, onNavigate: go, sync: sync);
+            break;
+          case 'detail':
+            body = RequestDetailScreen(api: api, requestId: requestId ?? 0, onNavigate: go);
+            break;
+          case 'draft':
+            body = PendingRequestScreen(
+              sync: sync,
+              draftId: draftId ?? '',
+              onNavigate: go,
+            );
+            break;
+          case 'notifications':
+            body = NotificationsScreen(
+              api: api,
+              onNavigate: go,
+              onBack: () => go(_notifReturn),
+            );
+            break;
+          case 'profile':
+            body = ProfileScreen(session: session, onNavigate: go);
+            break;
+          default:
+            body = ResidentHome(
+              session: session,
+              api: api,
+              onNavigate: go,
+              sync: sync,
+            );
+        }
+        return PhoneShell(
+          bottomNav: _showsBottomNav
+              ? ResidentBottomNav(active: nav, onNavigate: (k) {
+                  if (k == 'home') go('home');
+                  if (k == 'requests') go('requests');
+                  if (k == 'profile') go('profile');
+                })
+              : null,
+          // The offline banner sits above every view so a queued request is
+          // never invisible while the resident moves around the app.
+          child: Column(
+            children: [
+              Expanded(
+                // Page transition: fade-through between the three tabs,
+                // push-style slide into sub-pages (and back out of them).
+                // The old page always leaves before the new one appears, so
+                // pills/chips can't sit overlapped mid-transition.
+                child: PageThrough(
+                  tag: '$view-$docId-$requestId-$refNo-$draftId',
+                  level: _isSubView ? 1 : 0,
+                  child: KeyedSubtree(
+                    key: ValueKey('$view-$docId-$requestId-$refNo-$draftId'),
+                    child: body,
+                  ),
+                ),
+              ),
+              // The offline banner sits above the bottom navigation so a
+              // queued request is never invisible while the resident moves
+              // around the app, and never fights the blurred page headers.
+              SyncBanner(sync: sync, onOpen: () => go('requests')),
+            ],
+          ),
         );
-        break;
-      case 'form':
-        body = RequestFormScreen(api: api, docId: docId ?? 0, onNavigate: go);
-        break;
-      case 'success':
-        body = SuccessScreen(refNo: refNo ?? '', onNavigate: go);
-        break;
-      case 'requests':
-        body = RequestListScreen(api: api, onNavigate: go);
-        break;
-      case 'detail':
-        body = RequestDetailScreen(api: api, requestId: requestId ?? 0, onNavigate: go);
-        break;
-      case 'notifications':
-        body = NotificationsScreen(api: api, onNavigate: go);
-        break;
-      case 'profile':
-        body = ProfileScreen(session: session, onNavigate: go);
-        break;
-      default:
-        body = ResidentHome(session: session, api: api, onNavigate: go);
-    }
-    return PhoneShell(
-      bottomNav: fullBleed
-          ? null
-          : ResidentBottomNav(active: nav, onNavigate: (k) {
-              if (k == 'home') go('home');
-              if (k == 'requests') go('requests');
-              if (k == 'profile') go('profile');
-            }),
-      child: body,
+      },
     );
   }
 }

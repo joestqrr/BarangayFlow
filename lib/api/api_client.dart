@@ -18,8 +18,10 @@ class ApiException implements Exception {
 typedef TokenReader = String? Function();
 
 class ApiClient {
+  // Resolved per instance, so a server address changed on the sign-in
+  // screen applies to every request made afterwards.
   ApiClient({String? baseUrl, TokenReader? tokenReader})
-      : baseUrl = baseUrl ?? apiBaseUrl,
+      : baseUrl = baseUrl ?? resolvedApiBaseUrl,
         tokenReader = tokenReader ?? (() => null);
 
   final String baseUrl;

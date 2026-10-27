@@ -78,22 +78,23 @@ async def submit(
 ):
     user, _role = current
     data = await _json_body(request)
-    req, err = create_request(
+    req, err, created = create_request(
         db,
         user,
         data.get("document_type_id"),
         data.get("purpose"),
         data.get("request_type"),
+        data.get("client_token"),
     )
     if err:
         return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
     return JSONResponse(
         {
             "success": True,
-            "message": "Request submitted.",
+            "message": "Request submitted." if created else "Request already submitted.",
             "data": request_json(req),
         },
-        status_code=201,
+        status_code=201 if created else 200,
     )
 
 

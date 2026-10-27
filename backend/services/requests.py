@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import UploadFile
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from config import Config
@@ -133,33 +134,83 @@ def _notify_resident(db: Session, req, new_status, remarks=None):
     return note
 
 
-def create_request(db: Session, resident, document_type_id, purpose, request_type=None):
+def _client_token(value) -> str | None:
+    """Normalize a device-supplied idempotency key (column is 64 chars)."""
+    token = (value or "").strip()
+    return token[:64] or None
+
+
+def find_by_client_token(db: Session, resident_id: int, token: str | None):
+    """The request a retried submission already created, if any."""
+    if not token:
+        return None
+    return (
+        db.query(DocumentRequest)
+        .filter_by(resident_user_id=resident_id, client_token=token)
+        .first()
+    )
+
+
+def create_request(
+    db: Session,
+    resident,
+    document_type_id,
+    purpose,
+    request_type=None,
+    client_token=None,
+):
+    """Create a request, or return the one a replay already created.
+
+    ``client_token`` is the offline outbox's idempotency key. A queued
+    request can be replayed after a lost response (tunnel drop, app killed
+    mid-sync); returning the existing row instead of inserting a duplicate
+    keeps the resident's reference number singular.
+
+    Returns ``(request, error, created)`` — ``error`` is a
+    ``(message, http_status)`` tuple, and ``created`` is False on a replay
+    so the route can answer 200 instead of 201.
+    """
+    token = _client_token(client_token)
+    existing = find_by_client_token(db, resident.id, token)
+    if existing is not None:
+        return existing, None, False
+
     try:
         doc_id = int(document_type_id)
     except (TypeError, ValueError):
-        return None, ("Document type is not available.", 404)
+        return None, ("Document type is not available.", 404), False
     doc = db.get(DocumentType, doc_id)
     if doc is None or not doc.is_active:
-        return None, ("Document type is not available.", 404)
+        return None, ("Document type is not available.", 404), False
     purpose = (purpose or "").strip()
     if not purpose:
-        return None, ("Purpose of request is required.", 422)
+        return None, ("Purpose of request is required.", 422), False
     req = DocumentRequest(
         reference_number="PENDING",
         resident_user_id=resident.id,
         document_type_id=doc.id,
         purpose=purpose,
         request_type=(request_type or "").strip() or None,
+        client_token=token,
         status="Submitted",
     )
     db.add(req)
-    db.flush()  # assigns id for the reference number
+    try:
+        db.flush()  # assigns id for the reference number
+    except IntegrityError:
+        # Two sync attempts raced past the lookup above. The unique index
+        # picked a winner; return that row so both callers see one request.
+        db.rollback()
+        existing = find_by_client_token(db, resident.id, token)
+        if existing is None:
+            raise
+        return existing, None, False
     year = (req.created_at or datetime.now(timezone.utc)).year
     req.reference_number = make_reference(year, req.id)
     _record_history(db, req, resident.id, None, "Submitted", None)
     db.commit()
     db.refresh(req)
-    return req, None
+    return req, None, True
 
 
 def transition(db: Session, req, actor, actor_role, new_status, remarks=None, pickup_instructions=None):

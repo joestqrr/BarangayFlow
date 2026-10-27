@@ -1,7 +1,8 @@
-// Small shared async-state widgets: loading, error with retry, empty.
+// Async states + status chip — exact Figma `.status-chip` classes.
 import 'package:flutter/material.dart';
-
+import 'package:flutter_animate/flutter_animate.dart';
 import '../theme/app_tokens.dart';
+import 'common.dart';
 
 class LoadError extends StatelessWidget {
   const LoadError({super.key, required this.message, required this.onRetry});
@@ -12,17 +13,27 @@ class LoadError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
-      child: Column(
-        children: [
-          const Icon(Icons.cloud_off_outlined,
-              size: 40, color: AppTokens.muted),
-          const SizedBox(height: 12),
-          Text(message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
-        ],
+      // Center (not just centered children): shrink-wrapping ancestors
+      // such as Panel's start-aligned Column would otherwise pin the whole
+      // block to the left. Center expands to the available width anywhere.
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 62,
+              height: 62,
+              decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
+              child: const Icon(Icons.cloud_off_outlined, size: 30, color: AppTokens.primary),
+            ),
+            const SizedBox(height: 12),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppTokens.muted, height: 1.6)),
+            const SizedBox(height: 12),
+            FlowButton(label: 'Try again', secondary: true, onTap: onRetry),
+          ],
+        ),
       ),
     );
   }
@@ -37,28 +48,48 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
-      child: Column(
-        children: [
-          Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              color: AppTokens.primarySoft,
-              borderRadius: BorderRadius.circular(16),
+      // Center (not just centered children): shrink-wrapping ancestors
+      // such as Panel's start-aligned Column would otherwise pin the whole
+      // block to the left. Center expands to the available width anywhere.
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 62,
+              height: 62,
+              decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
+              child: Icon(icon, size: 30, color: AppTokens.primary),
             ),
-            child: Icon(icon, size: 30, color: AppTokens.primary),
-          ),
-          const SizedBox(height: 12),
-          Text(text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
-        ],
+            const SizedBox(height: 12),
+            Text(text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppTokens.muted, height: 1.6)),
+          ],
+        ),
+      ),
+    )
+        .animate()
+        .fadeIn(duration: 450.ms, curve: AppTokens.ease)
+        .moveY(begin: 10, end: 0, duration: 450.ms, curve: AppTokens.ease);
+  }
+}
+
+class LoadingDots extends StatelessWidget {
+  const LoadingDots({super.key});
+  @override
+  Widget build(BuildContext context) {
+    // Delayed so a quick fetch never flashes the spinner.
+    return const DelayedLoading(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 40),
+        child: Center(child: CircularProgressIndicator(color: AppTokens.primary, strokeWidth: 2.5)),
       ),
     );
   }
 }
 
-/// Status chip driven by API status strings.
+/// `.status-chip` + `.status-{key}` — 9px/800, radius 999, pad 6/10.
 class ApiStatusChip extends StatelessWidget {
   const ApiStatusChip(this.status, {super.key});
   final String status;
@@ -68,6 +99,7 @@ class ApiStatusChip extends StatelessWidget {
     Color fg;
     Color bg;
     bool outlined = false;
+    IconData? icon;
     switch (status) {
       case 'Submitted':
         fg = AppTokens.primary;
@@ -82,11 +114,24 @@ class ApiStatusChip extends StatelessWidget {
         fg = AppTokens.orange;
         bg = Colors.white;
         outlined = true;
+        icon = Icons.priority_high;
         break;
       case 'Ready for Pickup':
       case 'Completed':
         fg = AppTokens.green;
         bg = AppTokens.greenSoft;
+        break;
+      // Client-side draft states. These never come from the API: they mean
+      // "saved on this device, not received by the server yet".
+      case 'Waiting for internet':
+        fg = AppTokens.bannerFg;
+        bg = AppTokens.orangeSoft;
+        icon = Icons.cloud_off_outlined;
+        break;
+      case 'Not sent':
+        fg = AppTokens.red;
+        bg = AppTokens.redSoft;
+        icon = Icons.error_outline;
         break;
       default:
         fg = AppTokens.red;
@@ -96,17 +141,23 @@ class ApiStatusChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(999),
         border: outlined ? Border.all(color: fg) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (status == 'Needs Correction')
-            Icon(Icons.priority_high, size: 14, color: fg),
-          Text(status,
-              style: TextStyle(
-                  fontSize: 10, fontWeight: FontWeight.w800, color: fg)),
+          if (icon != null) Icon(icon, size: 14, color: fg),
+          if (icon != null) const SizedBox(width: 3),
+          // Flexible so long statuses ellipsis instead of overflowing
+          // narrow table cells.
+          Flexible(
+            child: Text(status,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: fg, height: 1)),
+          ),
         ],
       ),
     );

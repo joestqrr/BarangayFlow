@@ -1,5 +1,10 @@
-// Phone shell + headers + bottom nav copied from prototype CSS.
+// Resident page scaffold + headers + bottom nav.
+// NOTE: The old Figma demo phone frame (390x800, 7px border, notch,
+// shadow) was removed — the app now renders full-screen on every
+// device (phone, desktop, web). No fake device bezel anywhere.
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -7,55 +12,31 @@ class PhoneShell extends StatelessWidget {
   const PhoneShell({super.key, required this.child, this.bottomNav});
   final Widget child;
   final Widget? bottomNav;
+
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: 390,
-        height: 800,
-        decoration: BoxDecoration(
-          color: const Color(0xFFFAF9F7),
-          borderRadius: BorderRadius.circular(46),
-          border: Border.all(color: const Color(0xFF242238), width: 8),
-          boxShadow: [
-            BoxShadow(
-              color: AppTokens.primaryDark.withValues(alpha: 0.20),
-              blurRadius: 90,
-              offset: const Offset(0, 40),
+    // Full-screen on phones; on tablets/desktop/web the column is centered
+    // and capped at a comfortable reading width so the mobile UI never
+    // stretches edge-to-edge across a wide window.
+    // Top inset is handled inside MobileHeader itself (so its blurred
+    // background extends behind the status bar instead of leaving a gap).
+    // Here we only enforce the bottom inset for the home-indicator /
+    // navigation bar to avoid double status-bar padding.
+    return Scaffold(
+      backgroundColor: AppTokens.phoneBg,
+      body: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Column(
+              children: [
+                Expanded(child: child),
+                bottomNav ?? const SizedBox.shrink(),
+              ],
             ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Column(
-                children: [
-                  Expanded(child: child),
-                  bottomNav ?? const SizedBox.shrink(),
-                ],
-              ),
-            ),
-            // Notch
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  width: 112,
-                  height: 23,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF242238),
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -63,125 +44,257 @@ class PhoneShell extends StatelessWidget {
 }
 
 class MobileHeader extends StatelessWidget {
-  const MobileHeader({
-    super.key,
-    this.title,
-    this.back = false,
-    this.onBack,
-    this.onNotifications,
-  });
+  const MobileHeader({super.key, this.title, this.back = false, this.onBack, this.onNotifications, this.hasUnread = false});
   final String? title;
   final bool back;
   final VoidCallback? onBack;
   final VoidCallback? onNotifications;
+  /// Drives the orange dot on the bell. It must reflect the real unread
+  /// count (passed in by the screen) — never just "bell exists".
+  final bool hasUnread;
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 72,
-      padding: const EdgeInsets.fromLTRB(18, 17, 18, 9),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAF9F7).withValues(alpha: 0.9),
-        border: const Border(bottom: BorderSide(color: Colors.transparent)),
-      ),
-      child: Row(
-        children: [
-          if (back)
-            _squareBtn(Icons.arrow_back, onBack)
-          else
-            const FlowLogo(),
-          Expanded(
-            child: title == null
-                ? const SizedBox()
-                : Text(
-                    title!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
+    // System status-bar inset (clock / battery area). PhoneShell sets
+    // SafeArea(top: false) so this header draws edge-to-edge — we paint
+    // our blurred bg *behind* the status bar (outer Container) and push
+    // the logo / bell *below* it (inner padding). Without this the logo
+    // sits under "7:21" and the bell sits under the battery icon.
+    final topInset = MediaQuery.paddingOf(context).top;
+    Widget right() {
+      if (onNotifications != null) {
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            _IconBtn(icon: Icons.notifications_outlined, onTap: onNotifications),
+            if (hasUnread)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: AppTokens.accent,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
                   ),
+                ),
+              ),
+          ],
+        );
+      }
+      return const SizedBox(width: 40);
+    }
+
+    // Home header (no title, no back): logo gets all the room it needs,
+    // bell is a fixed 40px slot — nothing is clipped or overlapped.
+    if (title == null && !back) {
+      return ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            padding: EdgeInsets.only(top: topInset),
+            color: const Color(0xE6FBFAF8),
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
+              child: Row(
+                children: [
+                  const Expanded(child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FlowLogo(),
+                  )),
+                  right(),
+                ],
+              ),
+            ),
           ),
-          if (onNotifications != null)
-            Stack(
+        ),
+      );
+    }
+
+    // Detail headers: classic 40 / expanded / 40 app-bar pattern.
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          padding: EdgeInsets.only(top: topInset),
+          color: const Color(0xE6FBFAF8),
+          child: Container(
+            height: 64,
+            padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
+            child: Row(
               children: [
-                _squareBtn(Icons.notifications_outlined, onNotifications),
-                Positioned(
-                  right: 7,
-                  top: 7,
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: AppTokens.red,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: back
+                        ? _IconBtn(icon: Icons.arrow_back, onTap: onBack)
+                        : const FlowLogo(compact: true),
+                  ),
+                ),
+                Expanded(
+                  child: title == null
+                      ? const SizedBox()
+                      : Text(
+                          title!,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTokens.ink),
+                        ),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: right(),
                   ),
                 ),
               ],
-            )
-          else
-            const SizedBox(width: 38),
-        ],
+            ),
+          ),
+        ),
       ),
     );
   }
+}
 
-  Widget _squareBtn(IconData icon, VoidCallback? onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(13),
-          boxShadow: [
-            BoxShadow(
-              color: AppTokens.primaryDark.withValues(alpha: 0.07),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
-            ),
-          ],
+/// Minimal sub-page header: a single lavender back button, no title bar.
+///
+/// The request flow opens directly on the document hero, so a titled bar
+/// would push the whole page down and break the reference layout. The
+/// status-bar inset is added here (same as [MobileHeader]) so the button
+/// never sits under the clock or notch.
+class FloatingBackHeader extends StatelessWidget {
+  const FloatingBackHeader({super.key, required this.onBack});
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, topInset + 10, 18, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: _IconBtn(
+          icon: Icons.arrow_back,
+          onTap: onBack,
+          background: AppTokens.primarySoft,
+          foreground: AppTokens.primary,
         ),
-        child: Icon(icon, size: 22, color: AppTokens.ink),
+      ),
+    );
+  }
+}
+
+class _IconBtn extends StatefulWidget {
+  const _IconBtn({
+    required this.icon,
+    this.onTap,
+    this.background,
+    this.foreground,
+  });
+  final IconData icon;
+  final VoidCallback? onTap;
+  final Color? background;
+  final Color? foreground;
+  @override
+  State<_IconBtn> createState() => _IconBtnState();
+}
+
+class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
+  bool _hover = false;
+  bool _down = false;
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.background ?? AppTokens.iconBtnBg;
+    final fg = widget.foreground ?? AppTokens.iconBtnFg;
+    final restBg = _hover && widget.background == null ? AppTokens.primarySoft : bg;
+    final restFg = _hover && widget.foreground == null ? AppTokens.primary : fg;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() {
+          pressBegins();
+          _down = true;
+        }),
+        onTapUp: (_) => pressEnds(() => setState(() => _down = false)),
+        onTapCancel: () => pressEnds(() => setState(() => _down = false)),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: AppTokens.ease,
+          width: 40,
+          height: 40,
+          // Press scale only — no hover shift (flickers under cursor).
+          transform: Matrix4.identity()..scale(_down ? 0.94 : 1.0),
+          decoration: BoxDecoration(
+            color: restBg,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(widget.icon, size: 22, color: restFg),
+        ),
       ),
     );
   }
 }
 
 class ResidentBottomNav extends StatelessWidget {
-  const ResidentBottomNav({
-    super.key,
-    required this.active,
-    required this.onNavigate,
-  });
+  const ResidentBottomNav({super.key, required this.active, required this.onNavigate});
   final String active;
   final ValueChanged<String> onNavigate;
+
+  static const _tabKeys = ['home', 'requests', 'profile'];
+
   @override
   Widget build(BuildContext context) {
-    Widget item(String key, IconData icon, String label) {
-      final isActive = active == key;
+    final tabIndex = _tabKeys.contains(active) ? _tabKeys.indexOf(active) : 0;
+
+    Widget item(
+      int index,
+      IconData outlined,
+      IconData filled,
+      String label,
+    ) {
+      final isActive = active == _tabKeys[index];
+      final Color target =
+          isActive ? AppTokens.primary : const Color(0xFF94A3B8);
       return Expanded(
         child: GestureDetector(
-          onTap: () => onNavigate(key),
+          onTap: () {
+            // Selection click so tab changes feel acknowledged on phones.
+            HapticFeedback.selectionClick();
+            onNavigate(_tabKeys[index]);
+          },
           behavior: HitTestBehavior.opaque,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 22,
-                color: isActive ? AppTokens.primary : const Color(0xFF86909A),
+              // Icon color lerps instead of snapping on tab change.
+              TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: target),
+                duration: const Duration(milliseconds: 250),
+                curve: AppTokens.ease,
+                builder: (_, color, __) => Icon(
+                    isActive ? filled : outlined,
+                    size: 22,
+                    color: color),
               ),
-              const SizedBox(height: 4),
-              Text(
-                label,
+              const SizedBox(height: 3),
+              // Label color/weight eases instead of snapping.
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 250),
+                curve: AppTokens.ease,
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 10,
-                  color: isActive ? AppTokens.primary : const Color(0xFF86909A),
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
+                  fontSize: 9,
+                  color: target,
+                  fontWeight:
+                      isActive ? FontWeight.w800 : FontWeight.w400,
                 ),
+                child: Text(label),
               ),
             ],
           ),
@@ -189,26 +302,54 @@ class ResidentBottomNav extends StatelessWidget {
       );
     }
 
-    return Container(
-      height: 70,
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppTokens.primaryDark.withValues(alpha: 0.14),
-            blurRadius: 30,
-            offset: const Offset(0, 12),
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          height: 72,
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
+          color: Colors.white.withValues(alpha: 0.94),
+          child: ClipRect(
+            child: SizedBox(
+              width: double.infinity,
+              child: LayoutBuilder(builder: (context, cons) {
+                // Equal-width tab cells — the highlight pill measures against
+                // them, so it always lines up with the active icon.
+                final cell = cons.maxWidth / _tabKeys.length;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // The light-blue pill: ONE widget that slides to the
+                    // active tab, instead of each tab fading its own pill
+                    // — the highlight reads as a single smooth glide.
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 280),
+                      curve: AppTokens.ease,
+                      left: tabIndex * cell + 2,
+                      width: cell - 4,
+                      top: 0,
+                      bottom: 0,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppTokens.primarySoft,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        item(0, Icons.home_outlined, Icons.home, 'Home'),
+                        item(1, Icons.description_outlined, Icons.description,
+                            'My Requests'),
+                        item(2, Icons.person_outline, Icons.person, 'Profile'),
+                      ],
+                    ),
+                  ],
+                );
+              }),
+            ),
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          item('home', Icons.home, 'Home'),
-          item('requests', Icons.description_outlined, 'My Requests'),
-          item('profile', Icons.person_outline, 'Profile'),
-        ],
+        ),
       ),
     );
   }

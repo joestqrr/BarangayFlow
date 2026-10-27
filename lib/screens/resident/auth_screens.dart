@@ -2,12 +2,15 @@
 // No network calls happen until the user taps a button, so widget tests
 // and offline boots stay fast.
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/common.dart';
+import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
+import '../../widgets/server_address.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.session});
@@ -22,16 +25,22 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
+    // Fade-through on the login <-> register swap — the same main-page
+    // motion the resident shell uses between tabs (one child mounted at a
+    // time; never an AnimatedSwitcher crossfade).
     return PhoneShell(
-      child: showRegister
-          ? RegisterScreen(
-              session: widget.session,
-              onSwitch: () => setState(() => showRegister = false),
-            )
-          : LoginScreen(
-              session: widget.session,
-              onSwitch: () => setState(() => showRegister = true),
-            ),
+      child: PageThrough(
+        tag: showRegister ? 'register' : 'login',
+        child: showRegister
+            ? RegisterScreen(
+                session: widget.session,
+                onSwitch: () => setState(() => showRegister = false),
+              )
+            : LoginScreen(
+                session: widget.session,
+                onSwitch: () => setState(() => showRegister = true),
+              ),
+      ),
     );
   }
 }
@@ -46,8 +55,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final email = TextEditingController(text: 'maria.santos@example.com');
-  final password = TextEditingController(text: 'Resident123!');
+  final email = TextEditingController();
+  final password = TextEditingController();
   bool busy = false;
   String? error;
 
@@ -76,79 +85,125 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 70, 26, 24),
+    // Section stagger mirrors the resident home's entrance (SoftRise 60ms
+    // steps), so the splash handoff lands on a choreographed page instead
+    // of a flat block. The error box plays its rise whenever it mounts.
+    return ResponsiveAuthCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const FlowLogo(),
+          SoftRise(child: const FlowLogo()),
           const SizedBox(height: 24),
-          const Eyebrow('Welcome back'),
-          const Text('Sign in',
-              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
-          const Text('Track your barangay requests with ease.',
-              style: TextStyle(fontSize: 13, color: AppTokens.muted)),
-          const SizedBox(height: 24),
-          const Text('Email',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF344255))),
-          const SizedBox(height: 7),
-          TextField(
-            controller: email,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(hintText: 'you@example.com'),
+          SoftRise(
+            delay: 60.ms,
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Eyebrow('Welcome back'),
+                Text('Sign in', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
+                Text('Track your barangay requests with ease.',
+                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+              ],
+            ),
           ),
+          const SizedBox(height: 24),
+          SoftRise(delay: 100.ms, child: _fieldPair('Email', _emailInput())),
           const SizedBox(height: 17),
-          const Text('Password',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF344255))),
-          const SizedBox(height: 7),
-          TextField(
-            controller: password,
-            obscureText: true,
-            decoration: const InputDecoration(hintText: 'Your password'),
-            onSubmitted: (_) => _signIn(),
-          ),
+          SoftRise(delay: 140.ms, child: _fieldPair('Password', _passwordInput())),
           if (error != null) ...[
             const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTokens.redSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.error_outline,
-                      color: AppTokens.red, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(error!,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppTokens.red)),
-                  ),
-                ],
-              ),
-            ),
+            SoftRise(child: _ErrorBox(message: error!)),
           ],
           const SizedBox(height: 20),
-          busy
-              ? const Center(child: CircularProgressIndicator())
-              : FlowButton(label: 'Sign in', full: true, onTap: _signIn),
-          const SizedBox(height: 8),
-          Center(
-            child: TextButton(
-              onPressed: widget.onSwitch,
-              child: const Text("No account yet? Create one",
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppTokens.primary)),
-            ),
+          SoftRise(delay: 180.ms, child: _actions()),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        busy
+            ? const Center(child: CircularProgressIndicator())
+            : FlowButton(label: 'Sign in', full: true, onTap: _signIn),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: widget.onSwitch,
+            child: const Text("No account yet? Create one",
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTokens.primary)),
+          ),
+        ),
+        const ServerAddressLink(),
+      ],
+    );
+  }
+
+  /// Label above a single input — the login form's field unit.
+  Widget _fieldPair(String label, Widget input) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label,
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF344255))),
+        const SizedBox(height: 7),
+        input,
+      ],
+    );
+  }
+
+  Widget _emailInput() {
+    return TextField(
+      controller: email,
+      keyboardType: TextInputType.emailAddress,
+      decoration: const InputDecoration(hintText: 'you@example.com'),
+    );
+  }
+
+  Widget _passwordInput() {
+    return TextField(
+      controller: password,
+      obscureText: true,
+      decoration: const InputDecoration(hintText: 'Your password'),
+      onSubmitted: (_) => _signIn(),
+    );
+  }
+}
+
+/// Inline auth error banner — occupies flow (no overlay, no padding) and
+/// fades+rises whenever it appears.
+class _ErrorBox extends StatelessWidget {
+  const _ErrorBox({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTokens.redSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: AppTokens.red, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(message,
+                style: const TextStyle(fontSize: 12, color: AppTokens.red)),
           ),
         ],
       ),
@@ -209,62 +264,74 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 56, 26, 24),
+    // Same section stagger as the login form — both auth screens share the
+    // resident home's entrance grammar.
+    return ResponsiveAuthCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const FlowLogo(),
+          SoftRise(child: const FlowLogo()),
           const SizedBox(height: 20),
-          const Eyebrow('Create account'),
-          const Text('Join BarangayFlow',
-              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
-          const Text('One account for all your document requests.',
-              style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+          SoftRise(
+            delay: 60.ms,
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Eyebrow('Create account'),
+                Text('Join BarangayFlow',
+                    style: TextStyle(
+                        fontSize: 25, fontWeight: FontWeight.w800)),
+                Text('One account for all your document requests.',
+                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+              ],
+            ),
+          ),
           const SizedBox(height: 20),
-          _field(fullName, 'Full name', 'Juan Dela Cruz'),
-          _field(email, 'Email', 'you@example.com',
-              keyboard: TextInputType.emailAddress),
-          _field(password, 'Password (min. 8 characters)', '••••••••',
-              obscure: true),
-          _field(address, 'Address', 'House no., street, barangay'),
-          _field(contact, 'Contact number (optional)', '09xx xxx xxxx',
-              keyboard: TextInputType.phone),
+          SoftRise(
+            delay: 100.ms,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _field(fullName, 'Full name', 'Juan Dela Cruz'),
+                _field(email, 'Email', 'you@example.com',
+                    keyboard: TextInputType.emailAddress),
+                _field(password, 'Password (min. 8 characters)', '••••••••',
+                    obscure: true),
+                _field(address, 'Address', 'House no., street, barangay'),
+                _field(contact, 'Contact number (optional)', '09xx xxx xxxx',
+                    keyboard: TextInputType.phone),
+              ],
+            ),
+          ),
           if (error != null) ...[
             const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTokens.redSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.error_outline,
-                      color: AppTokens.red, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(error!,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppTokens.red)),
-                  ),
-                ],
-              ),
-            ),
+            SoftRise(child: _ErrorBox(message: error!)),
           ],
           const SizedBox(height: 16),
-          busy
-              ? const Center(child: CircularProgressIndicator())
-              : FlowButton(
-                  label: 'Create account', full: true, onTap: _register),
-          Center(
-            child: TextButton(
-              onPressed: widget.onSwitch,
-              child: const Text('Already have an account? Sign in',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppTokens.primary)),
+          SoftRise(
+            delay: 180.ms,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                busy
+                    ? const Center(child: CircularProgressIndicator())
+                    : FlowButton(
+                        label: 'Create account', full: true, onTap: _register),
+                Center(
+                  child: TextButton(
+                    onPressed: widget.onSwitch,
+                    child: const Text('Already have an account? Sign in',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTokens.primary)),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

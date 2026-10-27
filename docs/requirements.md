@@ -111,6 +111,35 @@ Rules:
 - Reports: received per period, by status/type, completed/rejected/outstanding, avg processing time when timestamps are reliable.
 - Attachments: metadata in PostgreSQL, file bytes in secured storage (not large DB columns), no public URLs for private files.
 
+### 6.1 Offline submission (hybrid online/offline)
+
+A resident with no connection can still file a request. The device keeps it in
+a local outbox and sends it automatically once the API is reachable.
+
+- The queued state (`Waiting for internet` / `Not sent`) exists **only on the
+  device**. The server never stores it: staff cannot act on a request they
+  have not received, so a draft is not in the queue and has no `BF-` reference.
+- Drafts show a local `DRAFT-XXXXXX` label. That label is not a reference
+  number and must never be presented as one.
+- Every attempt carries a per-draft `client_token`. `POST /api/requests`
+  returns the existing request (200) when it has already seen that token for
+  the same resident, so retrying after a lost response cannot duplicate a
+  request or reference number.
+- Sync triggers: queuing a draft, a 15-second retry while one is waiting, app
+  resume, and an explicit "Send now".
+- On success the draft is replaced by the real server request in My Requests
+  and Home.
+- A server rejection (inactive document type, validation) marks the draft
+  `Not sent` with the server's message; it is retried only when the resident
+  taps "Try again". A `401` pauses the queue and keeps every draft until the
+  resident signs in again.
+- Attachments are **not** queued in v1: the attachment endpoint needs the
+  server-side request id. The resident attaches the file from the request
+  detail screen after it syncs (allowed while `Submitted`).
+- Read-only catalog data (document types) is snapshotted to disk so the
+  request flow can start offline. Request statuses are never served from disk
+  — a stale status would be worse than an honest offline message.
+
 ## 7. Non-functional / security
 
 - PostgreSQL authoritative; Flutter talks only via Flask REST JSON.

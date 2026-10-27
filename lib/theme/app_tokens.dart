@@ -1,31 +1,109 @@
-// Exact copy of prototype final tokens (src/index.css override block).
-// NOTE: User-approved Figma export overrides Master Context blue/white
-// with soft-minimalist purple + peach accent. Recorded here, docs/design.md
-// to be updated on approval.
+// Exact Figma v2 tokens — C:\Users\Asus\Downloads\Build Prototype from File v2\src\index.css
+// :root block copied 1:1. Previous blue/purple values retired.
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 class AppTokens {
-  static const primary = Color(0xFF5146D8);
-  static const primaryDark = Color(0xFF362E98);
+  // ── Brand ──────────────────────────────────────────────
+  static const primary = Color(0xFF4338CA);
+  static const primaryDark = Color(0xFF312E81);
   static const primarySoft = Color(0xFFEEECFF);
-  static const accent = Color(0xFFFF7547);
-  static const accentSoft = Color(0xFFFFF0E9);
+  static const accent = Color(0xFFF97316);
+  static const accentSoft = Color(0xFFFFF1E8);
   static const surface = Color(0xFFFFFFFF);
-  static const ink = Color(0xFF25233A);
-  static const muted = Color(0xFF777486);
-  static const border = Color(0xFFEBE9EE);
-  static const canvas = Color(0xFFF7F5F1);
-  static const green = Color(0xFF288963);
-  static const greenSoft = Color(0xFFE9F7F0);
-  static const orange = Color(0xFFD96332);
-  static const orangeSoft = Color(0xFFFFF0E7);
-  static const red = Color(0xFFCB4B61);
-  static const redSoft = Color(0xFFFFEBEF);
+  static const surfaceSoft = Color(0xFFF8F7F4);
+  static const ink = Color(0xFF1E293B);
+  static const muted = Color(0xFF64748B);
+  static const border = Color(0xFFE8E7E2);
+  static const canvas = Color(0xFFF6F5F1);
+  static const green = Color(0xFF15803D);
+  static const greenSoft = Color(0xFFEAF8EF);
+  static const orange = Color(0xFFC2410C);
+  static const orangeSoft = Color(0xFFFFF1E8);
+  static const red = Color(0xFFBE123C);
+  static const redSoft = Color(0xFFFFF0F3);
+  static const purpleSoft = Color(0xFFF2EDFF);
 
+  // ── Figma-only surfaces ────────────────────────────────
+  static const fieldBg = Color(0xFFF0EFEC);
+  static const filterBg = Color(0xFFEBE9E4);
+  static const chipBg = Color(0xFFECEAE6);
+  static const uploadBorder = Color(0xFFB8B5D8);
+  static const uploadBg = Color(0xFFFAF9FF);
+  static const focusRing = Color(0xFFA9A3FF);
+  static const focusRingSoft = Color(0xFFB7B2F4);
+  static const phoneFrame = Color(0xFF24243F);
+  static const phoneBg = Color(0xFFFBFAF8);
+  static const iconBtnBg = Color(0xFFF0EFEC);
+  static const iconBtnFg = Color(0xFF475569);
+  static const welcomeFrom = Color(0xFF3830A3);
+  static const welcomeTo = Color(0xFF5146D9);
+  static const welcomeEyebrow = Color(0xFFFFC59F);
+  static const bannerFg = Color(0xFF9A3412);
+  static const bannerSub = Color(0xFFB45309);
+  static const docBackBg = Color(0xFFD9D5FF);
+  static const docBackFg = Color(0xFF7367E8);
+  static const timelineLine = Color(0xFFE2E0DB);
+  static const timelineDot = Color(0xFFD5D2CB);
+  static const thBg = Color(0xFFFAF9F7);
+  static const thFg = Color(0xFF8B929D);
+  static const miniAvatarBg = Color(0xFFEFEEEB);
+  static const progressBg = Color(0xFFEFEEEB);
+  static const successHalo = Color(0xFFEFFDF3);
+
+  // ── Radii (sm 14 / md 20 / lg 28) ──────────────────────
+  static const radiusSm = 14.0;
+  static const radiusMd = 20.0;
+  static const radiusLg = 28.0;
+  static const radiusBtn = 14.0;
   static const radiusCard = 20.0;
-  static const radiusBtn = 13.0;
+
+  // ── Motion ─────────────────────────────────────────────
+  // --ease: cubic-bezier(.16, 1, .3, 1)
+  static const ease = Cubic(0.16, 1.0, 0.3, 1.0);
+  static const pageIn = Duration(milliseconds: 450);
+  static const hoverDur = Duration(milliseconds: 280);
+  static const pressDur = Duration(milliseconds: 140);
+
+  // ── Shadows ────────────────────────────────────────────
+  static List<BoxShadow> get shadowSm => [
+        BoxShadow(
+          color: const Color(0xFF1E293B).withValues(alpha: 0.16),
+          blurRadius: 24,
+          offset: const Offset(0, 8),
+          spreadRadius: -12,
+        ),
+      ];
+  static List<BoxShadow> get shadow => [
+        BoxShadow(
+          color: const Color(0xFF1E293B).withValues(alpha: 0.18),
+          blurRadius: 45,
+          offset: const Offset(0, 18),
+          spreadRadius: -18,
+        ),
+        BoxShadow(
+          color: const Color(0xFF1E293B).withValues(alpha: 0.04),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ];
+  static List<BoxShadow> get shadowHover => [
+        BoxShadow(
+          color: const Color(0xFF4338CA).withValues(alpha: 0.22),
+          blurRadius: 52,
+          offset: const Offset(0, 24),
+          spreadRadius: -18,
+        ),
+        BoxShadow(
+          color: const Color(0xFF1E293B).withValues(alpha: 0.06),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
+        ),
+      ];
 
   static ThemeData theme() {
+    final base = ThemeData(useMaterial3: true);
+    final text = GoogleFonts.plusJakartaSansTextTheme(base.textTheme);
     final scheme = ColorScheme.fromSeed(
       seedColor: primary,
       primary: primary,
@@ -33,11 +111,10 @@ class AppTokens {
       surface: surface,
       error: red,
     );
-    return ThemeData(
-      useMaterial3: true,
+    return base.copyWith(
       colorScheme: scheme,
       scaffoldBackgroundColor: canvas,
-      fontFamily: 'Inter',
+      textTheme: text.apply(bodyColor: ink, displayColor: ink),
       appBarTheme: const AppBarTheme(
         backgroundColor: surface,
         foregroundColor: ink,
@@ -47,45 +124,52 @@ class AppTokens {
         style: FilledButton.styleFrom(
           backgroundColor: primary,
           foregroundColor: Colors.white,
-          minimumSize: const Size(0, 43),
+          minimumSize: const Size(0, 42),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w800,
+            fontSize: 11,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF33465A),
-          minimumSize: const Size(0, 43),
+          foregroundColor: iconBtnFg,
+          minimumSize: const Size(0, 42),
           side: const BorderSide(color: border),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+          textStyle: GoogleFonts.plusJakartaSans(
+            fontWeight: FontWeight.w800,
+            fontSize: 11,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: fieldBg,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE3E0E8)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFFE3E0E8)),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: primary, width: 1.5),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: focusRing, width: 1),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        hintStyle: const TextStyle(fontSize: 13, color: muted),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        hintStyle: const TextStyle(fontSize: 12, color: muted),
         labelStyle: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: Color(0xFF344255),
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          color: Color(0xFF334155),
         ),
       ),
     );

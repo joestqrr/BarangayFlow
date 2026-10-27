@@ -7,7 +7,17 @@ File bytes live in secured storage, never in these tables.
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -144,6 +154,11 @@ class DocumentRequest(Base):
     )
     purpose = Column(Text, nullable=False)
     request_type = Column(String(100), nullable=True)
+    # Idempotency key generated on the device. A queued request that syncs
+    # twice (lost response, retry after reconnect) must not create a second
+    # row, so the pair (resident, token) is unique. NULL is allowed for
+    # clients that submit without one.
+    client_token = Column(String(64), nullable=True, index=True)
     status = Column(String(50), nullable=False, default="Submitted", index=True)
     staff_remarks = Column(Text, nullable=True)
     pickup_instructions = Column(Text, nullable=True)
@@ -166,6 +181,11 @@ class DocumentRequest(Base):
 
     __table_args__ = (
         Index("ix_requests_resident_status", "resident_user_id", "status"),
+        UniqueConstraint(
+            "resident_user_id",
+            "client_token",
+            name="uq_requests_resident_client_token",
+        ),
     )
 
 

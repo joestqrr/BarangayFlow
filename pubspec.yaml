@@ -39,10 +39,19 @@ dependencies:
   smooth_page_indicator: ^1.2.1
   http: ^1.2.0
   shared_preferences: ^2.3.0
-  file_picker: ^8.1.0
+  file_picker: ^13.1.0
+  # Splash art. Plain Lottie JSON, editable at
+  # assets/lottie/barangayflow_splashFINAL WHITE.json. Loaded through
+  # lib/widgets/splash_lottie.dart.
+  lottie: ^3.6.1
+  # Official brand mark. assets/branding/barangayflow_logo_markWHITE.svg is
+  # the single source of truth for the logo; FlowLogoMark renders it.
+  flutter_svg: ^2.3.0
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
@@ -62,6 +71,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/lottie/
+    - assets/branding/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -131,6 +131,28 @@ Exit: MVP §16 demonstrable with fictional data.
 
 Exit: Usable, secure, maintainable, demonstrable MVP + clear next iteration.
 
+## Phase 11 — Offline outbox (hybrid mode)
+**Goal:** a resident can file a request with no connection and trust it will be
+sent exactly once.
+
+- Local outbox (`lib/offline/`) persisted in SharedPreferences; per-account
+  drafts survive sign-out and app restarts.
+- Client-only statuses `Waiting for internet` / `Not sent`; drafts use a
+  `DRAFT-` label and never claim a `BF-` reference.
+- `client_token` idempotency: model column, unique `(resident_user_id,
+  client_token)`, Alembic migration, replay returns the original request.
+- Sync on queue, on a 15s timer, on app resume, and via "Send now".
+- Server rejections park the draft with the message; `401` pauses the queue
+  instead of discarding work.
+- Document-type catalog snapshotted to disk for offline browsing; request
+  statuses stay server-only.
+- Tests: double-submit with one token creates one request (backend); queued
+  submit reuses its token, rejection parks, 401 keeps drafts, drafts persist
+  (Flutter).
+
+Exit: airplane mode → submit → "Waiting for internet" → reconnect → the
+request appears as `Submitted` once, with one reference number.
+
 ---
 
 **Next actionable task (one at a time):** Phase 0 only — git init + structure + README + `.env.example`.

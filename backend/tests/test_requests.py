@@ -87,6 +87,34 @@ def test_submit_returns_reference_and_history(client, db):
     assert entries[0]["new_status"] == "Submitted"
 
 
+def test_submit_with_client_token_is_idempotent(client, db):
+    """A queued offline request replayed after reconnect must not duplicate."""
+    client, alice, bob, _, doc_id = _setup(client, db)
+    body = {
+        "document_type_id": doc_id,
+        "purpose": "Queued while offline",
+        "client_token": "draft-4f8c2a91b7",
+    }
+    first = client.post("/api/requests", headers=alice, json=body)
+    assert first.status_code == 201, first.json()
+    replay = client.post("/api/requests", headers=alice, json=body)
+    assert replay.status_code == 200, replay.json()
+    assert replay.json()["data"]["id"] == first.json()["data"]["id"]
+    assert (
+        replay.json()["data"]["reference_number"]
+        == first.json()["data"]["reference_number"]
+    )
+
+    listing = client.get("/api/requests", headers=alice).json()["data"]
+    assert listing["total"] == 1
+
+    # Tokens are scoped per resident: the same key from another account is
+    # a genuinely new request, not a cross-account replay.
+    other = client.post("/api/requests", headers=bob, json=body)
+    assert other.status_code == 201
+    assert other.json()["data"]["id"] != first.json()["data"]["id"]
+
+
 def test_submit_validation(client, db):
     client, alice, _, _, doc_id = _setup(client, db)
     assert _submit(client, alice, 9999).status_code == 404
