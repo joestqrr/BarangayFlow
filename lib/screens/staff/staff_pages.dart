@@ -432,9 +432,21 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          staffGutter(context), 26, staffGutter(context), 42),
+    return RefreshIndicator(
+      // Pull-to-refresh fires the LOUD reload — skeleton + fresh counts —
+      // never the quiet live-poll. Awaiting the new futures keeps the
+      // spinner up until the data actually lands.
+      onRefresh: () async {
+        _reload();
+        await _future;
+        await _countsFuture;
+      },
+      child: SingleChildScrollView(
+        // Always scrollable so a short queue still overscrolls and can
+        // trigger the pull gesture.
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+            staffGutter(context), 26, staffGutter(context), 42),
       child: Column(
         children: [
           // page-toolbar: status chips carry live per-status totals.
@@ -710,7 +722,8 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
             },
           ),
         ],
-      ),
+        ), // SingleChildScrollView
+      ), // RefreshIndicator
     );
   }
 

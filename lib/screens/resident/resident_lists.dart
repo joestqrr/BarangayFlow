@@ -160,11 +160,23 @@ class _RequestListScreenState extends State<RequestListScreen>
             onNotifications: () => widget.onNavigate('notifications'),
             hasUnread: hasUnread),
         Expanded(
-          child: SingleChildScrollView(
-            controller: scrollCtl,
-            // 14 matches the Home hero's top spacing; the 6px saved is fed
-            // back below the filter chips so only search + chips move.
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
+          // Pull-to-refresh fires the LOUD reload (skeleton + entrance
+          // replay), never the quiet live-poll — an explicit pull should
+          // feel explicit. Awaiting the new future keeps the spinner up
+          // until the data actually lands.
+          child: RefreshIndicator(
+            onRefresh: () async {
+              _reload();
+              await _future;
+            },
+            child: SingleChildScrollView(
+              // Always scrollable so a short list still overscrolls and
+              // can trigger the pull gesture.
+              physics: const AlwaysScrollableScrollPhysics(),
+              controller: scrollCtl,
+              // 14 matches the Home hero's top spacing; the 6px saved is fed
+              // back below the filter chips so only search + chips move.
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
             child: Column(
               children: [
                 FigmaSearchField(
@@ -277,7 +289,8 @@ class _RequestListScreenState extends State<RequestListScreen>
                 ),
               ],
             ),
-          ),
+          ), // SingleChildScrollView
+          ), // RefreshIndicator
         ),
       ],
     );

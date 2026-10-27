@@ -1,6 +1,7 @@
 // Resident Home — live API.
 // welcome hero + single request CTA + recent requests + assistance card.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
@@ -36,6 +37,10 @@ class _ResidentHomeState extends State<ResidentHome>
     with UnreadDot, LiveRefresh {
   late Future<_HomeData> _future;
 
+  /// True while a pull-to-refresh reload is in flight — drives the
+  /// floating spinner under the header.
+  bool _pullBusy = false;
+
   /// What home last rendered, tracked by the builder — see the requests
   /// list screen for why the poll compares instead of always swapping.
   _HomeData? _shown;
@@ -64,6 +69,19 @@ class _ResidentHomeState extends State<ResidentHome>
 
   bool _sameHome(_HomeData a, _HomeData b) =>
       jsonEquals(a.types, b.types) && jsonEquals(a.recent, b.recent);
+
+  /// Pull-to-refresh for the fixed (never-scrolling) Home layout. Fires
+  /// the LOUD reload — shimmer + entrance replay — same contract as the
+  /// lists' RefreshIndicator, never the quiet live-poll.
+  void _pullRefresh() {
+    if (_pullBusy) return;
+    setState(() {
+      _pullBusy = true;
+      _future = _load().whenComplete(() {
+        if (mounted) setState(() => _pullBusy = false);
+      });
+    });
+  }
 
   /// Time-of-day greeting — never a fixed "Good morning" at 8 PM.
   String get _greeting {
@@ -152,7 +170,11 @@ class _ResidentHomeState extends State<ResidentHome>
                   ),
                 );
               }
-              return _content(snap.data!);
+              return _PullRefresher(
+                onRefresh: _pullRefresh,
+                refreshing: _pullBusy,
+                child: _content(snap.data!),
+              );
             },
           ),
         ),
@@ -706,4 +728,91 @@ class _HomeData {
   _HomeData(this.types, this.recent);
   final List<Map<String, dynamic>> types;
   final List<Map<String, dynamic>> recent;
+}
+
+/// Edge-pull refresh for a layout that must never scroll.
+///
+/// [RefreshIndicator] needs an overscrollable viewport, and Home's
+/// fit-without-scroll contract forbids one (resident_home_layout_test
+/// asserts no scroll view in the settled body) — so the gesture is
+/// detected here instead: a steady downward drag of ~64px triggers
+/// [onRefresh] and floats a small spinner below the header until
+/// [refreshing] clears.
+class _PullRefresher extends StatefulWidget {
+  const _PullRefresher({
+    required this.onRefresh,
+    required this.refreshing,
+    required this.child,
+  });
+  final VoidCallback onRefresh;
+  final bool refreshing;
+  final Widget child;
+  @override
+  State<_PullRefresher> createState() => _PullRefresherState();
+}
+
+class _PullRefresherState extends State<_PullRefresher> {
+  static const _trigger = 64.0;
+  double _drag = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      // Opaque so drags that start in the gaps between cards still land
+      // here; taps are unaffected (inner tap recognizers win the arena).
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: widget.refreshing ? null : (_) => _drag = 0,
+      onVerticalDragUpdate: widget.refreshing
+          ? null
+          : (d) {
+              // Downward travel only — a pull, not a swipe in any direction.
+              if (d.delta.dy <= 0) return;
+              _drag += d.delta.dy;
+              if (_drag >= _trigger) {
+                _drag = 0;
+                HapticFeedback.mediumImpact();
+                widget.onRefresh();
+              }
+            },
+      onVerticalDragEnd: (_) => _drag = 0,
+      onVerticalDragCancel: () => _drag = 0,
+      child: Stack(
+        children: [
+          widget.child,
+          // Floats under the header; positioned, so it never shifts the
+          // fixed layout while it fades in or out.
+          Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: widget.refreshing
+                      ? Container(
+                          key: const ValueKey('pull-spinner'),
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppTokens.border),
+                            boxShadow: AppTokens.shadowSm,
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.2, color: AppTokens.primary),
+                          ),
+                        )
+                      : const SizedBox.shrink(key: ValueKey('pull-idle')),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
