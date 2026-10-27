@@ -329,7 +329,9 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                     focusedBorder: InputBorder.none,
                     filled: false,
                     contentPadding: EdgeInsets.zero,
-                    hintStyle: const TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF7C8797)),
+                    hintStyle: const TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        color: AppTokens.muted),
                   ),
                 ),
               ),

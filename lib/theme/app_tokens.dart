@@ -1,5 +1,6 @@
-// Exact Figma v2 tokens — C:\Users\Asus\Downloads\Build Prototype from File v2\src\index.css
-// :root block copied 1:1. Previous blue/purple values retired.
+// Figma v2 tokens — C:\Users\Asus\Downloads\Build Prototype from File v2\src\index.css
+// :root block copied 1:1, with deliberate WCAG AA deviations noted inline
+// (muted, thFg — see contrast comments below). Previous blue/purple values retired.
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -13,7 +14,10 @@ class AppTokens {
   static const surface = Color(0xFFFFFFFF);
   static const surfaceSoft = Color(0xFFF8F7F4);
   static const ink = Color(0xFF1E293B);
-  static const muted = Color(0xFF64748B);
+  // WCAG AA pass: the Figma muted (#64748B) is 4.16:1 on fieldBg and 4.10:1
+  // on primarySoft — below the 4.5:1 floor for the 11-12px text that uses
+  // it. Slate-600 (#475569) holds 6.6:1 on every tinted surface in the app.
+  static const muted = Color(0xFF475569);
   static const border = Color(0xFFE8E7E2);
   static const canvas = Color(0xFFF6F5F1);
   static const green = Color(0xFF15803D);
@@ -46,7 +50,9 @@ class AppTokens {
   static const timelineLine = Color(0xFFE2E0DB);
   static const timelineDot = Color(0xFFD5D2CB);
   static const thBg = Color(0xFFFAF9F7);
-  static const thFg = Color(0xFF8B929D);
+  // WCAG AA pass: #8B929D was 2.99:1 on thBg — unreadable for 10px uppercase
+  // table headers. #5A6678 keeps the quiet feel at 5.5:1.
+  static const thFg = Color(0xFF5A6678);
   static const miniAvatarBg = Color(0xFFEFEEEB);
   static const progressBg = Color(0xFFEFEEEB);
   static const successHalo = Color(0xFFEFFDF3);

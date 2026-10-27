@@ -319,7 +319,7 @@ class _NavLabel extends StatelessWidget {
         height: 10,
         child: Text(text.toUpperCase(),
             style: const TextStyle(
-                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
+                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: AppTokens.thFg)),
       ),
     );
   }

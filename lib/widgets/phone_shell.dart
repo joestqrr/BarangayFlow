@@ -260,7 +260,10 @@ class ResidentBottomNav extends StatelessWidget {
     ) {
       final isActive = active == _tabKeys[index];
       final Color target =
-          isActive ? AppTokens.primary : const Color(0xFF94A3B8);
+          // WCAG AA pass: #94A3B8 was 2.56:1 on the white nav bar — below
+          // even the 3:1 graphics floor for the 11px labels. #64748B is
+          // 4.76:1 while still reading as "inactive" next to primary.
+          isActive ? AppTokens.primary : const Color(0xFF64748B);
       return Expanded(
         child: GestureDetector(
           onTap: () {
