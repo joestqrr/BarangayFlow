@@ -4,35 +4,17 @@ Isolated temp DB, fictional data only.
 """
 
 from config import Config
-from models import DocumentType, Role, User
-from services.auth import hash_password
+from models import DocumentType
 from services.notifications import (
     clear_providers,
     dispatch,
     register_provider,
 )
-
-
-def _seed_roles(db):
-    roles = {}
-    for name in ("resident", "staff", "admin"):
-        role = db.query(Role).filter_by(name=name).first()
-        if role is None:
-            role = Role(name=name, description="test")
-            db.add(role)
-            db.flush()
-        roles[name] = role
-    return roles
+from tests.factories import make_document_type, make_user
 
 
 def _user(db, email, password, role_name):
-    roles = _seed_roles(db)
-    user = User(
-        email=email, password_hash=hash_password(password), role_id=roles[role_name].id
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name)
 
 
 def _login(client, email, password):
@@ -44,9 +26,7 @@ def _login(client, email, password):
 def _setup(client, db):
     _user(db, "alice@example.com", "Password123", "resident")
     _user(db, "staff@example.com", "Staff123!", "staff")
-    doc = DocumentType(name="Barangay Clearance")
-    db.add(doc)
-    db.commit()
+    doc = make_document_type(db, "Barangay Clearance")
     return (
         client,
         _login(client, "alice@example.com", "Password123"),

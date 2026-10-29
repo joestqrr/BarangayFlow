@@ -13,7 +13,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import DocumentRequest, RequestAttachment, RequestStatusHistory
+from models import (
+    DocumentRequest,
+    RequestAttachment,
+    RequestStatusHistory,
+    permissions_for,
+)
 from services import requests as req_svc
 from services.auth import get_current_user, require_roles
 from services.requests import (
@@ -25,6 +30,7 @@ from services.requests import (
     save_attachment,
     transition,
 )
+from services.tenancy import require_permission, tenant_of, tenant_query
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 
@@ -33,14 +39,38 @@ def _not_found():
     return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
 
 
+def _tenant_request(db: Session, request_id: int, user):
+    """A request in the caller's barangay, else None (404 either way).
+
+    ``tenant_of`` raises 403 for a super_admin or an account without a
+    barangay: platform roles must not borrow barangay routes.
+    """
+    tenant = tenant_of(user)
+    req = db.get(DocumentRequest, request_id)
+    if req is None or req.barangay_id != tenant:
+        return None
+    return req
+
+
 def _get_visible(db: Session, request_id: int, user, role):
     """Fetch a request the caller may see, else None (404 either way)."""
-    req = db.get(DocumentRequest, request_id)
+    req = _tenant_request(db, request_id, user)
     if req is None:
         return None
     if role == "resident" and req.resident_user_id != user.id:
         return None
     return req
+
+
+def _review_denied(user, role):
+    """Staff/admin need ``requests.review``; residents read their own rows."""
+    if role == "resident":
+        return None
+    if "requests.review" not in permissions_for(user):
+        return JSONResponse(
+            {"success": False, "message": "Forbidden."}, status_code=403
+        )
+    return None
 
 
 def _history_json(db: Session, req: DocumentRequest) -> list:
@@ -105,6 +135,9 @@ def list_requests(
     db: Session = Depends(get_db),
 ):
     user, role = current
+    denied = _review_denied(user, role)
+    if denied is not None:
+        return denied
     q = request.query_params
     status = (q.get("status") or "").strip() or None
     doc_type_id = (q.get("document_type_id") or "").strip() or None
@@ -115,9 +148,9 @@ def list_requests(
     except ValueError:
         return JSONResponse({"success": False, "message": "Invalid pagination."}, status_code=422)
 
-    query = db.query(DocumentRequest)
+    query = tenant_query(db, DocumentRequest, user)
     if role == "resident":
-        query = query.filter_by(resident_user_id=user.id)
+        query = query.filter(DocumentRequest.resident_user_id == user.id)
     if status:
         query = query.filter_by(status=status)
     if doc_type_id:
@@ -176,6 +209,9 @@ def get_request(
     db: Session = Depends(get_db),
 ):
     user, role = current
+    denied = _review_denied(user, role)
+    if denied is not None:
+        return denied
     req = _get_visible(db, request_id, user, role)
     if req is None:
         return _not_found()
@@ -190,6 +226,9 @@ def get_history(
     db: Session = Depends(get_db),
 ):
     user, role = current
+    denied = _review_denied(user, role)
+    if denied is not None:
+        return denied
     req = _get_visible(db, request_id, user, role)
     if req is None:
         return _not_found()
@@ -200,11 +239,11 @@ def get_history(
 async def update_status(
     request_id: int,
     request: Request,
-    current: tuple = Depends(require_roles(*REVIEW_ROLES)),
+    current: tuple = Depends(require_permission("requests.decide")),
     db: Session = Depends(get_db),
 ):
     user, role = current
-    req = db.get(DocumentRequest, request_id)
+    req = _tenant_request(db, request_id, user)
     if req is None:
         return _not_found()
     data = await _json_body(request)
@@ -237,7 +276,7 @@ async def resubmit(
     db: Session = Depends(get_db),
 ):
     user, role = current
-    req = db.get(DocumentRequest, request_id)
+    req = _tenant_request(db, request_id, user)
     if req is None or req.resident_user_id != user.id:
         return _not_found()
     if req.status != "Needs Correction":
@@ -274,7 +313,7 @@ async def cancel(
     db: Session = Depends(get_db),
 ):
     user, role = current
-    req = db.get(DocumentRequest, request_id)
+    req = _tenant_request(db, request_id, user)
     if req is None:
         return _not_found()
     if role == "resident" and req.resident_user_id != user.id:
@@ -302,7 +341,7 @@ async def upload_attachment(
     file: UploadFile | None = File(default=None),
 ):
     user, role = current
-    req = db.get(DocumentRequest, request_id)
+    req = _tenant_request(db, request_id, user)
     if req is None:
         return _not_found()
     if role == "resident":

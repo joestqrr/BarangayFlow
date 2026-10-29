@@ -1,7 +1,8 @@
-"""Admin-only routes: provision staff accounts and list them.
+"""Barangay admin routes: provision staff accounts, settings, audit log.
 
-Residents can never reach these — require_roles enforces it on the backend
-regardless of what the Flutter UI shows or what URL is typed.
+Every route is barangay-scoped: an admin of Barangay A can never list, edit,
+or provision an account of Barangay B (404), and ``super_admin`` must use
+platform endpoints instead of these.
 """
 
 from fastapi import APIRouter, Depends, Request
@@ -10,12 +11,16 @@ from sqlalchemy.orm import Session
 
 from config import Config
 from database import get_db
-from models import AuditLog, Role, User
+from models import PERMISSIONS, AuditLog, Role, User, permissions_for
 from services.auth import (
     hash_password,
-    require_roles,
     validate_email,
     validate_password,
+)
+from services.tenancy import (
+    assert_user_barangay,
+    require_permission,
+    tenant_of,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -28,9 +33,34 @@ def _staff_json(user: User) -> dict:
         "id": user.id,
         "email": user.email,
         "role": user.role.name,
+        "barangay_id": user.barangay_id,
+        "permissions": sorted(permissions_for(user)),
+        # True when the grants are explicit rather than role defaults.
+        "permissions_custom": isinstance(user.permissions, list),
         "is_active": user.is_active,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
+
+
+def _parse_permissions(raw, actor) -> tuple:
+    """Validate a permission grant list. Returns ``(value, error)``.
+
+    A caller can never grant a permission it does not hold itself, so an
+    admin cannot widen its own or anyone else's reach beyond the role design.
+    """
+    if raw is None:
+        return None, None
+    if not isinstance(raw, list):
+        return None, "Permissions must be a list."
+    allowed = set(PERMISSIONS) & permissions_for(actor)
+    wanted = set()
+    for entry in raw:
+        if not isinstance(entry, str) or entry not in PERMISSIONS:
+            return None, "Unknown permission."
+        if entry not in allowed:
+            return None, "You cannot grant a permission you do not hold."
+        wanted.add(entry)
+    return sorted(wanted), None
 
 
 async def _json_body(request: Request) -> dict:
@@ -44,11 +74,12 @@ async def _json_body(request: Request) -> dict:
 @router.post("/staff")
 async def create_staff(
     request: Request,
-    current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("staff.manage")),
     db: Session = Depends(get_db),
 ):
-    """Provision a staff/admin account. Residents are never created here."""
+    """Provision a staff/admin account inside the caller's barangay."""
     actor, _role = current
+    tenant = tenant_of(actor)
     data = await _json_body(request)
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
@@ -70,12 +101,25 @@ async def create_staff(
             status_code=409,
         )
 
+    granted, perm_err = _parse_permissions(data.get("permissions"), actor)
+    if perm_err:
+        return JSONResponse({"success": False, "message": perm_err}, status_code=422)
+
     role = db.query(Role).filter_by(name=role_name).first()
-    user = User(email=email, password_hash=hash_password(password), role_id=role.id)
+    # Every provisioned account belongs to the actor's barangay.
+    assert_user_barangay(role_name, tenant)
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        role_id=role.id,
+        barangay_id=tenant,
+        permissions=granted,
+    )
     db.add(user)
     db.flush()
     db.add(
         AuditLog(
+            barangay_id=tenant,
             actor_user_id=actor.id,
             action="staff.create",
             details=f"Provisioned {role_name} account {email}.",
@@ -95,13 +139,17 @@ async def create_staff(
 
 @router.get("/staff")
 def list_staff(
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("staff.manage")),
     db: Session = Depends(get_db),
 ):
+    actor, _role = current
     users = (
         db.query(User)
         .join(Role, Role.id == User.role_id)
-        .filter(Role.name.in_(STAFF_ROLES))
+        .filter(
+            Role.name.in_(STAFF_ROLES),
+            User.barangay_id == tenant_of(actor),
+        )
         .order_by(User.created_at.desc())
         .all()
     )
@@ -112,17 +160,23 @@ def list_staff(
 async def update_staff(
     user_id: int,
     request: Request,
-    current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("staff.manage")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only: change a staff/admin role or activate/deactivate.
+    """Change a staff/admin role, permissions, or activation state.
 
-    Guards: residents are never managed here (404); an admin cannot change
-    their own role or deactivate themselves (would lock everyone out).
+    Guards: residents are never managed here (404); a staff account of another
+    barangay is 404; an admin cannot change their own role or deactivate
+    themselves (would lock everyone out).
     """
     actor, _role = current
+    tenant = tenant_of(actor)
     target = db.get(User, user_id)
-    if target is None or target.role.name not in STAFF_ROLES:
+    if (
+        target is None
+        or target.role.name not in STAFF_ROLES
+        or target.barangay_id != tenant
+    ):
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     data = await _json_body(request)
     if not data:
@@ -158,11 +212,24 @@ async def update_staff(
         if active != target.is_active:
             target.is_active = active
             changes.append("activated" if active else "deactivated")
+    if "permissions" in data:
+        if target.id == actor.id:
+            return JSONResponse(
+                {"success": False, "message": "You cannot change your own permissions."},
+                status_code=422,
+            )
+        granted, perm_err = _parse_permissions(data.get("permissions"), actor)
+        if perm_err:
+            return JSONResponse({"success": False, "message": perm_err}, status_code=422)
+        if target.permissions != granted:
+            target.permissions = granted
+            changes.append(f"permissions->{','.join(granted) or 'none'}")
     if not changes:
         return JSONResponse({"success": False, "message": "Nothing to update."}, status_code=422)
 
     db.add(
         AuditLog(
+            barangay_id=tenant,
             actor_user_id=actor.id,
             action="staff.update",
             details=f"Updated {target.email}: {', '.join(changes)}.",
@@ -179,7 +246,7 @@ async def update_staff(
 
 @router.get("/settings")
 def get_settings(
-    _current: tuple = Depends(require_roles("admin")),
+    _current: tuple = Depends(require_permission("settings.edit")),
 ):
     """Admin-only readout of effective non-secret knobs (never secrets)."""
     from services.requests import max_upload_mb
@@ -211,10 +278,12 @@ def _audit_json(db: Session, log: AuditLog) -> dict:
 @router.get("/audit-logs")
 def list_audit_logs(
     request: Request,
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("audit.view")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only audit trail (staff decisions + admin changes)."""
+    """Audit trail for the caller's barangay (staff decisions + admin changes)."""
+    actor, _role = current
+    tenant = tenant_of(actor)
     q = request.query_params
     action = (q.get("action") or "").strip() or None
     request_id = (q.get("request_id") or "").strip() or None
@@ -224,7 +293,7 @@ def list_audit_logs(
     except ValueError:
         return JSONResponse({"success": False, "message": "Invalid pagination."}, status_code=422)
 
-    query = db.query(AuditLog)
+    query = db.query(AuditLog).filter(AuditLog.barangay_id == tenant)
     if action:
         query = query.filter(AuditLog.action.ilike(f"%{action}%"))
     if request_id:

@@ -2,6 +2,7 @@
 
 from routes.admin import router as admin_router
 from routes.auth import router as auth_router
+from routes.barangays import router as barangays_router
 from routes.document_types import router as doc_types_router
 from routes.health import router as health_router
 from routes.notifications import router as notifications_router
@@ -12,6 +13,7 @@ from routes.staff import router as staff_router
 __all__ = [
     "admin_router",
     "auth_router",
+    "barangays_router",
     "doc_types_router",
     "health_router",
     "notifications_router",

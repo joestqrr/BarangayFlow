@@ -1,14 +1,31 @@
-"""In-app notifications: own list, mark read. Push/email stays pluggable (Phase 9+)."""
+"""In-app notifications: own list, mark read. Push/email stays pluggable (Phase 9+).
+
+Only the caller's own notifications are ever returned. The denormalized
+``barangay_id`` gives a second, independent tenant filter so a bad join or a
+re-parented notification cannot leak a cross-barangay row.
+"""
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from database import get_db
 from models import Notification
 from services.auth import get_current_user
+from services.tenancy import is_super_admin
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
+
+
+def _own(db: Session, user) -> Query:
+    """The caller's notifications, still filtered by tenant."""
+    query = db.query(Notification).filter(Notification.user_id == user.id)
+    if is_super_admin(user):
+        # Platform accounts have no barangay; only tenant-less rows are theirs.
+        return query.filter(Notification.barangay_id.is_(None))
+    if user.barangay_id is None:
+        return query.filter(Notification.barangay_id.is_(None))
+    return query.filter(Notification.barangay_id == user.barangay_id)
 
 
 def _notif_json(n: Notification) -> dict:
@@ -35,11 +52,11 @@ def list_mine(
         limit = min(max(int(q.get("limit", 50)), 1), 100)
     except ValueError:
         return JSONResponse({"success": False, "message": "Invalid limit."}, status_code=422)
-    query = db.query(Notification).filter_by(user_id=user.id)
+    query = _own(db, user)
     if unread_only:
-        query = query.filter_by(is_read=False)
+        query = query.filter(Notification.is_read.is_(False))
     rows = query.order_by(Notification.created_at.desc()).limit(limit).all()
-    unread = db.query(Notification).filter_by(user_id=user.id, is_read=False).count()
+    unread = _own(db, user).filter(Notification.is_read.is_(False)).count()
     return {
         "success": True,
         "data": {
@@ -56,7 +73,7 @@ def mark_read(
     db: Session = Depends(get_db),
 ):
     user, _role = current
-    note = db.query(Notification).filter_by(id=notif_id, user_id=user.id).first()
+    note = _own(db, user).filter(Notification.id == notif_id).first()
     if note is None:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     note.is_read = True
@@ -70,8 +87,8 @@ def mark_all_read(
     db: Session = Depends(get_db),
 ):
     user, _role = current
-    db.query(Notification).filter_by(user_id=user.id, is_read=False).update(
-        {"is_read": True}
+    _own(db, user).filter(Notification.is_read.is_(False)).update(
+        {"is_read": True}, synchronize_session=False
     )
     db.commit()
     return {"success": True, "message": "All marked as read."}

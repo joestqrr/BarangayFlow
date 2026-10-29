@@ -58,8 +58,25 @@ RESIDENT_ATTACHABLE = {"Submitted", "Under Review", "Needs Correction"}
 REVIEW_ROLES = ("staff", "admin")
 
 
-def make_reference(year: int, request_id: int) -> str:
-    return f"BF-{year}-{request_id:06d}"
+def make_reference(prefix: str | None, year: int, request_id: int) -> str:
+    """Per-barangay reference prefix + the globally unique request id.
+
+    The id keeps references collision-free, so no per-tenant counter is
+    needed. Existing references are never rewritten.
+    """
+    clean = re.sub(r"[^A-Za-z0-9]", "", prefix or "")[:12] or "BF"
+    return f"{clean.upper()}-{year}-{request_id:06d}"
+
+
+def reference_prefix_for(db: Session, barangay_id) -> str:
+    """Prefix from the request's barangay, falling back to the global BF."""
+    if barangay_id is not None:
+        from models import Barangay
+
+        barangay = db.get(Barangay, barangay_id)
+        if barangay is not None and barangay.reference_prefix:
+            return barangay.reference_prefix
+    return "BF"
 
 
 def request_json(req: DocumentRequest, include_resident: bool = False) -> dict:
@@ -125,6 +142,7 @@ def _notify_resident(db: Session, req, new_status, remarks=None):
     if new_status in ("Needs Correction", "Rejected") and remarks:
         body = f"{body} Note: {remarks}"
     note = Notification(
+        barangay_id=req.barangay_id,
         user_id=req.resident_user_id,
         request_id=req.id,
         title=title,
@@ -175,18 +193,27 @@ def create_request(
     if existing is not None:
         return existing, None, False
 
+    # A resident may only select a document type published by their own
+    # barangay (a foreign type is a 404, never a 403 leak).
+    if resident.barangay_id is None:
+        return None, ("Account is not assigned to a barangay.", 403), False
     try:
         doc_id = int(document_type_id)
     except (TypeError, ValueError):
         return None, ("Document type is not available.", 404), False
     doc = db.get(DocumentType, doc_id)
-    if doc is None or not doc.is_active:
+    if (
+        doc is None
+        or not doc.is_active
+        or doc.barangay_id != resident.barangay_id
+    ):
         return None, ("Document type is not available.", 404), False
     purpose = (purpose or "").strip()
     if not purpose:
         return None, ("Purpose of request is required.", 422), False
     req = DocumentRequest(
         reference_number="PENDING",
+        barangay_id=resident.barangay_id,
         resident_user_id=resident.id,
         document_type_id=doc.id,
         purpose=purpose,
@@ -206,7 +233,9 @@ def create_request(
             raise
         return existing, None, False
     year = (req.created_at or datetime.now(timezone.utc)).year
-    req.reference_number = make_reference(year, req.id)
+    req.reference_number = make_reference(
+        reference_prefix_for(db, req.barangay_id), year, req.id
+    )
     _record_history(db, req, resident.id, None, "Submitted", None)
     db.commit()
     db.refresh(req)
@@ -247,6 +276,7 @@ def transition(db: Session, req, actor, actor_role, new_status, remarks=None, pi
     if actor_role in REVIEW_ROLES:
         db.add(
             AuditLog(
+                barangay_id=req.barangay_id,
                 actor_user_id=actor.id,
                 action=f"request.{new_status.lower().replace(' ', '_')}",
                 request_id=req.id,

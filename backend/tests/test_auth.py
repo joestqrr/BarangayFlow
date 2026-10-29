@@ -7,31 +7,15 @@ import jwt
 from config import Config
 from models import Role, User
 from services.auth import hash_password
+from tests.factories import default_barangay, make_user, seed_roles
 
 
 def _seed_roles(db):
-    roles = {}
-    for name in ("resident", "staff", "admin"):
-        role = db.query(Role).filter_by(name=name).first()
-        if role is None:
-            role = Role(name=name, description="test")
-            db.add(role)
-            db.flush()
-        roles[name] = role
-    return roles
+    return seed_roles(db)
 
 
 def _make_user(db, email, password, role_name, active=True):
-    roles = _seed_roles(db)
-    user = User(
-        email=email,
-        password_hash=hash_password(password),
-        role_id=roles[role_name].id,
-        is_active=active,
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name, is_active=active)
 
 
 def _login(client, email, password):
@@ -46,6 +30,7 @@ def _headers(token):
 
 def test_register_resident_ok(client, db):
     _seed_roles(db)
+    barangay = default_barangay(db)
     res = client.post(
         "/api/auth/register",
         json={
@@ -54,25 +39,31 @@ def test_register_resident_ok(client, db):
             "full_name": "New Resident",
             "address": "1 Test St.",
             "contact_number": "09000000000",
+            "barangay_id": barangay.id,
         },
     )
     assert res.status_code == 201, res.json()
     body = res.json()["data"]
     assert body["user"]["role"] == "resident"
     assert body["user"]["profile"]["full_name"] == "New Resident"
+    assert body["user"]["barangay"]["id"] == barangay.id
     assert body["token"]
     # Stored hash is not the plaintext.
     user = db.query(User).filter_by(email="new.resident@example.com").first()
     assert user.password_hash != "Password123"
+    # Phase A: the account is owned by the selected barangay.
+    assert user.barangay_id == barangay.id
 
 
 def test_register_duplicate_and_validation(client, db):
     _seed_roles(db)
+    barangay = default_barangay(db)
     payload = {
         "email": "dup@example.com",
         "password": "Password123",
         "full_name": "Dup",
         "address": "Addr",
+        "barangay_id": barangay.id,
     }
     assert client.post("/api/auth/register", json=payload).status_code == 201
     assert client.post("/api/auth/register", json=payload).status_code == 409
@@ -133,6 +124,7 @@ def test_expired_token_rejected(client, db):
         email="exp@example.com",
         password_hash=hash_password("Password123"),
         role_id=roles["resident"].id,
+        barangay_id=default_barangay(db).id,
     )
     db.add(user)
     db.commit()
@@ -170,6 +162,8 @@ def test_admin_staff_provisioning_rbac(client, db):
         "password": "Staff123!",
         "role": "staff",
     }
+    # Phase A: provisioning always lands in the admin's barangay.
+    admin_row = db.query(User).filter_by(email="admin@example.com").first()
     # Resident and staff are forbidden; unauthenticated is unauthorized.
     assert (
         client.post("/api/admin/staff", json=payload, headers=_headers(res_t)).status_code
@@ -185,6 +179,7 @@ def test_admin_staff_provisioning_rbac(client, db):
         "/api/admin/staff", json=payload, headers=_headers(admin_t)
     )
     assert created.status_code == 201, created.json()
+    assert created.json()["data"]["barangay_id"] == admin_row.barangay_id
     # New staff can sign in.
     assert (
         _login(client, "new.staff@example.com", "Staff123!").status_code == 200

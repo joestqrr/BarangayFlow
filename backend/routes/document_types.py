@@ -1,7 +1,8 @@
 """Document type catalog — readable by any signed-in user.
 
-Creating/editing is admin-only (per docs/requirements.md section 2);
-staff see the read-only catalog unless an admin authorizes changes.
+Phase A: every read and write is scoped to the caller's barangay. Two
+barangays may both offer "Barangay Clearance"; names are unique per tenant.
+Creating/editing requires the ``catalog.edit`` permission.
 """
 
 from fastapi import APIRouter, Depends, Request
@@ -10,9 +11,19 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import DocumentRequirement, DocumentType
-from services.auth import get_current_user, require_roles
+from services.auth import get_current_user
+from services.tenancy import require_permission, tenant_of, tenant_query
 
 router = APIRouter(prefix="/api/document-types", tags=["document-types"])
+
+
+def _visible(db: Session, doc_id: int, user) -> DocumentType | None:
+    """One document type, but only from the caller's barangay."""
+    tenant = tenant_of(user)
+    doc = db.get(DocumentType, doc_id)
+    if doc is None or doc.barangay_id != tenant:
+        return None
+    return doc
 
 
 def _type_json(db: Session, doc: DocumentType, with_requirements: bool = False) -> dict:
@@ -40,11 +51,12 @@ def _type_json(db: Session, doc: DocumentType, with_requirements: bool = False) 
 
 @router.get("")
 def list_types(
-    _current: tuple = Depends(get_current_user),
+    current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    user, _role = current
     docs = (
-        db.query(DocumentType)
+        tenant_query(db, DocumentType, user)
         .filter_by(is_active=True)
         .order_by(DocumentType.name)
         .all()
@@ -55,10 +67,11 @@ def list_types(
 @router.get("/{doc_id}")
 def get_type(
     doc_id: int,
-    _current: tuple = Depends(get_current_user),
+    current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    doc = db.get(DocumentType, doc_id)
+    user, _role = current
+    doc = _visible(db, doc_id, user)
     if doc is None or not doc.is_active:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     return {"success": True, "data": _type_json(db, doc, True)}
@@ -112,15 +125,17 @@ async def _json_body(request: Request) -> dict:
 @router.post("")
 async def create_type(
     request: Request,
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("catalog.edit")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only: add a document type with optional requirements."""
+    """Add a document type to the caller's barangay."""
+    user, _role = current
+    tenant = tenant_of(user)
     data = await _json_body(request)
     name = (data.get("name") or "").strip()
     if not name:
         return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
-    if db.query(DocumentType).filter_by(name=name).first():
+    if db.query(DocumentType).filter_by(barangay_id=tenant, name=name).first():
         return JSONResponse(
             {"success": False, "message": "Document type already exists."},
             status_code=409,
@@ -130,6 +145,7 @@ async def create_type(
         return JSONResponse({"success": False, "message": err}, status_code=422)
 
     doc = DocumentType(
+        barangay_id=tenant,
         name=name,
         description=(data.get("description") or "").strip() or None,
         fee_note=(data.get("fee_note") or "").strip() or "To be confirmed",
@@ -158,11 +174,12 @@ async def create_type(
 async def update_type(
     doc_id: int,
     request: Request,
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("catalog.edit")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only: edit notes, toggle active, or replace requirements."""
-    doc = db.get(DocumentType, doc_id)
+    """Edit notes, toggle active, or replace requirements (own barangay)."""
+    user, _role = current
+    doc = _visible(db, doc_id, user)
     if doc is None:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     data = await _json_body(request)
@@ -171,7 +188,9 @@ async def update_type(
         name = (data.get("name") or "").strip()
         if not name:
             return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
-        clash = db.query(DocumentType).filter_by(name=name).first()
+        clash = db.query(DocumentType).filter_by(
+            barangay_id=doc.barangay_id, name=name
+        ).first()
         if clash is not None and clash.id != doc.id:
             return JSONResponse(
                 {"success": False, "message": "Document type already exists."},

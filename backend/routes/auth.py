@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import ResidentProfile, Role, User
+from models import ResidentProfile, Role, User, permissions_for
 from services.auth import (
     create_token,
     get_current_user,
@@ -15,17 +15,27 @@ from services.auth import (
     verify_password,
 )
 from services.rate_limit import check_rate_limit
+from services.tenancy import assert_user_barangay, require_barangay
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _user_json(user: User) -> dict:
     profile = user.resident_profile
+    barangay = user.barangay
     return {
         "id": user.id,
         "email": user.email,
         "role": user.role.name,
         "is_active": user.is_active,
+        # The Flutter app shows the barangay and hides staff-only actions;
+        # the server still authorizes every request on its own.
+        "barangay": (
+            {"id": barangay.id, "name": barangay.name, "slug": barangay.slug}
+            if barangay is not None
+            else None
+        ),
+        "permissions": sorted(permissions_for(user)),
         "profile": (
             {
                 "full_name": profile.full_name,
@@ -67,6 +77,11 @@ async def register(request: Request, db: Session = Depends(get_db)):
         return _error("Full name is required.")
     if not address:
         return _error("Address is required.")
+    # Phase A: a resident always belongs to a barangay, and only a barangay
+    # that is open for registration accepts new accounts.
+    barangay, err = require_barangay(db, data.get("barangay_id"))
+    if err:
+        return _error(err[0], err[1])
     if db.query(User).filter_by(email=email).first():
         return _error("Email is already registered.", 409)
 
@@ -74,7 +89,13 @@ async def register(request: Request, db: Session = Depends(get_db)):
     if role is None:
         return _error("Resident role is not configured.", 500)
 
-    user = User(email=email, password_hash=hash_password(password), role_id=role.id)
+    assert_user_barangay("resident", barangay.id)
+    user = User(
+        email=email,
+        password_hash=hash_password(password),
+        role_id=role.id,
+        barangay_id=barangay.id,
+    )
     db.add(user)
     db.flush()
     db.add(

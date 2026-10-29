@@ -8,6 +8,7 @@ File bytes live in secured storage, never in these tables.
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     DateTime,
@@ -25,6 +26,81 @@ from database import Base
 
 def _now():
     return datetime.now(timezone.utc)
+
+
+# Roles (docs/multi-barangay-and-verification-plan.md section 4.2).
+# `super_admin` is platform-level and is the only role allowed an empty
+# `users.barangay_id`.
+ROLE_RESIDENT = "resident"
+ROLE_STAFF = "staff"
+ROLE_ADMIN = "admin"
+ROLE_SUPER_ADMIN = "super_admin"
+ROLES = (ROLE_RESIDENT, ROLE_STAFF, ROLE_ADMIN, ROLE_SUPER_ADMIN)
+
+# Permission keys for the MVP pilot.
+PERMISSIONS = (
+    "requests.review",
+    "requests.decide",
+    "catalog.edit",
+    "catalog.publish",
+    "verifications.review",
+    "staff.manage",
+    "settings.edit",
+    "audit.view",
+)
+
+# Role defaults. `users.permissions` (JSON list) overrides them when set.
+ROLE_PERMISSIONS = {
+    ROLE_RESIDENT: (),
+    ROLE_STAFF: ("requests.review", "requests.decide"),
+    ROLE_ADMIN: PERMISSIONS,
+    ROLE_SUPER_ADMIN: (),
+}
+
+
+def role_name(user) -> str:
+    """Role name straight from the database row (never a JWT claim)."""
+    return user.role.name if user.role is not None else ""
+
+
+def permissions_for(user) -> set:
+    """Effective permission set: explicit grants win, else role defaults."""
+    raw = user.permissions
+    if isinstance(raw, list):
+        return {p for p in raw if isinstance(p, str) and p in PERMISSIONS}
+    return set(ROLE_PERMISSIONS.get(role_name(user), ()))
+
+
+class Barangay(Base):
+    """One tenant. City/province are grouping fields, not tenancy levels."""
+
+    __tablename__ = "barangays"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(150), nullable=False)
+    slug = Column(String(80), unique=True, nullable=False, index=True)
+    psgc_code = Column(String(12), unique=True, nullable=True, index=True)
+    city_municipality = Column(String(120), nullable=False)
+    province = Column(String(120), nullable=False)
+    region = Column(String(120), nullable=True)
+    address = Column(Text, nullable=True)
+    public_contact = Column(String(255), nullable=True)
+    logo_url = Column(String(500), nullable=True)
+    office_hours = Column(Text, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    # Pilot rule: a barangay is closed to self-registration until the city
+    # and barangay are ready to support residents.
+    accepting_registrations = Column(Boolean, nullable=False, default=False)
+    reference_prefix = Column(String(12), nullable=False, default="BF")
+    # Per-barangay policy/configuration blobs (Phases C/D). Never exposed by
+    # the public directory endpoint.
+    verification_policy = Column(JSON, nullable=True)
+    workflow_config = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
+
+    def __repr__(self):  # pragma: no cover - debugging aid only
+        return f"<Barangay {self.slug}>"
 
 
 # Canonical statuses from docs/requirements.md section 5.
@@ -56,7 +132,8 @@ class Role(Base):
     __tablename__ = "roles"
 
     id = Column(Integer, primary_key=True)
-    name = Column(String(50), unique=True, nullable=False)  # resident, staff, admin
+    # resident, staff, admin, super_admin
+    name = Column(String(50), unique=True, nullable=False)
     description = Column(String(255), nullable=True)
 
     users = relationship("User", back_populates="role")
@@ -69,11 +146,19 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     role_id = Column(Integer, ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False)
+    # Nullable only for super_admin. Every other role must have a barangay;
+    # enforced by services/tenancy.py and covered by tests.
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    # Explicit permission grants. NULL means "use the role defaults".
+    permissions = Column(JSON, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
     role = relationship("Role", back_populates="users")
+    barangay = relationship("Barangay")
     resident_profile = relationship(
         "ResidentProfile", back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
@@ -108,7 +193,10 @@ class DocumentType(Base):
     __tablename__ = "document_types"
 
     id = Column(Integer, primary_key=True)
-    name = Column(String(150), unique=True, nullable=False)
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name = Column(String(150), nullable=False)
     description = Column(Text, nullable=True)
     fee_note = Column(String(255), nullable=False, default="To be confirmed")
     processing_time_note = Column(String(255), nullable=False, default="To be confirmed")
@@ -117,6 +205,7 @@ class DocumentType(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
+    barangay = relationship("Barangay")
     requirements = relationship(
         "DocumentRequirement",
         back_populates="document_type",
@@ -124,6 +213,12 @@ class DocumentType(Base):
         order_by="DocumentRequirement.sort_order",
     )
     requests = relationship("DocumentRequest", back_populates="document_type")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "barangay_id", "name", name="uq_document_types_barangay_name"
+        ),
+    )
 
 
 class DocumentRequirement(Base):
@@ -146,6 +241,9 @@ class DocumentRequest(Base):
 
     id = Column(Integer, primary_key=True)
     reference_number = Column(String(32), unique=True, nullable=False, index=True)
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     resident_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -168,6 +266,7 @@ class DocumentRequest(Base):
     resident = relationship(
         "User", back_populates="requests", foreign_keys=[resident_user_id]
     )
+    barangay = relationship("Barangay")
     document_type = relationship("DocumentType", back_populates="requests")
     history = relationship(
         "RequestStatusHistory",
@@ -181,6 +280,7 @@ class DocumentRequest(Base):
 
     __table_args__ = (
         Index("ix_requests_resident_status", "resident_user_id", "status"),
+        Index("ix_requests_barangay_status", "barangay_id", "status"),
         UniqueConstraint(
             "resident_user_id",
             "client_token",
@@ -232,6 +332,10 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     id = Column(Integer, primary_key=True)
+    # Denormalized tenant key: a forgotten join cannot leak cross-tenant rows.
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     user_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -244,12 +348,18 @@ class Notification(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
     user = relationship("User", back_populates="notifications")
+    barangay = relationship("Barangay")
 
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True)
+    # Nullable: platform-level (super_admin) actions have no barangay and must
+    # never appear in a barangay's audit view.
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     actor_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )

@@ -154,6 +154,11 @@ a local outbox and sends it automatically once the API is reachable.
 
 Appointment scheduling, online payments, SMS notifications, multi-barangay deployment, advanced analytics. Log as v0.2 backlog — do not build now.
 
+> Proposed v0.2 scope for multi-barangay configuration and resident ID
+> verification is in `docs/multi-barangay-and-verification-plan.md`. It is not
+> approved and does not change this section until owner/adviser sign-off.
+> Proposed pilot: Cabadbaran City, Agusan del Norte — 3–5 barangays.
+
 ## 9. Open questions (ask in interviews)
 
 1. Exact required fields + IDs per document type?

@@ -1,34 +1,13 @@
 """Hardening tests — rate limits, headers, body cap, staff mgmt."""
 
 from config import Config
-from models import AuditLog, Role, User
-from services.auth import hash_password
+from models import AuditLog, User
 from services.rate_limit import reset_limiter
-
-
-def _seed_roles(db):
-    roles = {}
-    for name in ("resident", "staff", "admin"):
-        role = db.query(Role).filter_by(name=name).first()
-        if role is None:
-            role = Role(name=name, description="test")
-            db.add(role)
-            db.flush()
-        roles[name] = role
-    return roles
+from tests.factories import make_user
 
 
 def _user(db, email, password, role_name, active=True):
-    roles = _seed_roles(db)
-    user = User(
-        email=email,
-        password_hash=hash_password(password),
-        role_id=roles[role_name].id,
-        is_active=active,
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name, is_active=active)
 
 
 def _login(client, email, password):

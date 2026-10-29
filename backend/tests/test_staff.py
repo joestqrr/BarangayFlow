@@ -4,39 +4,16 @@ Isolated temp DB, fictional data only. Every test re-asserts the core
 rule: residents can never reach staff/admin routes (403/404, never data).
 """
 
-from models import AuditLog, DocumentType, ResidentProfile, Role, User
-from services.auth import hash_password
-
-
-def _seed_roles(db):
-    roles = {}
-    for name in ("resident", "staff", "admin"):
-        role = db.query(Role).filter_by(name=name).first()
-        if role is None:
-            role = Role(name=name, description="test")
-            db.add(role)
-            db.flush()
-        roles[name] = role
-    return roles
+from models import AuditLog, DocumentType, User
+from tests.factories import make_document_type, make_resident, make_user
 
 
 def _user(db, email, password, role_name):
-    roles = _seed_roles(db)
-    user = User(
-        email=email, password_hash=hash_password(password), role_id=roles[role_name].id
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name)
 
 
 def _resident(db, email, password, full_name, address="1 Test St."):
-    user = _user(db, email, password, "resident")
-    db.add(
-        ResidentProfile(user_id=user.id, full_name=full_name, address=address)
-    )
-    db.commit()
-    return user
+    return make_resident(db, email, password, full_name, address=address)
 
 
 def _login(client, email, password):
@@ -54,9 +31,7 @@ def _setup(client, db):
     _resident(db, "paolo@example.com", "Password123", "Paolo Reyes")
     _user(db, "staff@example.com", "Staff123!", "staff")
     _user(db, "admin@example.com", "Admin123!", "admin")
-    doc = DocumentType(name="Barangay Clearance")
-    db.add(doc)
-    db.commit()
+    doc = make_document_type(db, "Barangay Clearance")
     return (
         client,
         _auth(client, "maria@example.com", "Password123"),
