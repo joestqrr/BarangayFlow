@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from config import Config
 from database import get_db
 from models import PERMISSIONS, AuditLog, Barangay, Role, User, permissions_for
-from services import workflow
+from services import verification, workflow
 from services.auth import (
     hash_password,
     validate_email,
@@ -264,12 +264,8 @@ def get_settings(
     }
 
 
-def _barangay_json(barangay: Barangay, config: dict, warnings: list) -> dict:
-    """The caller's own tenant, including its effective workflow.
-
-    ``verification_policy`` is deliberately absent: Phase C does not read,
-    write, or expose it (Phase D owns it).
-    """
+def _barangay_json(barangay: Barangay, config: dict, policy: dict, warnings: list) -> dict:
+    """The caller's own tenant, including its effective workflow and policy."""
     return {
         "id": barangay.id,
         "name": barangay.name,
@@ -278,6 +274,9 @@ def _barangay_json(barangay: Barangay, config: dict, warnings: list) -> dict:
         "is_active": barangay.is_active,
         "accepting_registrations": barangay.accepting_registrations,
         "workflow": workflow.settings_json(config),
+        # Phase D: the identity policy this barangay runs. Secrets never appear
+        # here — the HMAC key lives in configuration, not in the database.
+        "verification": verification.settings_json(policy),
         # Degraded-read notes: a saved value that is not in effect, so staff
         # are never surprised by a label that did not stick.
         "warnings": warnings,
@@ -301,7 +300,8 @@ def get_barangay(
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     warnings: list = []
     config = workflow.load_config(barangay, warnings)
-    return {"success": True, "data": _barangay_json(barangay, config, warnings)}
+    policy = verification.load_policy(barangay, warnings)
+    return {"success": True, "data": _barangay_json(barangay, config, policy, warnings)}
 
 
 @router.patch("/barangay")
@@ -310,11 +310,11 @@ async def update_barangay(
     current: tuple = Depends(require_permission("settings.edit")),
     db: Session = Depends(get_db),
 ):
-    """Publish a workflow configuration. Phase C accepts ``workflow_config`` only.
+    """Publish a workflow configuration and/or an identity policy.
 
-    Validation runs before any write, so a 422 leaves the stored
-    configuration exactly as it was. A successful save writes one
-    ``workflow.published`` audit row with a compact before/after diff.
+    Validation runs before any write, so a 422 leaves both stored blobs exactly
+    as they were. Each section that is saved writes one append-only audit row
+    with a compact before/after diff.
     """
     actor, _role = current
     tenant = tenant_of(actor)
@@ -349,59 +349,135 @@ async def update_barangay(
                 status_code=422,
             )
 
-    unsupported = sorted(set(data) - {"workflow_config"})
+    supported = {"workflow_config", "verification_policy"}
+    unsupported = sorted(set(data) - supported)
     if unsupported:
         return JSONResponse(
             {
                 "success": False,
-                "message": "Only the workflow configuration can be changed in this phase.",
+                "message": "Only the workflow and the identity policy can be changed here.",
                 "errors": {key: "Not supported in this phase." for key in unsupported},
             },
             status_code=422,
         )
-    if "workflow_config" not in data:
+    if not (set(data) & supported):
         return JSONResponse(
             {
                 "success": False,
-                "message": "A workflow configuration is required.",
-                "errors": {"workflow_config": "A workflow configuration is required."},
+                "message": "Nothing to publish.",
+                "errors": {
+                    "workflow_config": (
+                        "Send a workflow configuration, a verification policy, or both."
+                    )
+                },
             },
             status_code=422,
         )
 
-    before = workflow.load_config(barangay)
-    # PATCH semantics: the payload is merged over what is in effect, so an
-    # omitted key keeps its current value instead of snapping back to default.
-    proposed = workflow.merge_config(before, data["workflow_config"])
-    config, errors = workflow.validate_config(proposed, db, tenant)
-    if errors:
-        # Nothing is written: ``barangay.workflow_config`` was never touched.
-        return JSONResponse(
-            {
-                "success": False,
-                "message": "Workflow configuration was not saved.",
-                "errors": errors,
-            },
-            status_code=422,
-        )
+    # ---- validate everything before writing anything ---------------------
+    before_config = workflow.load_config(barangay)
+    config = None
+    if "workflow_config" in data:
+        # PATCH semantics: merged over what is in effect, so an omitted key
+        # keeps its current value instead of snapping back to the default.
+        proposed = workflow.merge_config(before_config, data["workflow_config"])
+        config, errors = workflow.validate_config(proposed, db, tenant)
+        if errors:
+            # Nothing is written: ``barangay.workflow_config`` was never touched.
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": "Workflow configuration was not saved.",
+                    "errors": errors,
+                },
+                status_code=422,
+            )
 
-    barangay.workflow_config = config
-    db.add(
-        AuditLog(
-            barangay_id=tenant,
-            actor_user_id=actor.id,
-            action="workflow.published",
-            details=workflow.diff_summary(before, config),
+    before_policy = verification.load_policy(barangay)
+    policy = None
+    if "verification_policy" in data:
+        patch_policy = data["verification_policy"]
+        if not isinstance(patch_policy, dict):
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": "Verification policy was not saved.",
+                    "errors": {"verification_policy": "Must be an object."},
+                },
+                status_code=422,
+            )
+        # ``merge_policy`` drops unknown keys, so reject them here: a silently
+        # ignored setting is a setting an admin believes is in force.
+        unknown = sorted(set(patch_policy) - verification.POLICY_KEYS)
+        if unknown:
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": "Verification policy was not saved.",
+                    "errors": {
+                        key: "Not a supported verification setting." for key in unknown
+                    },
+                },
+                status_code=422,
+            )
+        proposed_policy = verification.merge_policy(before_policy, patch_policy)
+        # The server owns the version; a client cannot pick one.
+        proposed_policy["policy_version"] = (
+            verification.policy_version_of(before_policy) + 1
         )
-    )
+        policy, errors = verification.validate_policy(proposed_policy, db, tenant)
+        if errors:
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": "Verification policy was not saved.",
+                    "errors": errors,
+                },
+                status_code=422,
+            )
+
+    # ---- write -----------------------------------------------------------
+    saved = []
+    if config is not None:
+        barangay.workflow_config = config
+        db.add(
+            AuditLog(
+                barangay_id=tenant,
+                actor_user_id=actor.id,
+                action="workflow.published",
+                details=workflow.diff_summary(before_config, config),
+            )
+        )
+        saved.append("workflow")
+    if policy is not None:
+        barangay.verification_policy = policy
+        # §8.7: residents already in the barangay move to `not_submitted` so
+        # they can act on the new policy. Existing requests are untouched.
+        changes = verification.apply_policy_reconciliation(db, tenant, policy)
+        details = verification.diff_summary(before_policy, policy)
+        if changes:
+            details += f"; reconciled {len(changes)} account(s)"
+        db.add(
+            AuditLog(
+                barangay_id=tenant,
+                actor_user_id=actor.id,
+                action="verification.policy.published",
+                details=details,
+            )
+        )
+        saved.append("identity policy")
+
     db.commit()
     db.refresh(barangay)
     warnings: list = []
-    effective = workflow.load_config(barangay, warnings)
+    effective_config = workflow.load_config(barangay, warnings)
+    effective_policy = verification.load_policy(barangay, warnings)
     return {
         "success": True,
-        "message": "Workflow configuration saved.",
-        "data": _barangay_json(barangay, effective, warnings),
+        "message": "Saved: " + " and ".join(saved) + ".",
+        "data": _barangay_json(
+            barangay, effective_config, effective_policy, warnings
+        ),
     }
 
 

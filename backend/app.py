@@ -52,6 +52,8 @@ def create_app() -> FastAPI:
     from routes.reports import router as reports_router
     from routes.requests import router as requests_router
     from routes.staff import router as staff_router
+    from routes.verification import router as verification_router
+    from routes.verification import staff_router as staff_verifications_router
 
     # Routers (notifications: in-app authoritative, push/email pluggable
     # via services/notifications.py — nothing paid wired by default)
@@ -68,6 +70,9 @@ def create_app() -> FastAPI:
         staff_router,
         reports_router,
         notifications_router,
+        # Phase D: resident identity status/uploads and the staff review queue.
+        verification_router,
+        staff_verifications_router,
     ):
         app.include_router(r)
 

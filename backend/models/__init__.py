@@ -11,6 +11,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -128,6 +129,27 @@ VALID_TRANSITIONS = {
 }
 
 
+# Verification states (plan section 8.2). `users.verification_status` is the fast
+# gate; an `identity_verifications` row is the auditable evidence record.
+VERIFICATION_NOT_REQUIRED = "not_required"
+VERIFICATION_NOT_SUBMITTED = "not_submitted"
+VERIFICATION_PENDING = "pending_review"
+VERIFICATION_NEEDS_RESUBMISSION = "needs_resubmission"
+VERIFICATION_VERIFIED = "verified"
+VERIFICATION_REJECTED = "rejected"
+VERIFICATION_EXPIRED = "expired"
+
+VERIFICATION_STATUSES = (
+    VERIFICATION_NOT_REQUIRED,
+    VERIFICATION_NOT_SUBMITTED,
+    VERIFICATION_PENDING,
+    VERIFICATION_NEEDS_RESUBMISSION,
+    VERIFICATION_VERIFIED,
+    VERIFICATION_REJECTED,
+    VERIFICATION_EXPIRED,
+)
+
+
 class Role(Base):
     __tablename__ = "roles"
 
@@ -153,6 +175,14 @@ class User(Base):
     )
     # Explicit permission grants. NULL means "use the role defaults".
     permissions = Column(JSON, nullable=True)
+    # Fast gate (plan section 8.2). Every transition is decided by
+    # services/verification.py; the column is denormalized for cheap checks.
+    verification_status = Column(
+        String(30), nullable=False, default=VERIFICATION_NOT_REQUIRED, index=True
+    )
+    # Consent to the privacy notice in force when the account was created.
+    consent_version = Column(String(20), nullable=True)
+    consent_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
@@ -171,6 +201,12 @@ class User(Base):
     notifications = relationship(
         "Notification", back_populates="user", cascade="all, delete-orphan"
     )
+    verifications = relationship(
+        "IdentityVerification",
+        back_populates="user",
+        foreign_keys="IdentityVerification.user_id",
+        cascade="all, delete-orphan",
+    )
 
 
 class ResidentProfile(Base):
@@ -182,6 +218,8 @@ class ResidentProfile(Base):
     )
     full_name = Column(String(255), nullable=False)
     address = Column(Text, nullable=False)
+    birthdate = Column(Date, nullable=True)
+    purok = Column(String(120), nullable=True)
     contact_number = Column(String(50), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
@@ -351,6 +389,9 @@ class DocumentRequest(Base):
     # fee/processing/pickup/eligibility/instructions, version + timestamps.
     terms_snapshot = Column(JSON, nullable=False)
     requirements_complete = Column(Boolean, nullable=False, default=False)
+    # Which verification policy was in force at submission (plan section 5.4).
+    # Phase D stamps it so a later policy change never rewrites history.
+    verification_policy_version = Column(Integer, nullable=True)
     purpose = Column(Text, nullable=False)
     request_type = Column(String(100), nullable=True)
     # Idempotency key generated on the device. A queued request that syncs
@@ -430,6 +471,55 @@ class RequestAttachment(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
 
     request = relationship("DocumentRequest", back_populates="attachments")
+
+
+class IdentityVerification(Base):
+    """Auditable identity evidence record (plan section 5.6).
+
+    ``users.verification_status`` is the fast gate; this row is what a reviewer
+    inspects and what the audit trail points at. File bytes live only in private
+    storage — these columns hold paths, never content.
+    """
+
+    __tablename__ = "identity_verifications"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Denormalized tenant key: a forgotten join cannot leak evidence rows.
+    barangay_id = Column(
+        Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    policy_version = Column(Integer, nullable=True)
+    status = Column(String(30), nullable=False, default=VERIFICATION_PENDING, index=True)
+    id_type = Column(String(80), nullable=True)
+    id_front_path = Column(String(500), nullable=True)
+    id_back_path = Column(String(500), nullable=True)
+    selfie_path = Column(String(500), nullable=True)
+    proof_of_residency_path = Column(String(500), nullable=True)
+    # Never the plaintext number: the last four digits for staff confirmation
+    # plus a keyed HMAC (secret outside the database) for optional duplicate
+    # detection. A bare hash of a predictable number is not anonymization.
+    id_number_hmac = Column(String(128), nullable=True, index=True)
+    id_number_last4 = Column(String(4), nullable=True)
+    extracted_fields = Column(JSON, nullable=True)  # OCR/prefill: untrusted
+    match_score = Column(Integer, nullable=True)
+    match_details = Column(JSON, nullable=True)
+    reviewer_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    decision_reason = Column(Text, nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    user = relationship("User", back_populates="verifications", foreign_keys=[user_id])
+    barangay = relationship("Barangay")
+
+    __table_args__ = (
+        Index("ix_verifications_barangay_status", "barangay_id", "status"),
+    )
 
 
 class Notification(Base):

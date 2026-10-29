@@ -26,6 +26,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 PRE_PHASE_A = "d91c4f2a7b10"
 PHASE_A = "c3f1a7b90d24"
 PHASE_B = "b4e7c1a90f26"
+PHASE_D = "d7b4e2c91a38"
 
 
 def _config() -> Config:
@@ -182,8 +183,18 @@ def test_migration_round_trip_on_fresh_database(scratch):
         "requirements_complete",
     ):
         assert column in request_columns, column
-    assert "verification_policy_version" not in request_columns  # Phase D
     assert "requirement_key" in _columns(scratch, "request_attachments")
+
+    # Phase D: the verification capability exists, and nothing is enabled by it
+    # (a policy must opt a barangay in).
+    assert "verification_policy_version" in request_columns
+    assert "identity_verifications" in tables
+    user_columns = _columns(scratch, "users")
+    for column in ("verification_status", "consent_version", "consent_at"):
+        assert column in user_columns, column
+    profile_columns = _columns(scratch, "resident_profiles")
+    for column in ("birthdate", "purok"):
+        assert column in profile_columns, column
     # Resident-facing content moved off document_types.
     type_columns = _columns(scratch, "document_types")
     for column in ("description", "fee_note", "processing_time_note", "pickup_note"):
@@ -239,6 +250,76 @@ def test_downgrade_removes_phase_b_schema(scratch):
 
     command.upgrade(cfg, "head")
     assert "document_type_versions" in _table_names(scratch)
+
+
+def test_phase_d_adds_capability_without_guessing_a_state(scratch):
+    """Phase D must add the columns/tables and never mark anyone unverified.
+
+    A migration cannot know which verification policy a barangay had in force
+    when an account was created, so every pre-existing account keeps
+    ``not_required``. Reconciling them against a new policy is a runtime action
+    (plan section 8.7).
+    """
+    cfg = _config()
+    command.upgrade(cfg, PHASE_B)
+
+    now = datetime.now(timezone.utc).isoformat(sep=" ")
+    _seed_roles(scratch)
+    _exec(
+        scratch,
+        "INSERT INTO users (email, password_hash, role_id, barangay_id,"
+        " is_active, created_at, updated_at) VALUES"
+        " ('pre.phase.d@example.com', 'x',"
+        "  (SELECT id FROM roles WHERE name = 'resident'), 1, 1, :n, :n)",
+        n=now,
+    )
+    _exec(
+        scratch,
+        "INSERT INTO resident_profiles (user_id, full_name, address, created_at,"
+        " updated_at) VALUES (1, 'Pre Phase D', 'Old St.', :n, :n)",
+        n=now,
+    )
+
+    command.upgrade(cfg, "head")
+
+    statuses = _scalar(
+        scratch, "SELECT GROUP_CONCAT(verification_status) FROM users"
+    )
+    assert statuses == "not_required", statuses
+    assert _scalar(scratch, "SELECT consent_version FROM users") is None
+    assert _scalar(scratch, "SELECT birthdate FROM resident_profiles") is None
+    assert _scalar(scratch, "SELECT purok FROM resident_profiles") is None
+
+    tables = _table_names(scratch)
+    assert "identity_verifications" in tables
+    engine = _engine(scratch)
+    try:
+        indexes = {
+            i["name"] for i in sa.inspect(engine).get_indexes("identity_verifications")
+        }
+    finally:
+        engine.dispose()
+    for name in (
+        "ix_verification" + "s_barangay_status",
+        "ix_identity_verifications_user_id",
+        "ix_identity_verifications_id_number_hmac",
+    ):
+        assert name in indexes, (name, indexes)
+
+    # Fully reversible, with the data still intact afterwards.
+    command.downgrade(cfg, PHASE_B)
+    assert "identity_verifications" not in _table_names(scratch)
+    for column in ("verification_status", "consent_version", "consent_at"):
+        assert column not in _columns(scratch, "users"), column
+    for column in ("birthdate", "purok"):
+        assert column not in _columns(scratch, "resident_profiles"), column
+    assert "verification_policy_version" not in _columns(
+        scratch, "document_requests"
+    )
+    assert _scalar(scratch, "SELECT email FROM users") == "pre.phase.d@example.com"
+
+    command.upgrade(cfg, "head")
+    assert "identity_verifications" in _table_names(scratch)
 
 
 def test_downgrade_removes_phase_a_schema(scratch):

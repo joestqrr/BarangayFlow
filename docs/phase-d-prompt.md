@@ -53,6 +53,13 @@ plan's documented defaults, make the policy data (never code), and say plainly
 in your report that no real evidence may be collected until they are confirmed.
 Use fictional data only.
 
+**Current decision (recorded):** the team is building Phase D against **mock
+data** for now. That unblocks the capability, the migration, the state machine,
+the seed and the UI. It does **not** make the seeds authoritative: the two pilot
+policies stay provisional, no real ID is uploaded, and the seeding rules below
+still fail loudly if a policy is invalid. Revisit the five questions above
+before the first real submission.
+
 ## Repository and stack — verify, do not assume
 
 - Flutter app in `lib/` (resident mobile and staff web in one codebase).

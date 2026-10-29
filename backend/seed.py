@@ -488,6 +488,31 @@ WORKFLOW_CONFIGS = {
     },
 }
 
+# Per-barangay identity policy (plan section 13 Phase D). These are
+# **provisional**: plan §17 items 2–6 (mode, evidence set, reviewer, address
+# strictness, retention) are the barangay's decisions, not the seed's. Until
+# they are answered, this ships mock/demo data only — no real evidence is ever
+# collected against these values.
+VERIFICATION_POLICIES = {
+    "Poblacion 9": {
+        "mode": "all",
+        "accepted_id_types": [
+            "PhilID",
+            "Driver's License",
+            "Postal ID",
+            "Barangay ID",
+        ],
+        "address_match_level": "municipality",
+        "require_id_back": False,
+        "require_selfie": False,
+        "require_proof_of_residency": True,
+        "precheck_enabled": False,
+        "retention_days": 90,
+    },
+    # The second pilot proves the bypass path with no code change at all.
+    "La Union": {"mode": "none"},
+}
+
 
 def slugify(name: str) -> str:
     """Directory slug, unique per city (``poblacion-9-cabadbaran``)."""
@@ -730,6 +755,39 @@ def _seed_workflow_configs(db, barangays) -> int:
     return created
 
 
+def _seed_verification_policies(db, barangays) -> int:
+    """Publish an identity policy for each configured pilot barangay.
+
+    Provisional by design (plan §17 items 2–6 are still open): the point of
+    seeding *two different* policies is to prove the capability needs no code
+    change to differ per barangay. Poblacion 9 requires a check for every
+    request; La Union requires none, which keeps the bypass path exercised on
+    every demo run.
+
+    Same discipline as ``_seed_workflow_configs``: never overwrite a policy an
+    admin published, and validate at seed time so a bad seed fails loudly.
+    """
+    from services import verification
+
+    created = 0
+    for name, raw in VERIFICATION_POLICIES.items():
+        barangay = barangays.get(name)
+        if barangay is None:  # pragma: no cover - the directory always has them
+            raise RuntimeError(f"Seed identity policy for unknown barangay {name!r}.")
+        if barangay.verification_policy is not None:
+            continue
+        policy, errors = verification.validate_policy(raw, db, barangay.id)
+        if errors:
+            raise RuntimeError(f"Seed identity policy for {name!r} is invalid: {errors}")
+        barangay.verification_policy = policy
+        # Keep the demo data coherent: residents of a gated barangay must not
+        # sit at `not_required`, which would look like a dead end in the app.
+        verification.apply_policy_reconciliation(db, barangay.id, policy)
+        created += 1
+    db.flush()
+    return created
+
+
 def seed_all(db=None):
     close = False
     if db is None:
@@ -744,6 +802,7 @@ def seed_all(db=None):
         for barangay in pilot:
             _seed_document_types(db, barangay)
         _seed_workflow_configs(db, barangays)
+        _seed_verification_policies(db, barangays)
 
         db.commit()
         return {
@@ -757,6 +816,10 @@ def seed_all(db=None):
             # numbers, which is what test_seed asserts.
             "workflow_configs": sum(
                 1 for b in barangays.values() if b.workflow_config is not None
+            ),
+            # Phase D: policies are data, so the count is too.
+            "verification_policies": sum(
+                1 for b in barangays.values() if b.verification_policy is not None
             ),
             "document_types": (
                 db.query(DocumentType)

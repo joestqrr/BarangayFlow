@@ -29,7 +29,7 @@ from models import (
     RequestAttachment,
     RequestStatusHistory,
 )
-from services import catalog, workflow
+from services import catalog, verification, workflow
 
 ALLOWED_MIME = {
     "image/jpeg": ".jpg",
@@ -260,6 +260,21 @@ def create_request(
         # A type with no published version is not orderable yet.
         return None, ("Document type is not available.", 404), False
 
+    # Phase D gate, at the source: an unverified resident cannot create a
+    # request the barangay's policy covers. The route is thin, so the same
+    # check holds for the offline outbox and any future caller.
+    policy = verification.load_policy(getattr(resident, "barangay", None))
+    if not verification.gate_allows(resident, policy, doc.id):
+        return (
+            None,
+            (
+                "Verify your identity before submitting a request.",
+                403,
+                "verification_required",
+            ),
+            False,
+        )
+
     schema = version.schema_dict()
     answers, form_errors = catalog.validate_form_data(schema, form_data)
     if form_errors:
@@ -286,6 +301,7 @@ def create_request(
         document_type_name_snapshot=version.name,
         form_data=answers or {},
         terms_snapshot=catalog.build_snapshot(version, now),
+        verification_policy_version=verification.policy_version_of(policy),
         purpose=purpose,
         request_type=(request_type or "").strip() or None,
         client_token=token,
@@ -341,14 +357,25 @@ def transition(db: Session, req, actor, actor_role, new_status, remarks=None, pi
         )
 
     # Phase B ships exactly one workflow gate: staff cannot start a review
-    # while a required attachment slot is still empty. Phase C keeps it and
-    # reserves ``verification_required`` for Phase D.
+    # while a required attachment slot is still empty. Phase C keeps it.
     if req.status == "Submitted" and new_status == "Under Review":
         if not catalog.requirements_complete(req):
             return False, (
                 "Attach the required files before moving this request forward.",
                 422,
                 "requirements_incomplete",
+            )
+        # Phase D adds the second, and only the second: a resident whose
+        # identity is not verified cannot start review. Deliberately not
+        # configurable — no workflow blob may switch this off.
+        policy = verification.load_policy(getattr(req, "barangay", None))
+        if not verification.gate_allows(
+            getattr(req, "resident", None), policy, req.document_type_id
+        ):
+            return False, (
+                "This resident must verify their identity before review can start.",
+                403,
+                "verification_required",
             )
     remarks = (remarks or "").strip() or None
     if workflow.remarks_required(config, new_status) and not remarks:

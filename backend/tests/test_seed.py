@@ -217,5 +217,34 @@ def test_seed_is_idempotent(db):
     assert db.query(DocumentType).count() == 15
     # Phase B: 15 published versions + 1 draft, no duplicates on re-run.
     assert first["document_type_versions"] == 16
+    # Phase D: two provisional identity policies, seeded once.
+    assert first["verification_policies"] == 2
     assert db.query(DocumentTypeVersion).count() == 16
     assert db.query(DocumentTypeVersion).filter_by(status=VERSION_PUBLISHED).count() == 15
+
+
+def test_seed_ships_two_provisional_identity_policies(db):
+    """Plan §13 Phase D: two barangays, two materially different policies.
+
+    Provisional until the owner answers plan §17 items 2–6 — but the capability
+    must differ by data alone, with no code change.
+    """
+    result = seed_all(db)
+    assert result["verification_policies"] == 2
+
+    p9 = db.query(Barangay).filter_by(slug="poblacion-9-cabadbaran").first()
+    la_union = db.query(Barangay).filter_by(slug="la-union-cabadbaran").first()
+
+    assert p9.verification_policy["mode"] == "all"
+    assert p9.verification_policy["require_proof_of_residency"] is True
+    assert p9.verification_policy["retention_days"] == 90
+    assert la_union.verification_policy["mode"] == "none"
+
+    # The gated barangay cannot leave its residents at `not_required`, or the
+    # app would show a dead end; the ungated one keeps it.
+    residents = [u for u in db.query(User).filter_by(barangay_id=p9.id).all()]
+    assert residents and all(
+        u.verification_status != "not_required" for u in residents
+    )
+    others = db.query(User).filter_by(barangay_id=la_union.id).all()
+    assert all(u.verification_status == "not_required" for u in others)

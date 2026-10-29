@@ -9,6 +9,8 @@ from routes.notifications import router as notifications_router
 from routes.reports import router as reports_router
 from routes.requests import router as requests_router
 from routes.staff import router as staff_router
+from routes.verification import router as verification_router
+from routes.verification import staff_router as staff_verifications_router
 
 __all__ = [
     "admin_router",
@@ -20,4 +22,6 @@ __all__ = [
     "reports_router",
     "requests_router",
     "staff_router",
+    "staff_verifications_router",
+    "verification_router",
 ]
