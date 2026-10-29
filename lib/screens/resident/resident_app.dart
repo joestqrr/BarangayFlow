@@ -11,6 +11,7 @@ import 'auth_screens.dart';
 import 'resident_flow.dart';
 import 'resident_home.dart';
 import 'resident_lists.dart';
+import 'settings_screen.dart';
 
 /// Resident navigation: view name plus optional doc/request ids.
 typedef ResidentNav = void Function(
@@ -184,6 +185,9 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
               onNavigate: go,
               onBack: () => go(_notifReturn),
             );
+            break;
+          case 'settings':
+            body = SettingsScreen(onBack: () => go('profile'));
             break;
           case 'profile':
             body = ProfileScreen(session: session, onNavigate: go);

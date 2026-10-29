@@ -5,12 +5,13 @@ import 'dart:convert';
 
 import 'package:barangay_flow/main.dart';
 import 'package:barangay_flow/screens/splash_screen.dart';
+import 'package:barangay_flow/theme/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _boot(WidgetTester tester) async {
-  await tester.pumpWidget(const BarangayFlowApp());
+  await tester.pumpWidget(BarangayFlowApp(settings: AppSettings()));
   await tester.pump();
   await tester.pump(SplashScreen.maxDuration + const Duration(seconds: 1));
   await tester.pump(const Duration(milliseconds: 500));

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -285,7 +286,11 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         Expanded(
           child: Scaffold(
             key: _scaffoldKey,
-            backgroundColor: Colors.transparent,
+            // Painted, not transparent: a transparent Scaffold lets the
+            // browser's white canvas show through wherever the body is
+            // shorter than the window — invisible in light mode, glaring
+            // in dark.
+            backgroundColor: AppColors.of(context).canvas,
             drawer: wide
                 ? null
                 : Drawer(
@@ -560,12 +565,13 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // .staff-header.review-header — min-height 92, back-heading + actions.
     return Container(
       constraints: const BoxConstraints(minHeight: 92),
       padding: EdgeInsets.symmetric(
           horizontal: staffGutter(context), vertical: 22),
-      color: const Color(0xDBF6F5F1),
+      color: c.scrim,
       child: Row(
         children: [
           Semantics(
@@ -577,10 +583,10 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppTokens.fieldBg,
+                  color: c.fieldBg,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
+                child: Icon(Icons.arrow_back, size: 22, color: c.iconBtnFg),
               ),
             ),
           ),
@@ -594,13 +600,13 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('REQUEST ${ref.isEmpty ? '…' : ref}'.toUpperCase(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: AppTokens.fsEyebrow,
                               fontWeight: FontWeight.w700,
-                              color: AppTokens.primary,
+                              color: c.primary,
                               letterSpacing: 0.96)),
                       Padding(
-                        padding: const EdgeInsets.only(top: 3),
+                        padding: EdgeInsets.only(top: 3),
                         child: Text(doc.isEmpty ? 'Loading…' : doc,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -638,8 +644,8 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                                       : Icons.arrow_forward,
                           size: 18,
                           color: t == 'Rejected'
-                              ? AppTokens.red
-                              : AppTokens.primary,
+                              ? c.red
+                              : c.primary,
                         ),
                         const SizedBox(width: 10),
                         Text(
@@ -654,8 +660,8 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                             fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w600,
                             color: t == 'Rejected'
-                                ? AppTokens.red
-                                : AppTokens.ink,
+                                ? c.red
+                                : c.ink,
                           ),
                         ),
                       ],
@@ -667,23 +673,23 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius:
                       BorderRadius.circular(AppTokens.radiusBtn),
-                  border: Border.all(color: AppTokens.border),
+                  border: Border.all(color: c.border),
                   boxShadow: AppTokens.shadowSm,
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.more_horiz,
-                        size: 18, color: AppTokens.iconBtnFg),
+                        size: 18, color: c.iconBtnFg),
                     SizedBox(width: 7),
                     Text('More',
                         style: TextStyle(
                           fontSize: AppTokens.fsSmall,
                           fontWeight: FontWeight.w700,
-                          color: AppTokens.iconBtnFg,
+                          color: c.iconBtnFg,
                           height: 1.2,
                         )),
                   ],

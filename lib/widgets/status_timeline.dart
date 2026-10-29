@@ -4,6 +4,7 @@
 // upcoming — never a single bare history node with a raw timestamp.
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -161,6 +162,7 @@ class TimelineNodeRow extends StatelessWidget {
   final bool isLast;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final Color dotBg;
     final Color dotBorder;
     final Color iconColor;
@@ -168,39 +170,41 @@ class TimelineNodeRow extends StatelessWidget {
     final Color labelColor;
     switch (node.state) {
       case TimelineState.done:
-        dotBg = Colors.white;
-        dotBorder = AppTokens.primary;
-        iconColor = AppTokens.primary;
+        dotBg = c.surface;
+        dotBorder = c.primary;
+        iconColor = c.primary;
         icon = Icons.check;
-        labelColor = AppTokens.ink;
+        labelColor = c.ink;
         break;
       case TimelineState.current:
-        dotBg = AppTokens.primary;
-        dotBorder = AppTokens.primary;
-        iconColor = Colors.white;
+        // *Fill roles, not the interactive ones: the glyph on top is white,
+        // and dark mode's primary/accent are light pastels meant for text.
+        dotBg = c.primaryFill;
+        dotBorder = c.primaryFill;
+        iconColor = c.onBrand;
         icon = stageIcons[node.label] ?? Icons.search;
-        labelColor = AppTokens.ink;
+        labelColor = c.ink;
         break;
       case TimelineState.attention:
-        dotBg = AppTokens.accent;
-        dotBorder = AppTokens.accent;
-        iconColor = Colors.white;
+        dotBg = c.accentFill;
+        dotBorder = c.accentFill;
+        iconColor = c.onBrand;
         icon = stageIcons[node.label] ?? Icons.edit_outlined;
-        labelColor = AppTokens.ink;
+        labelColor = c.ink;
         break;
       case TimelineState.blocked:
-        dotBg = AppTokens.red;
-        dotBorder = AppTokens.red;
-        iconColor = Colors.white;
+        dotBg = c.redFill;
+        dotBorder = c.redFill;
+        iconColor = c.onBrand;
         icon = stageIcons[node.label] ?? Icons.close;
-        labelColor = AppTokens.ink;
+        labelColor = c.ink;
         break;
       case TimelineState.todo:
-        dotBg = Colors.white;
-        dotBorder = AppTokens.timelineDot;
-        iconColor = AppTokens.timelineDot;
+        dotBg = c.surface;
+        dotBorder = c.timelineDot;
+        iconColor = c.timelineDot;
         icon = Icons.circle_outlined;
-        labelColor = const Color(0xFF7B8491);
+        labelColor = c.mutedSoft;
         break;
     }
     return Row(
@@ -220,7 +224,7 @@ class TimelineNodeRow extends StatelessWidget {
                   boxShadow: node.state == TimelineState.current
                       ? [
                           BoxShadow(
-                            color: AppTokens.primary.withValues(alpha: 0.65),
+                            color: c.primary.withValues(alpha: 0.65),
                             blurRadius: 14,
                             offset: const Offset(0, 6),
                             spreadRadius: -6,
@@ -235,8 +239,8 @@ class TimelineNodeRow extends StatelessWidget {
                   width: 2,
                   height: 30,
                   color: node.state == TimelineState.done
-                      ? AppTokens.primary.withValues(alpha: 0.45)
-                      : AppTokens.timelineLine,
+                      ? c.primary.withValues(alpha: 0.45)
+                      : c.timelineLine,
                 ),
             ],
           ),
@@ -257,15 +261,15 @@ class TimelineNodeRow extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(node.sub,
-                        style: const TextStyle(
-                            fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsEyebrow, color: c.muted)),
                   ),
                 if ((node.remarks ?? '').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 5),
                     child: Text(node.remarks!,
-                        style: const TextStyle(
-                            fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsMeta, color: c.muted)),
                   ),
               ],
             ),

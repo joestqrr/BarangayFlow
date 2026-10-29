@@ -1,6 +1,7 @@
 // Async states + status chip — exact Figma `.status-chip` classes.
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -11,6 +12,7 @@ class LoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
       // Center (not just centered children): shrink-wrapping ancestors
@@ -23,13 +25,13 @@ class LoadError extends StatelessWidget {
             Container(
               width: 62,
               height: 62,
-              decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.cloud_off_outlined, size: 30, color: AppTokens.primary),
+              decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+              child: Icon(Icons.cloud_off_outlined, size: 30, color: c.primary),
             ),
             const SizedBox(height: 12),
             Text(message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted, height: 1.6)),
+                style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted, height: 1.6)),
             const SizedBox(height: 12),
             FlowButton(label: 'Try again', secondary: true, onTap: onRetry),
           ],
@@ -51,6 +53,7 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
       // Center (not just centered children): shrink-wrapping ancestors
@@ -63,13 +66,13 @@ class EmptyState extends StatelessWidget {
             Container(
               width: 62,
               height: 62,
-              decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-              child: Icon(icon, size: 30, color: AppTokens.primary),
+              decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+              child: Icon(icon, size: 30, color: c.primary),
             ),
             const SizedBox(height: 12),
             Text(text,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted, height: 1.6)),
+                style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted, height: 1.6)),
             ?action,
           ],
         ),
@@ -86,10 +89,12 @@ class LoadingDots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Delayed so a quick fetch never flashes the spinner.
-    return const DelayedLoading(
+    return DelayedLoading(
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 40),
-        child: Center(child: CircularProgressIndicator(color: AppTokens.primary, strokeWidth: 2.5)),
+        padding: const EdgeInsets.symmetric(vertical: 40),
+        child: Center(
+            child: CircularProgressIndicator(
+                color: AppColors.of(context).primary, strokeWidth: 2.5)),
       ),
     );
   }
@@ -106,6 +111,7 @@ class ApiStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     Color fg;
     Color bg;
     bool outlined = false;
@@ -118,66 +124,66 @@ class ApiStatusChip extends StatelessWidget {
     // same story with the same vocabulary.
     switch (status) {
       case 'Submitted':
-        fg = AppTokens.primary;
-        bg = AppTokens.primarySoft;
+        fg = c.primary;
+        bg = c.primarySoft;
         icon = Icons.send_outlined;
         break;
       case 'Under Review':
-        fg = AppTokens.orange;
-        bg = AppTokens.orangeSoft;
+        fg = c.orange;
+        bg = c.orangeSoft;
         icon = Icons.search;
         break;
       case 'Processing':
-        fg = AppTokens.orange;
-        bg = AppTokens.orangeSoft;
+        fg = c.orange;
+        bg = c.orangeSoft;
         icon = Icons.autorenew;
         break;
       case 'Needs Correction':
-        fg = AppTokens.orange;
-        bg = Colors.white;
+        fg = c.orange;
+        bg = c.surface;
         outlined = true;
         icon = Icons.priority_high;
         break;
       case 'Ready for Pickup':
-        fg = AppTokens.green;
-        bg = AppTokens.greenSoft;
+        fg = c.green;
+        bg = c.greenSoft;
         icon = Icons.inventory_2_outlined;
         break;
       case 'Completed':
-        fg = AppTokens.green;
-        bg = AppTokens.greenSoft;
+        fg = c.green;
+        bg = c.greenSoft;
         icon = Icons.check_circle_outline;
         break;
       // Client-side draft states. These never come from the API: they mean
       // "saved on this device, not received by the server yet".
       case 'Waiting for internet':
-        fg = AppTokens.bannerFg;
-        bg = AppTokens.orangeSoft;
+        fg = c.bannerFg;
+        bg = c.orangeSoft;
         icon = Icons.cloud_off_outlined;
         break;
       case 'Not sent':
-        fg = AppTokens.red;
-        bg = AppTokens.redSoft;
+        fg = c.red;
+        bg = c.redSoft;
         icon = Icons.error_outline;
         break;
       // Terminal exception states — each gets its own glyph (all red, so
       // the icon is the differentiator). The timeline's stageIcons map
       // uses the same pair for these labels.
       case 'Rejected':
-        fg = AppTokens.red;
-        bg = AppTokens.redSoft;
+        fg = c.red;
+        bg = c.redSoft;
         icon = Icons.block;
         break;
       case 'Cancelled':
-        fg = AppTokens.red;
-        bg = AppTokens.redSoft;
+        fg = c.red;
+        bg = c.redSoft;
         icon = Icons.cancel_outlined;
         break;
       // Anything unknown from the API — ✕, matching the timeline's
       // blocked-state fallback.
       default:
-        fg = AppTokens.red;
-        bg = AppTokens.redSoft;
+        fg = c.red;
+        bg = c.redSoft;
         icon = Icons.close;
     }
     return Semantics(

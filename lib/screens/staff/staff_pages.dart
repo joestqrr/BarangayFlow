@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import '../../widgets/figma_motion.dart';
+import '../../widgets/pull_refresh.dart';
 import '../../widgets/status_timeline.dart';
 import 'staff_app.dart';
 import 'staff_chrome.dart';
@@ -108,15 +110,16 @@ class _StaffOverviewState extends State<StaffOverview> {
   }
 
   Widget _content(BuildContext context, _Overview data) {
+    final c = AppColors.of(context);
     final metrics = [
       (Icons.inbox_outlined, 'New submitted', '${data.counts[0]}', 'in queue',
-          AppTokens.primarySoft, AppTokens.primary),
+          c.primarySoft, c.primary),
       (Icons.manage_search_outlined, 'Under review', '${data.counts[1]}', 'active now',
-          AppTokens.orangeSoft, AppTokens.orange),
+          c.orangeSoft, c.orange),
       (Icons.pending_actions_outlined, 'Processing', '${data.counts[2]}', 'on schedule',
-          AppTokens.purpleSoft, const Color(0xFF7C3AED)),
+          c.purpleSoft, Color(0xFF7C3AED)),
       (Icons.inventory_2_outlined, 'Ready for pickup', '${data.counts[3]}', 'awaiting pickup',
-          AppTokens.greenSoft, AppTokens.green),
+          c.greenSoft, c.green),
     ];
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -124,8 +127,8 @@ class _StaffOverviewState extends State<StaffOverview> {
       child: Column(
         children: [
           LayoutBuilder(
-            builder: (context, c) {
-              final cols = c.maxWidth > 1050 ? 4 : (c.maxWidth > 600 ? 2 : 2);
+            builder: (context, box) {
+              final cols = box.maxWidth > 1050 ? 4 : (box.maxWidth > 600 ? 2 : 2);
               return GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -155,8 +158,9 @@ class _StaffOverviewState extends State<StaffOverview> {
           ),
           const SizedBox(height: 18),
           LayoutBuilder(
-            builder: (context, c) {
-              final wide = c.maxWidth > 900;
+            builder: (context, box) {
+              final c = AppColors.of(context);
+              final wide = box.maxWidth > 900;
               final table = Panel(
                 title: 'Outstanding requests',
                 subtitle: 'Requests that need your team’s attention',
@@ -194,7 +198,7 @@ class _StaffOverviewState extends State<StaffOverview> {
                             const SizedBox(height: 8),
                             FigmaProgress(
                               value: data.topTypes[i].value / sampleTotal,
-                              color: i == 1 ? AppTokens.accent : AppTokens.primary,
+                              color: i == 1 ? c.accent : c.primary,
                             ),
                           ],
                         ),
@@ -203,25 +207,25 @@ class _StaffOverviewState extends State<StaffOverview> {
                       margin: const EdgeInsets.fromLTRB(20, 19, 20, 16),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppTokens.primarySoft,
+                        color: c.primarySoft,
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.trending_up, size: 16, color: AppTokens.primaryDark),
+                              Icon(Icons.trending_up, size: 16, color: c.primaryDark),
                               SizedBox(width: 5),
                               Text('Total requests',
-                                  style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.primaryDark)),
+                                  style: TextStyle(fontSize: AppTokens.fsMeta, color: c.primaryDark)),
                             ],
                           ),
                           Text('${data.allTotal} requests',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: AppTokens.fsMeta,
                                   fontWeight: FontWeight.w700,
-                                  color: AppTokens.primaryDark)),
+                                  color: c.primaryDark)),
                         ],
                       ),
                     ),
@@ -262,6 +266,7 @@ class _MetricCardState extends State<_MetricCard> {
   bool _hover = false;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -272,7 +277,7 @@ class _MetricCardState extends State<_MetricCard> {
         // Hover feedback is the shadow/color change below.
         padding: const EdgeInsets.all(19),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusLg),
           boxShadow: _hover ? AppTokens.shadowHover : AppTokens.shadowSm,
         ),
@@ -295,20 +300,20 @@ class _MetricCardState extends State<_MetricCard> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   decoration: BoxDecoration(
-                    color: AppTokens.greenSoft,
+                    color: c.greenSoft,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(widget.note,
-                      style: const TextStyle(
-                          fontSize: AppTokens.fsEyebrow, color: AppTokens.green, fontWeight: FontWeight.w700)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsEyebrow, color: c.green, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
             const Spacer(),
             Text(widget.value,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 29, fontWeight: FontWeight.w800, letterSpacing: -1.16, height: 1.1)),
-            Text(widget.label, style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+            Text(widget.label, style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
           ],
         ),
       ),
@@ -432,11 +437,16 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return RefreshIndicator(
+    final c = AppColors.of(context);
+    return BrandRefreshIndicator(
       // Pull-to-refresh fires the LOUD reload — skeleton + fresh counts —
       // never the quiet live-poll. Awaiting the new futures keeps the
       // spinner up until the data actually lands.
       onRefresh: () async {
+        // Explicit pull = ask the server again; _reload alone would be
+        // answered from the page cache (queue + status counts all key off
+        // /api/requests) and the indicator would flash for one frame.
+        invalidateApiCache('/api/requests');
         _reload();
         await _future;
         await _countsFuture;
@@ -461,7 +471,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                     child: Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: AppTokens.filterBg,
+                        color: c.filterBg,
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: SingleChildScrollView(
@@ -488,7 +498,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 13, vertical: 9),
                                   decoration: BoxDecoration(
-                                    color: filter == t ? Colors.white : Colors.transparent,
+                                    color: filter == t ? c.surface : Colors.transparent,
                                     borderRadius: BorderRadius.circular(12),
                                     boxShadow: filter == t ? AppTokens.shadowSm : null,
                                   ),
@@ -499,17 +509,17 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                               fontSize: AppTokens.fsSmall,
                                               fontWeight:
                                                   filter == t ? FontWeight.w700 : FontWeight.w400,
-                                              color: filter == t ? AppTokens.primary : AppTokens.muted)),
+                                              color: filter == t ? c.primary : c.muted)),
                                       Container(
                                         margin: const EdgeInsets.only(left: 5),
                                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: AppTokens.primarySoft,
+                                          color: c.primarySoft,
                                           borderRadius: BorderRadius.circular(8),
                                         ),
                                         child: Text(
                                             counts == null ? '…' : '${counts[t] ?? 0}',
-                                            style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.primary)),
+                                            style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.primary)),
                                       ),
                                     ],
                                   ),
@@ -595,11 +605,11 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: AppTokens.redSoft,
+                                    color: c.redSoft,
                                     borderRadius: BorderRadius.circular(14),
                                   ),
-                                  child: const Icon(Icons.close,
-                                      size: 18, color: AppTokens.red),
+                                  child: Icon(Icons.close,
+                                      size: 18, color: c.red),
                                 ),
                               ),
                             ),
@@ -645,11 +655,11 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: docTypeId != null ? AppTokens.primarySoft : Colors.transparent,
+                                    color: docTypeId != null ? c.primarySoft : Colors.transparent,
                                     border: Border.all(
                                         color: docTypeId != null
-                                            ? AppTokens.primary
-                                            : AppTokens.border),
+                                            ? c.primary
+                                            : c.border),
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   child: Row(
@@ -661,14 +671,14 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                                   ? FontWeight.w700
                                                   : FontWeight.w400,
                                               color: docTypeId != null
-                                                  ? AppTokens.primary
-                                                  : AppTokens.muted)),
+                                                  ? c.primary
+                                                  : c.muted)),
                                       const SizedBox(width: 16),
                                       Icon(Icons.expand_more,
                                           size: 18,
                                           color: docTypeId != null
-                                              ? AppTokens.primary
-                                              : AppTokens.muted),
+                                              ? c.primary
+                                              : c.muted),
                                     ],
                                   ),
                                 ),
@@ -692,14 +702,14 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                     // pagination
                     Container(
                       padding: const EdgeInsets.fromLTRB(18, 15, 18, 15),
-                      decoration: const BoxDecoration(
-                        border: Border(top: BorderSide(color: AppTokens.border)),
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: c.border)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('Showing $from–$to of ${data.total} requests',
-                              style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                           Row(
                             children: [
                               _pgBtn(Icons.chevron_left, data.page > 1, () {
@@ -737,6 +747,7 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
 
   Widget _pgBtn(IconData? icon, bool enabled, VoidCallback? onTap, String? label,
       {bool active = false, String? semanticLabel}) {
+    final c = AppColors.of(context);
     return GestureDetector(
       onTap: enabled ? onTap : null,
       // Icon-only pager buttons are meaningless to a screen reader without
@@ -750,16 +761,18 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
         height: 44,
         margin: const EdgeInsets.only(left: 4),
         decoration: BoxDecoration(
-          color: active ? AppTokens.primary : Colors.white,
+          // primaryFill, not primary: the active pill carries white text, and
+          // dark mode's primary is a *light* indigo that white would vanish on.
+          color: active ? c.primaryFill : c.surface,
           borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: active ? AppTokens.primary : AppTokens.border),
+          border: Border.all(color: active ? c.primaryFill : c.border),
         ),
         alignment: Alignment.center,
         child: icon != null
-            ? Icon(icon, size: 16, color: enabled ? AppTokens.muted : const Color(0xFFB7BFC8))
+            ? Icon(icon, size: 16, color: enabled ? c.muted : c.mutedSoft)
             : Text(label!,
                 style: TextStyle(
-                    fontSize: AppTokens.fsMeta, color: active ? Colors.white : AppTokens.muted, fontWeight: FontWeight.w700)),
+                    fontSize: AppTokens.fsMeta, color: active ? c.onBrand : c.muted, fontWeight: FontWeight.w700)),
       ),
       ),
     );
@@ -894,8 +907,9 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
           padding: EdgeInsets.fromLTRB(
               staffGutter(context), 26, staffGutter(context), 42),
           child: LayoutBuilder(
-            builder: (context, c) {
-              final wide = c.maxWidth > 900;
+            builder: (context, box) {
+              final c = AppColors.of(context);
+              final wide = box.maxWidth > 900;
               final atts = List<Map<String, dynamic>>.from((req['attachments'] as List?) ?? []);
               final main = Column(
                 children: [
@@ -921,10 +935,10 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                     title: 'Attachments',
                     subtitle: '${atts.length} file${atts.length == 1 ? '' : 's'} uploaded by resident',
                     child: atts.isEmpty
-                        ? const Padding(
+                        ? Padding(
                             padding: EdgeInsets.all(20),
                             child: Text('No attachments.',
-                                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                           )
                         : Column(
                             children: [for (final a in atts) _file(a)],
@@ -948,14 +962,14 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                       // The link is ~18px of ink — pad the hit area to 44px
                       // and make the whole box tappable, not just the text.
                       behavior: HitTestBehavior.opaque,
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.symmetric(
                             horizontal: 4, vertical: 13),
                         child: Text('View profile',
                             style: TextStyle(
                                 fontSize: AppTokens.fsSmall,
                                 fontWeight: FontWeight.w700,
-                                color: AppTokens.primary)),
+                                color: c.primary)),
                       ),
                     ),
                     child: Column(
@@ -969,15 +983,15 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                                 width: 52,
                                 height: 52,
                                 decoration: BoxDecoration(
-                                  color: AppTokens.primarySoft,
+                                  color: c.primarySoft,
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 alignment: Alignment.center,
                                 child: Text(_initials(_residentName(req)),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 14,
-                                        color: AppTokens.primaryDark)),
+                                        color: c.primaryDark)),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -988,7 +1002,7 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                                         style: const TextStyle(
                                             fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                                     Text(_sinceLabel(r.profile?['created_at']),
-                                        style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                                        style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                                   ],
                                 ),
                               ),
@@ -1021,8 +1035,8 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (nodes.isEmpty)
-                            const Text('No history yet.',
-                                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted))
+                            Text('No history yet.',
+                                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted))
                           else
                             for (int i = 0; i < nodes.length; i++)
                               TimelineNodeRow(nodes[i], i == nodes.length - 1),
@@ -1049,17 +1063,18 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
   }
 
   Widget _contactRow(IconData icon, String small, String strong) {
+    final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
         children: [
-          Icon(icon, color: AppTokens.primary, size: 20),
+          Icon(icon, color: c.primary, size: 20),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(small, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                Text(small, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                 const SizedBox(height: 2),
                 Text(strong.isEmpty ? '-' : strong,
                     style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
@@ -1113,14 +1128,15 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
   }
 
   Widget _file(Map<String, dynamic> a) {
+    final c = AppColors.of(context);
     final name = '${a['file_name']}';
     final pdf = name.toLowerCase().endsWith('.pdf');
     final kb = ((a['size_bytes'] ?? 0) as int) / 1024;
     final meta = pdf ? 'PDF · ${kb.toStringAsFixed(0)} KB' : 'Image · ${kb.toStringAsFixed(0)} KB';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 13),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppTokens.border)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.border)),
       ),
       child: Row(
         children: [
@@ -1128,19 +1144,19 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: pdf ? AppTokens.redSoft : AppTokens.primarySoft,
+              color: pdf ? c.redSoft : c.primarySoft,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(pdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined,
-                color: pdf ? AppTokens.red : AppTokens.primary, size: 20),
+                color: pdf ? c.red : c.primary, size: 20),
           ),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w700)),
-                Text(meta, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                Text(name, style: TextStyle(fontSize: AppTokens.fsMeta, fontWeight: FontWeight.w700)),
+                Text(meta, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
               ],
             ),
           ),
@@ -1164,12 +1180,13 @@ class _Info extends StatelessWidget {
   final String strong;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return SizedBox(
       width: 200,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(small, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+          Text(small, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
           const SizedBox(height: 4),
           Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
         ],
@@ -1305,6 +1322,7 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
   }
 
   Widget _row(Map<String, dynamic> n, bool last) {
+    final c = AppColors.of(context);
     final unread = n['is_read'] != true;
     final completed = ('${n['title']}'.toLowerCase().contains('complet') ||
         '${n['body']}'.toLowerCase().contains('complet'));
@@ -1317,7 +1335,7 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
         decoration: BoxDecoration(
           border: last
               ? null
-              : const Border(bottom: BorderSide(color: AppTokens.border)),
+              : Border(bottom: BorderSide(color: c.border)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1326,12 +1344,12 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: completed ? AppTokens.greenSoft : AppTokens.primarySoft,
+                color: completed ? c.greenSoft : c.primarySoft,
                 borderRadius: BorderRadius.circular(15),
               ),
               child: Icon(
                   completed ? Icons.task_alt : Icons.manage_search,
-                  color: completed ? AppTokens.green : AppTokens.primary,
+                  color: completed ? c.green : c.primary,
                   size: 22),
             ),
             const SizedBox(width: 12),
@@ -1345,15 +1363,15 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 3),
                     child: Text('${n['body']}',
-                        style: const TextStyle(
-                            fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5)),
                   ),
                   if (when.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(when,
-                          style: const TextStyle(
-                              fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                          style: TextStyle(
+                              fontSize: AppTokens.fsEyebrow, color: c.muted)),
                     ),
                 ],
               ),
@@ -1362,9 +1380,9 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
               Container(
                   width: 7,
                   height: 7,
-                  margin: const EdgeInsets.only(top: 6, left: 8),
-                  decoration: const BoxDecoration(
-                      color: AppTokens.accent, shape: BoxShape.circle)),
+                  margin: EdgeInsets.only(top: 6, left: 8),
+                  decoration: BoxDecoration(
+                      color: c.accent, shape: BoxShape.circle)),
           ],
         ),
       ),

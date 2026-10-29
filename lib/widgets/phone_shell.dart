@@ -5,6 +5,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -23,7 +24,7 @@ class PhoneShell extends StatelessWidget {
     // Here we only enforce the bottom inset for the home-indicator /
     // navigation bar to avoid double status-bar padding.
     return Scaffold(
-      backgroundColor: AppTokens.phoneBg,
+      backgroundColor: AppColors.of(context).canvas,
       body: SafeArea(
         top: false,
         child: Align(
@@ -60,6 +61,7 @@ class MobileHeader extends StatelessWidget {
     // the logo / bell *below* it (inner padding). Without this the logo
     // sits under "7:21" and the bell sits under the battery icon.
     final topInset = MediaQuery.paddingOf(context).top;
+    final c = AppColors.of(context);
     Widget right() {
       if (onNotifications != null) {
         return Stack(
@@ -77,9 +79,9 @@ class MobileHeader extends StatelessWidget {
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(
-                    color: AppTokens.accent,
+                    color: c.accent,
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
+                    border: Border.all(color: c.surface, width: 2),
                   ),
                 ),
               ),
@@ -97,7 +99,7 @@ class MobileHeader extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: Container(
             padding: EdgeInsets.only(top: topInset),
-            color: const Color(0xE6FBFAF8),
+            color: c.headerTint,
             child: Container(
               height: 64,
               padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
@@ -122,7 +124,7 @@ class MobileHeader extends StatelessWidget {
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
           padding: EdgeInsets.only(top: topInset),
-          color: const Color(0xE6FBFAF8),
+          color: c.headerTint,
           child: Container(
             height: 64,
             padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
@@ -147,7 +149,7 @@ class MobileHeader extends StatelessWidget {
                           title!,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTokens.ink),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.ink),
                         ),
                 ),
                 SizedBox(
@@ -178,6 +180,7 @@ class FloatingBackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     return Padding(
       padding: EdgeInsets.fromLTRB(18, topInset + 10, 18, 8),
@@ -187,8 +190,8 @@ class FloatingBackHeader extends StatelessWidget {
           icon: Icons.arrow_back,
           semanticLabel: 'Back',
           onTap: onBack,
-          background: AppTokens.primarySoft,
-          foreground: AppTokens.primary,
+          background: c.primarySoft,
+          foreground: c.primary,
         ),
       ),
     );
@@ -220,10 +223,11 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
   bool _down = false;
   @override
   Widget build(BuildContext context) {
-    final bg = widget.background ?? AppTokens.iconBtnBg;
-    final fg = widget.foreground ?? AppTokens.iconBtnFg;
-    final restBg = _hover && widget.background == null ? AppTokens.primarySoft : bg;
-    final restFg = _hover && widget.foreground == null ? AppTokens.primary : fg;
+    final c = AppColors.of(context);
+    final bg = widget.background ?? c.iconBtnBg;
+    final fg = widget.foreground ?? c.iconBtnFg;
+    final restBg = _hover && widget.background == null ? c.primarySoft : bg;
+    final restFg = _hover && widget.foreground == null ? c.primary : fg;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -269,6 +273,7 @@ class ResidentBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final tabIndex = _tabKeys.contains(active) ? _tabKeys.indexOf(active) : 0;
 
     Widget item(
@@ -280,9 +285,10 @@ class ResidentBottomNav extends StatelessWidget {
       final isActive = active == _tabKeys[index];
       final Color target =
           // WCAG AA pass: #94A3B8 was 2.56:1 on the white nav bar — below
-          // even the 3:1 graphics floor for the 11px labels. #64748B is
-          // 4.76:1 while still reading as "inactive" next to primary.
-          isActive ? AppTokens.primary : const Color(0xFF64748B);
+          // even the 3:1 graphics floor for the 11px labels. c.muted holds
+          // 4.76:1 in light and 7.4:1 in dark while still reading as
+          // "inactive" next to primary.
+          isActive ? c.primary : c.muted;
       return Expanded(
         child: GestureDetector(
           onTap: () {
@@ -335,7 +341,7 @@ class ResidentBottomNav extends StatelessWidget {
         child: Container(
           height: 72,
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
-          color: Colors.white.withValues(alpha: 0.94),
+          color: c.navTint,
           child: ClipRect(
             child: SizedBox(
               width: double.infinity,
@@ -358,7 +364,7 @@ class ResidentBottomNav extends StatelessWidget {
                       bottom: 0,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: AppTokens.primarySoft,
+                          color: c.primarySoft,
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),

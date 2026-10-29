@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transparent stand-in for Android 12+'s system splash icon.
+
+     Android 12+ draws its OWN launch screen over the app until the first
+     frame is presented: a solid windowSplashScreenBackground plus
+     windowSplashScreenAnimatedIcon, which defaults to the launcher icon. So
+     the boot showed the purple app mark on near-white and then faded it out
+     over the Flutter splash — which by then was already playing the Lottie
+     intro underneath it, eating the bloom fade and the mark pop.
+
+     A transparent icon leaves only the background colour, which is pinned to
+     the artwork's own background (#FBFAF8) by windowSplashScreenBackground.
+     Nothing is drawn, so the dismissal is invisible and the intro is seen
+     from frame 0. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+</shape>

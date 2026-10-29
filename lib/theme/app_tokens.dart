@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'app_colors.dart';
+
 class AppTokens {
   // ── Brand ──────────────────────────────────────────────
   static const primary = Color(0xFF4338CA);
@@ -38,6 +40,20 @@ class AppTokens {
   static const focusRingSoft = Color(0xFFB7B2F4);
   static const phoneFrame = Color(0xFF24243F);
   static const phoneBg = Color(0xFFFBFAF8);
+
+  /// The cold-boot splash surface. This is the artwork's *own* background
+  /// (layer "bg" in assets/lottie/barangayflow_splashFINAL WHITE.json), and
+  /// the same colour the native launch window paints — see
+  /// android/app/src/main/res/values/colors.xml (`splash_background`) and
+  /// ios/Runner/Base.lproj/LaunchScreen.storyboard.
+  ///
+  /// Fixed surface, not a palette role: the splash artwork is white in both
+  /// themes, so this must never follow [AppColors.canvas] (which is
+  /// #F6F5F1 in light and near-black in dark). Using the palette role here
+  /// put a visible tone step between the native window and the first Flutter
+  /// frame, and a black band around the artwork in dark mode.
+  static const splashBg = Color(0xFFFBFAF8);
+
   static const iconBtnBg = Color(0xFFF0EFEC);
   static const iconBtnFg = Color(0xFF475569);
   static const welcomeFrom = Color(0xFF3830A3);
@@ -119,29 +135,54 @@ class AppTokens {
         ),
       ];
 
-  static ThemeData theme() {
-    final base = ThemeData(useMaterial3: true);
+  static ThemeData theme() => _themeFor(AppColors.light);
+
+  /// Dark counterpart. Same structure, same radii and type — only the
+  /// colour roles come from [AppColors.dark].
+  static ThemeData darkTheme() => _themeFor(AppColors.dark);
+
+  static ThemeData _themeFor(AppColors c) {
+    final base = ThemeData(useMaterial3: true, brightness: c.brightness);
     final text = GoogleFonts.plusJakartaSansTextTheme(base.textTheme);
     final scheme = ColorScheme.fromSeed(
-      seedColor: primary,
-      primary: primary,
-      secondary: accent,
-      surface: surface,
-      error: red,
+      seedColor: c.primaryFill,
+      brightness: c.brightness,
+      primary: c.primaryFill,
+      onPrimary: c.onBrand,
+      secondary: c.accent,
+      surface: c.surface,
+      onSurface: c.ink,
+      error: c.red,
     );
     return base.copyWith(
       colorScheme: scheme,
-      scaffoldBackgroundColor: canvas,
-      textTheme: text.apply(bodyColor: ink, displayColor: ink),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: surface,
-        foregroundColor: ink,
+      scaffoldBackgroundColor: c.canvas,
+      canvasColor: c.canvas,
+      dividerColor: c.border,
+      textTheme: text.apply(bodyColor: c.ink, displayColor: c.ink),
+      iconTheme: IconThemeData(color: c.iconBtnFg),
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.surface,
+        foregroundColor: c.ink,
         elevation: 0,
+      ),
+      // Material's own surfaces (dialogs, sheets, snack bars) have to follow
+      // the palette too, or the first modal opened in dark mode flashes white.
+      dialogTheme: DialogThemeData(backgroundColor: c.surface),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: c.surface),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: c.ink,
+        contentTextStyle: TextStyle(
+          color: c.canvas,
+          fontSize: AppTokens.fsSmall,
+          fontWeight: FontWeight.w600,
+        ),
+        behavior: SnackBarBehavior.floating,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
+          backgroundColor: c.primaryFill,
+          foregroundColor: c.onBrand,
           // Touch-target floor: 48px tall so every themed button clears the
           // WCAG 2.5.5 / Material guidance for primary pressables.
           minimumSize: const Size(0, 48),
@@ -156,9 +197,9 @@ class AppTokens {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: iconBtnFg,
+          foregroundColor: c.iconBtnFg,
           minimumSize: const Size(0, 48),
-          side: const BorderSide(color: border),
+          side: BorderSide(color: c.border),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
@@ -168,9 +209,12 @@ class AppTokens {
           ),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: c.primary),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: fieldBg,
+        fillColor: c.fieldBg,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
@@ -181,15 +225,15 @@ class AppTokens {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: focusRing, width: 1),
+          borderSide: BorderSide(color: c.focusRing, width: 1),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        hintStyle: const TextStyle(fontSize: AppTokens.fsSmall, color: muted),
-        labelStyle: const TextStyle(
+        hintStyle: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+        labelStyle: TextStyle(
           fontSize: AppTokens.fsSmall,
           fontWeight: FontWeight.w700,
-          color: Color(0xFF334155),
+          color: c.inkSoft,
         ),
       ),
     );

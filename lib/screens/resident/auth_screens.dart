@@ -1,6 +1,7 @@
 // Welcome + Login and Registration, drawn in the prototype's style.
-// No network calls happen until the user taps a button, so widget tests
-// and offline boots stay fast.
+// Login stays network-free until the user taps a button. The registration
+// screen loads the public barangay directory once when it opens (Phase A:
+// a resident must pick the barangay they are joining).
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
@@ -86,6 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Section stagger mirrors the resident home's entrance (SoftRise 60ms
     // steps), so the splash handoff lands on a choreographed page instead
     // of a flat block. The error box plays its rise whenever it mounts.
@@ -98,14 +100,14 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
           SoftRise(
             delay: 60.ms,
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Eyebrow('Welcome back'),
                 Text('Sign in', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('Track your barangay requests with ease.',
-                    style: TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
               ],
             ),
           ),
@@ -125,6 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _actions() {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -136,11 +139,11 @@ class _LoginScreenState extends State<LoginScreen> {
         Center(
           child: TextButton(
             onPressed: widget.onSwitch,
-            child: const Text("No account yet? Create one",
+            child: Text("No account yet? Create one",
                 style: TextStyle(
                     fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w700,
-                    color: AppTokens.primary)),
+                    color: c.primary)),
           ),
         ),
         const ServerAddressLink(),
@@ -155,10 +158,10 @@ class _LoginScreenState extends State<LoginScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: AppTokens.fsSmall,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF344255))),
+                color: AppColors.of(context).inkSoft)),
         const SizedBox(height: 7),
         input,
       ],
@@ -191,20 +194,21 @@ class _ErrorBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTokens.redSoft,
+        color: c.redSoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: AppTokens.red, size: 20),
+          Icon(Icons.error_outline, color: c.red, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(message,
-                style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.red)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
           ),
         ],
       ),
@@ -395,6 +399,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Same section stagger as the login form — both auth screens share the
     // resident home's entrance grammar.
     return ResponsiveAuthCard(
@@ -406,7 +411,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 20),
           SoftRise(
             delay: 60.ms,
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -415,7 +420,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     style: TextStyle(
                         fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('One account for all your document requests.',
-                    style: TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
               ],
             ),
           ),
@@ -456,11 +461,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 Center(
                   child: TextButton(
                     onPressed: widget.onSwitch,
-                    child: const Text('Already have an account? Sign in',
+                    child: Text('Already have an account? Sign in',
                         style: TextStyle(
                             fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w700,
-                            color: AppTokens.primary)),
+                            color: c.primary)),
                   ),
                 ),
               ],
@@ -479,10 +484,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF344255))),
+                  color: AppColors.of(context).inkSoft)),
           const SizedBox(height: 7),
           TextField(
             controller: controller,

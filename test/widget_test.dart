@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:barangay_flow/api/auth_session.dart';
 import 'package:barangay_flow/main.dart';
 import 'package:barangay_flow/screens/splash_screen.dart';
+import 'package:barangay_flow/theme/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,7 +16,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// cap is what guarantees the hand-off here; the 500ms exit fade follows.
 /// The app behind the splash is pre-mounted offstage once the session loads.
 Future<void> _boot(WidgetTester tester) async {
-  await tester.pumpWidget(const BarangayFlowApp());
+  // Defaults only — load() is main()'s job, and these tests care about the
+  // signed-out routing, not the stored text size.
+  await tester.pumpWidget(BarangayFlowApp(settings: AppSettings()));
   await tester.pump(); // first frame: splash paints
   await tester.pump(SplashScreen.maxDuration + const Duration(seconds: 1));
   await tester.pump(const Duration(milliseconds: 500)); // cross-fade

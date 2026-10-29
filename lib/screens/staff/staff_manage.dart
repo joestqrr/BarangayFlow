@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_settings.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -27,13 +29,14 @@ class _AdminOnly extends StatelessWidget {
   final String what;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Center(
       child: Container(
         margin: const EdgeInsets.all(38),
         padding:
             const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
@@ -43,18 +46,18 @@ class _AdminOnly extends StatelessWidget {
               width: 70,
               height: 70,
               decoration: BoxDecoration(
-                color: AppTokens.primarySoft,
+                color: c.primarySoft,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Icon(Icons.admin_panel_settings_outlined,
-                  size: 32, color: AppTokens.primary),
+              child: Icon(Icons.admin_panel_settings_outlined,
+                  size: 32, color: c.primary),
             ),
             const SizedBox(height: 16),
             const Text('Admin only',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text('Only administrators can manage $what.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: AppTokens.fsBody, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
           ],
         ),
       ),
@@ -177,25 +180,26 @@ class _ResidentsPageState extends State<ResidentsPage> {
   }
 
   Widget _row(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     final name = '${r['full_name'] ?? 'Unnamed'}';
     return GestureDetector(
       onTap: () =>
           widget.onNavigate('resident-detail', residentId: r['id'] as int),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppTokens.border)),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.border)),
         ),
         child: Row(
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: const Color(0xFFE3E0FF),
+              backgroundColor: c.primarySoft,
               child: Text(
                   name.split(' ').where((p) => p.isNotEmpty).map((p) => p[0]).take(2).join().toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: AppTokens.primaryDark)),
+                      color: c.primaryDark)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -206,16 +210,16 @@ class _ResidentsPageState extends State<ResidentsPage> {
                       style: const TextStyle(
                           fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   Text('${r['email'] ?? ''}',
-                      style: const TextStyle(
-                          fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.muted)),
                 ],
               ),
             ),
             Text('${r['contact_number'] ?? ''}',
                 style:
-                    const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                    TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
             const SizedBox(width: 8),
-            const Icon(Icons.chevron_right, color: Color(0xFF8A96A2)),
+            Icon(Icons.chevron_right, color: c.muted),
           ],
         ),
       ),
@@ -223,17 +227,18 @@ class _ResidentsPageState extends State<ResidentsPage> {
   }
 
   Widget _pager(_ResidentPage data) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppTokens.border)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: c.border)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text('Page ${data.page} of ${data.pages} \u00b7 ${data.total} total',
               style:
-                  const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                  TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
           Row(
             children: [
               OutlinedButton(
@@ -304,6 +309,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snap) {
@@ -360,11 +366,11 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                 title: 'Recent requests',
                 subtitle: 'Tap a row to open it for review',
                 child: reqs.isEmpty
-                    ? const Padding(
+                    ? Padding(
                         padding: EdgeInsets.all(20),
                         child: Text('No requests yet.',
                             style: TextStyle(
-                                fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                                fontSize: AppTokens.fsSmall, color: c.muted)),
                       )
                     : Column(
                         children: [
@@ -375,10 +381,10 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 18, vertical: 12),
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   border: Border(
                                       bottom: BorderSide(
-                                          color: AppTokens.border)),
+                                          color: c.border)),
                                 ),
                                 child: Row(
                                   children: [
@@ -389,24 +395,23 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                                         children: [
                                           Text(
                                               '${q['reference_number']}',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: AppTokens.fsSmall,
                                                   fontWeight:
                                                       FontWeight.w700,
-                                                  color: AppTokens
-                                                      .primaryDark)),
+                                                  color: c.primaryDark)),
                                           Text(
                                               '${q['document_type'] ?? '-'} \u00b7 ${shortDate('${q['updated_at'] ?? ''}')}',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: AppTokens.fsSmall,
-                                                  color: AppTokens.muted)),
+                                                  color: c.muted)),
                                         ],
                                       ),
                                     ),
                                     ApiStatusChip('${q['status']}'),
                                     const SizedBox(width: 8),
-                                    const Icon(Icons.chevron_right,
-                                        color: Color(0xFF8A96A2)),
+                                    Icon(Icons.chevron_right,
+                                        color: c.muted),
                                   ],
                                 ),
                               ),
@@ -421,14 +426,16 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
     );
   }
 
-  Widget _kv(String small, String strong) => SizedBox(
+  Widget _kv(String small, String strong) {
+    final c = AppColors.of(context);
+    return SizedBox(
         width: 220,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(small,
                 style:
-                    const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                    TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 4),
             Text(strong,
                 style: const TextStyle(
@@ -436,6 +443,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
           ],
         ),
       );
+  }
 }
 
 // ---------------- Documents ----------------
@@ -469,6 +477,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
       });
 
   Future<void> _dialog({Map<String, dynamic>? existing}) async {
+    final c = AppColors.of(context);
     final nameCtl = TextEditingController(text: '${existing?['name'] ?? ''}');
     final descCtl =
         TextEditingController(text: '${existing?['description'] ?? ''}');
@@ -517,8 +526,8 @@ class _DocumentsPageState extends State<DocumentsPage> {
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text(error!,
-                        style: const TextStyle(
-                            fontSize: AppTokens.fsSmall, color: AppTokens.red)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsSmall, color: c.red)),
                   ],
                 ],
               ),
@@ -601,6 +610,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           staffGutter(context), 24, staffGutter(context), 30),
@@ -654,9 +664,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 18, vertical: 14),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(
-                          bottom: BorderSide(color: AppTokens.border)),
+                          bottom: BorderSide(color: c.border)),
                     ),
                     child: Row(
                       children: [
@@ -664,12 +674,12 @@ class _DocumentsPageState extends State<DocumentsPage> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            color: AppTokens.primarySoft,
+                            color: c.primarySoft,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
+                          child: Icon(
                               Icons.verified_user_outlined,
-                              color: AppTokens.primary),
+                              color: c.primary),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -691,15 +701,15 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 7, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: AppTokens.orangeSoft,
+                                        color: c.orangeSoft,
                                         borderRadius:
                                             BorderRadius.circular(6),
                                       ),
-                                      child: const Text('Inactive',
+                                      child: Text('Inactive',
                                           style: TextStyle(
                                               fontSize: AppTokens.fsEyebrow,
                                               fontWeight: FontWeight.w700,
-                                              color: AppTokens.orange)),
+                                              color: c.orange)),
                                     ),
                                   ],
                                 ],
@@ -708,9 +718,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
                                   '${d['description'] ?? ''} \u00b7 Fee: ${d['fee_note'] ?? '-'}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: AppTokens.fsSmall,
-                                      color: AppTokens.muted)),
+                                      color: c.muted)),
                             ],
                           ),
                         ),
@@ -819,6 +829,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
   }
 
   Future<void> _create() async {
+    final c = AppColors.of(context);
     final emailCtl = TextEditingController();
     final passCtl = TextEditingController();
     String role = 'staff';
@@ -866,8 +877,8 @@ class _StaffManagePageState extends State<StaffManagePage> {
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!,
-                      style: const TextStyle(
-                          fontSize: AppTokens.fsSmall, color: AppTokens.red)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.red)),
                 ],
               ],
             ),
@@ -912,6 +923,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (!widget.isAdmin) return const _AdminOnly(what: 'staff accounts');
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -954,17 +966,17 @@ class _StaffManagePageState extends State<StaffManagePage> {
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 18, vertical: 12),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(
-                          bottom: BorderSide(color: AppTokens.border)),
+                          bottom: BorderSide(color: c.border)),
                     ),
                     child: Row(
                       children: [
-                        const CircleAvatar(
+                        CircleAvatar(
                           radius: 16,
-                          backgroundColor: Color(0xFFEDEDF7),
+                          backgroundColor: c.primarySoft,
                           child: Icon(Icons.person_outline,
-                              size: 18, color: AppTokens.primary),
+                              size: 18, color: c.primary),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -978,9 +990,9 @@ class _StaffManagePageState extends State<StaffManagePage> {
                                       fontWeight: FontWeight.w700)),
                               Text(
                                   'Created ${shortDate('${s['created_at'] ?? ''}')}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: AppTokens.fsSmall,
-                                      color: AppTokens.muted)),
+                                      color: c.muted)),
                             ],
                           ),
                         ),
@@ -989,10 +1001,10 @@ class _StaffManagePageState extends State<StaffManagePage> {
                               horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
                             color: s['is_active'] == false
-                                ? const Color(0xFFEFF1F4)
+                                ? c.fieldBg
                                 : s['role'] == 'admin'
-                                    ? AppTokens.greenSoft
-                                    : AppTokens.primarySoft,
+                                    ? c.greenSoft
+                                    : c.primarySoft,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Text(
@@ -1001,24 +1013,24 @@ class _StaffManagePageState extends State<StaffManagePage> {
                                   fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w700,
                                   color: s['is_active'] == false
-                                      ? AppTokens.muted
+                                      ? c.muted
                                       : s['role'] == 'admin'
-                                          ? AppTokens.green
-                                          : AppTokens.primaryDark)),
+                                          ? c.green
+                                          : c.primaryDark)),
                         ),
                         if (s['id'] == widget.currentUserId)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: AppTokens.primarySoft,
+                              color: c.primarySoft,
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            child: const Text('You',
+                            child: Text('You',
                                 style: TextStyle(
                                     fontSize: AppTokens.fsSmall,
                                     fontWeight: FontWeight.w700,
-                                    color: AppTokens.primaryDark)),
+                                    color: c.primaryDark)),
                           )
                         else
                           PopupMenuButton<String>(
@@ -1118,6 +1130,7 @@ class _AuditPageState extends State<AuditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (!widget.isAdmin) return const _AdminOnly(what: 'audit logs');
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -1173,10 +1186,10 @@ class _AuditPageState extends State<AuditPage> {
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 18, vertical: 12),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             border: Border(
                                 bottom:
-                                    BorderSide(color: AppTokens.border)),
+                                    BorderSide(color: c.border)),
                           ),
                           child: Row(
                             children: [
@@ -1184,11 +1197,11 @@ class _AuditPageState extends State<AuditPage> {
                                 width: 34,
                                 height: 34,
                                 decoration: BoxDecoration(
-                                  color: AppTokens.primarySoft,
+                                  color: c.primarySoft,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: const Icon(Icons.history,
-                                    color: AppTokens.primary,
+                                child: Icon(Icons.history,
+                                    color: c.primary,
                                     size: 20),
                               ),
                               const SizedBox(width: 11),
@@ -1204,14 +1217,14 @@ class _AuditPageState extends State<AuditPage> {
                                     Text(
                                         '${l['actor_email'] ?? 'system'} \u00b7 ${shortDate('${l['created_at'] ?? ''}')}'
                                         '${l['request_id'] != null ? ' \u00b7 request #${l['request_id']}' : ''}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                             fontSize: AppTokens.fsSmall,
-                                            color: AppTokens.muted)),
+                                            color: c.muted)),
                                     if ((l['details'] ?? '') != '')
                                       Text('${l['details']}',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                               fontSize: AppTokens.fsSmall,
-                                              color: AppTokens.muted)),
+                                              color: c.muted)),
                                   ],
                                 ),
                               ),
@@ -1220,9 +1233,9 @@ class _AuditPageState extends State<AuditPage> {
                         ),
                     Container(
                       padding: const EdgeInsets.all(16),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         border: Border(
-                            top: BorderSide(color: AppTokens.border)),
+                            top: BorderSide(color: c.border)),
                       ),
                       child: Row(
                         mainAxisAlignment:
@@ -1230,9 +1243,9 @@ class _AuditPageState extends State<AuditPage> {
                         children: [
                           Text(
                               'Page ${data.page} of ${data.pages}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: AppTokens.fsSmall,
-                                  color: AppTokens.muted)),
+                                  color: c.muted)),
                           Row(
                             children: [
                               OutlinedButton(
@@ -1314,6 +1327,7 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           staffGutter(context), 24, staffGutter(context), 30),
@@ -1321,11 +1335,11 @@ class _ReportsPageState extends State<ReportsPage> {
         children: [
           Row(
             children: [
-              const Text('Period:',
+              Text('Period:',
                   style: TextStyle(
                       fontSize: AppTokens.fsSmall,
                       fontWeight: FontWeight.w700,
-                      color: AppTokens.muted)),
+                      color: c.muted)),
               const SizedBox(width: 10),
               for (final d in [7, 30, 90])
                 Padding(
@@ -1374,6 +1388,7 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Widget _content(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     final byStatus =
         Map<String, dynamic>.from(r['by_status'] as Map? ?? {});
     final byType = Map<String, dynamic>.from(r['by_type'] as Map? ?? {});
@@ -1399,7 +1414,7 @@ class _ReportsPageState extends State<ReportsPage> {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
@@ -1409,8 +1424,8 @@ class _ReportsPageState extends State<ReportsPage> {
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.w800)),
                 Text(label,
-                    style: const TextStyle(
-                        fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall, color: c.muted)),
               ],
             ),
           ),
@@ -1456,8 +1471,10 @@ class _ReportsPageState extends State<ReportsPage> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Row(
                       children: [
+                        // Wide enough for the longest label ("Needs
+                        // Correction"); a narrower box ellipsises it.
                         SizedBox(
-                          width: 130,
+                          width: 158,
                           child: ApiStatusChip(s),
                         ),
                         const SizedBox(width: 12),
@@ -1470,8 +1487,8 @@ class _ReportsPageState extends State<ReportsPage> {
                                   .clamp(0.0, 1.0),
                               minHeight: 8,
                               backgroundColor:
-                                  const Color(0xFFEDF1F5),
-                              color: AppTokens.primary,
+                                  c.progressBg,
+                              color: c.primary,
                             ),
                           ),
                         ),
@@ -1500,11 +1517,11 @@ class _ReportsPageState extends State<ReportsPage> {
             child: Column(
               children: [
                 if (byType.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text('No requests in this period.',
                         style: TextStyle(
-                            fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsSmall, color: c.muted)),
                   )
                 else
                   for (final e in byType.entries)
@@ -1553,7 +1570,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           margin:
                               const EdgeInsets.only(right: 3),
                           decoration: BoxDecoration(
-                            color: AppTokens.primary,
+                            color: c.primary,
                             borderRadius: BorderRadius.circular(3),
                           ),
                         ),
@@ -1595,12 +1612,88 @@ class _StaffSettingsState extends State<StaffSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final session = widget.session;
+    final settings = AppSettingsScope.of(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
+          // The same two controls the resident Settings page offers. A staff
+          // member works at a desk all day; without this the only way into
+          // dark mode would be the operating system.
+          Panel(
+            title: 'Display',
+            subtitle: 'Applies instantly and is remembered on this device',
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Text size',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink)),
+                      ),
+                      Text(settings.textScaleLabel,
+                          style: TextStyle(
+                              fontSize: AppTokens.fsMeta,
+                              fontWeight: FontWeight.w600,
+                              color: c.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  // Capped, not stretched: a 900px-wide pill row reads as a
+                  // toolbar, not a 4-way choice.
+                  SizedBox(
+                    width: 380,
+                    child: SegmentedControl(
+                      labels: AppSettings.textScaleLabels,
+                      selected: settings.textScaleIndex,
+                      semanticsPrefix: 'text size',
+                      onSelect: settings.setTextScaleIndex,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Appearance',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink)),
+                      ),
+                      Text(['System', 'Light', 'Dark'][settings.themeMode.index],
+                          style: TextStyle(
+                              fontSize: AppTokens.fsMeta,
+                              fontWeight: FontWeight.w600,
+                              color: c.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: 380,
+                    child: SegmentedControl(
+                      labels: const ['System', 'Light', 'Dark'],
+                      selected: settings.themeMode.index,
+                      semanticsPrefix: 'appearance',
+                      // Origin-aware, same as resident Settings: the wipe
+                      // starts at the pill that was clicked.
+                      onSelectAt: (i, origin) => settings
+                          .setThemeMode(ThemeMode.values[i], origin: origin),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Panel(
             title: 'Signed-in account',
             subtitle: 'Session managed by the API (JWT, 12h expiry)',
@@ -1613,8 +1706,8 @@ class _StaffSettingsState extends State<StaffSettings> {
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w700)),
                   Text('Role: ${session.role}',
-                      style: const TextStyle(
-                          fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.muted)),
                   const SizedBox(height: 16),
                   FlowButton(
                     label: 'Sign out',
@@ -1643,11 +1736,11 @@ class _StaffSettingsState extends State<StaffSettings> {
                     );
                   }
                   if (snap.hasError || !snap.hasData) {
-                    return const Padding(
+                    return Padding(
                       padding: EdgeInsets.all(20),
                       child: Text('Could not load settings.',
                           style: TextStyle(
-                              fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                              fontSize: AppTokens.fsSmall, color: c.muted)),
                     );
                   }
                   final s = snap.data!;
@@ -1659,9 +1752,9 @@ class _StaffSettingsState extends State<StaffSettings> {
                               MainAxisAlignment.spaceBetween,
                           children: [
                             Text(k,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: AppTokens.fsSmall,
-                                    color: AppTokens.muted)),
+                                    color: c.muted)),
                             Text(v,
                                 style: const TextStyle(
                                     fontSize: AppTokens.fsSmall,

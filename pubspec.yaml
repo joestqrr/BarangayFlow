@@ -51,8 +51,14 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  integration_test:
-    sdk: flutter
+  # NOTE: `integration_test` was here as a leftover from the template and has
+  # been removed — there is no integration_test/ directory and nothing imports
+  # it. It is not harmless: its Android plugin lands in the generated
+  # GeneratedPluginRegistrant, and the release AAR for it is not on the release
+  # classpath, so `flutter build apk --release` failed with
+  # "package dev.flutter.plugins.integration_test does not exist".
+  # Re-add it only together with an integration_test/ suite, and expect to fix
+  # the release build again if you do.
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

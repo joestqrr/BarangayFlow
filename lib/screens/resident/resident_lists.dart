@@ -10,11 +10,13 @@ import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import '../../widgets/figma_motion.dart';
 import '../../widgets/phone_shell.dart';
+import '../../widgets/pull_refresh.dart';
 import '../../widgets/status_timeline.dart';
 import 'resident_app.dart';
 
@@ -153,6 +155,7 @@ class _RequestListScreenState extends State<RequestListScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       children: [
         MobileHeader(
@@ -164,8 +167,12 @@ class _RequestListScreenState extends State<RequestListScreen>
           // replay), never the quiet live-poll — an explicit pull should
           // feel explicit. Awaiting the new future keeps the spinner up
           // until the data actually lands.
-          child: RefreshIndicator(
+          child: BrandRefreshIndicator(
             onRefresh: () async {
+              // Explicit pull = ask the server again; _reload alone would be
+              // answered from the page cache and the indicator would flash
+              // for a single frame.
+              invalidateApiCache('/api/requests');
               _reload();
               await _future;
             },
@@ -217,13 +224,15 @@ class _RequestListScreenState extends State<RequestListScreen>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 13, vertical: 8),
                             decoration: BoxDecoration(
-                              color: filter == f ? AppTokens.primary : AppTokens.chipBg,
+                              // primaryFill: the lit pill carries white text,
+                              // and dark mode's primary is too light for it.
+                              color: filter == f ? c.primaryFill : c.chipBg,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(f,
                                 style: TextStyle(
                                     fontSize: AppTokens.fsMeta,
-                                    color: filter == f ? Colors.white : AppTokens.muted,
+                                    color: filter == f ? c.onBrand : c.muted,
                                     fontWeight: FontWeight.w700)),
                           ),
                         ),
@@ -306,6 +315,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _card(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     return Pressable(
       scale: 0.98,
       onTap: () => widget.onNavigate('detail', requestId: r['id'] as int),
@@ -313,7 +323,7 @@ class _RequestListScreenState extends State<RequestListScreen>
         margin: const EdgeInsets.only(bottom: 11),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           boxShadow: AppTokens.shadowSm,
         ),
@@ -328,30 +338,30 @@ class _RequestListScreenState extends State<RequestListScreen>
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: AppTokens.primarySoft,
+                    color: c.primarySoft,
                     borderRadius: BorderRadius.circular(13),
                   ),
-                  child: const Icon(Icons.description_outlined, color: AppTokens.primary, size: 20),
+                  child: Icon(Icons.description_outlined, color: c.primary, size: 20),
                 ),
                 ApiStatusChip('${r['status']}'),
               ],
             ),
             const SizedBox(height: 10),
             Text('${r['document_type']}',
-                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.ink)),
             const SizedBox(height: 3),
             Text('${r['reference_number']}',
-                style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 11),
             Container(
-              padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppTokens.border))),
+              padding: EdgeInsets.only(top: 10),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Updated ${_short('${r['updated_at'] ?? ''}')}',
-                      style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
-                  const Icon(Icons.chevron_right, size: 18, color: AppTokens.muted),
+                      style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  Icon(Icons.chevron_right, size: 18, color: c.muted),
                 ],
               ),
             ),
@@ -362,21 +372,22 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _pager(_Page data) {
+    final c = AppColors.of(context);
     final canBack = data.page > 1;
     final canNext = data.page < data.pages;
     return Container(
       margin: const EdgeInsets.only(top: 3),
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text('Page ${data.page} of ${data.pages} · ${data.total} total',
-              style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           Row(
             children: [
               _pageButton(Icons.chevron_left, 'Previous page',
@@ -392,6 +403,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _pageButton(IconData icon, String tooltip, VoidCallback? onTap) {
+    final c = AppColors.of(context);
     final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
@@ -408,15 +420,15 @@ class _RequestListScreenState extends State<RequestListScreen>
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: enabled ? AppTokens.primarySoft : AppTokens.fieldBg,
+            color: enabled ? c.primarySoft : c.fieldBg,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(
             icon,
             size: 19,
             color: enabled
-                ? AppTokens.primary
-                : AppTokens.muted.withValues(alpha: 0.4),
+                ? c.primary
+                : c.muted.withValues(alpha: 0.4),
           ),
         ),
         ),
@@ -431,7 +443,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   bool get _showsDrafts => page == 1 && filter == 'All' && search.isEmpty;
 
   Widget _draftCards() {
-    if (!_showsDrafts) return const SizedBox.shrink();
+    if (!_showsDrafts) return SizedBox.shrink();
     final drafts = widget.sync.drafts;
     if (drafts.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -446,6 +458,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _draftCard(RequestDraft d) {
+    final c = AppColors.of(context);
     final failed = d.state == DraftState.failed;
     return Pressable(
       scale: 0.98,
@@ -454,10 +467,10 @@ class _RequestListScreenState extends State<RequestListScreen>
         margin: const EdgeInsets.only(bottom: 11),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           border: Border.all(
-              color: failed ? const Color(0x66BE123C) : const Color(0x66C2410C)),
+              color: (failed ? c.red : c.orange).withValues(alpha: 0.40)),
           boxShadow: AppTokens.shadowSm,
         ),
         child: Column(
@@ -471,14 +484,14 @@ class _RequestListScreenState extends State<RequestListScreen>
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: failed ? AppTokens.redSoft : AppTokens.orangeSoft,
+                    color: failed ? c.redSoft : c.orangeSoft,
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: Icon(
                       failed
                           ? Icons.error_outline
                           : Icons.cloud_upload_outlined,
-                      color: failed ? AppTokens.red : AppTokens.orange,
+                      color: failed ? c.red : c.orange,
                       size: 20),
                 ),
                 ApiStatusChip(d.statusLabel),
@@ -486,23 +499,23 @@ class _RequestListScreenState extends State<RequestListScreen>
             ),
             const SizedBox(height: 10),
             Text(d.docName,
-                style: const TextStyle(
-                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.ink)),
             const SizedBox(height: 3),
             Text(d.localRef,
-                style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             if (failed && (d.error ?? '').isNotEmpty) ...[
               const SizedBox(height: 7),
               Text('${d.error}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.red, height: 1.5)),
+                  style: TextStyle(fontSize: AppTokens.fsMeta, color: c.red, height: 1.5)),
             ],
             const SizedBox(height: 11),
             Container(
               padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: AppTokens.border))),
+              decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border))),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -510,8 +523,8 @@ class _RequestListScreenState extends State<RequestListScreen>
                       failed
                           ? 'Saved ${_shortStamp(d.createdAt)} · needs attention'
                           : 'Saved ${_shortStamp(d.createdAt)} · not sent yet',
-                      style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
-                  const Icon(Icons.chevron_right, size: 18, color: AppTokens.muted),
+                      style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  Icon(Icons.chevron_right, size: 18, color: c.muted),
                 ],
               ),
             ),
@@ -565,20 +578,21 @@ class _OfflineNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppTokens.fieldBg,
+        color: c.fieldBg,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.cloud_off_outlined, size: 18, color: AppTokens.muted),
+          Icon(Icons.cloud_off_outlined, size: 18, color: c.muted),
           SizedBox(width: 9),
           Expanded(
             child: Text(
               'Couldn’t refresh sent requests. Your saved requests above are safe.',
-              style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5),
             ),
           ),
         ],
@@ -612,6 +626,7 @@ class PendingRequestScreen extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
+    final c = AppColors.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -622,7 +637,7 @@ class PendingRequestScreen extends StatelessWidget {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete', style: TextStyle(color: AppTokens.red))),
+              child: Text('Delete', style: TextStyle(color: c.red))),
         ],
       ),
     );
@@ -633,22 +648,23 @@ class PendingRequestScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final draft = sync.draftById(draftId);
     return Column(
       children: [
         FloatingBackHeader(onBack: () => onNavigate('requests')),
         Expanded(
           child: draft == null
-              ? _sentElsewhere()
+              ? _sentElsewhere(c)
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
                   child: Column(
                     children: [
-                      SoftRise(child: _summary(draft)),
+                      SoftRise(child: _summary(c, draft)),
                       const SizedBox(height: 12),
-                      SoftRise(delay: 80.ms, child: _status(draft)),
+                      SoftRise(delay: 80.ms, child: _status(c, draft)),
                       const SizedBox(height: 12),
-                      SoftRise(delay: 120.ms, child: _explainer()),
+                      SoftRise(delay: 120.ms, child: _explainer(c)),
                       const SizedBox(height: 14),
                       if (draft.state == DraftState.queued)
                         SoftRise(
@@ -698,13 +714,13 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _summary(RequestDraft d) {
+  Widget _summary(AppColors c, RequestDraft d) {
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
         boxShadow: AppTokens.shadowSm,
       ),
       child: Column(
@@ -732,28 +748,28 @@ class PendingRequestScreen extends StatelessWidget {
           ),
           Container(
               height: 1,
-              color: AppTokens.border,
-              margin: const EdgeInsets.symmetric(vertical: 7)),
-          const Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+              color: c.border,
+              margin: EdgeInsets.symmetric(vertical: 7)),
+          Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(d.docName,
               style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 5),
-          const Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+          SizedBox(height: 5),
+          Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(d.purpose,
               style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           if (d.requestType != null && d.requestType!.isNotEmpty) ...[
             const SizedBox(height: 5),
-            const Text('Request type',
-                style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+            Text('Request type',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 5),
             Text(d.requestType!,
                 style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           ],
           const SizedBox(height: 5),
-          const Text('Saved on this device',
-              style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+          Text('Saved on this device',
+              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(formatTimelineStamp(d.createdAt),
               style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
@@ -762,19 +778,19 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _status(RequestDraft d) {
+  Widget _status(AppColors c, RequestDraft d) {
     final failed = d.state == DraftState.failed;
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: failed ? AppTokens.redSoft : AppTokens.orangeSoft,
+        color: failed ? c.redSoft : c.orangeSoft,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(failed ? Icons.error_outline : Icons.cloud_off_outlined,
-              size: 20, color: failed ? AppTokens.red : AppTokens.orange),
+              size: 20, color: failed ? c.red : c.orange),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -787,7 +803,7 @@ class PendingRequestScreen extends StatelessWidget {
                     style: TextStyle(
                         fontSize: AppTokens.fsSmall,
                         fontWeight: FontWeight.w700,
-                        color: failed ? AppTokens.red : AppTokens.bannerFg)),
+                        color: failed ? c.red : c.bannerFg)),
                 const SizedBox(height: 3),
                 Text(
                     failed
@@ -796,7 +812,7 @@ class PendingRequestScreen extends StatelessWidget {
                     style: TextStyle(
                         fontSize: AppTokens.fsSmall,
                         height: 1.6,
-                        color: failed ? AppTokens.red : AppTokens.bannerSub)),
+                        color: failed ? c.red : c.bannerSub)),
               ],
             ),
           ),
@@ -805,22 +821,22 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _explainer() {
+  Widget _explainer(AppColors c) {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppTokens.primarySoft,
+        color: c.primarySoft,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: AppTokens.primaryDark, size: 20),
+          Icon(Icons.info_outline, color: c.primaryDark, size: 20),
           SizedBox(width: 9),
           Expanded(
             child: Text(
               'This hasn’t reached the barangay office yet, so it isn’t in the staff queue. You’ll get a BF- reference number once it is sent.',
-              style: TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF514F80), height: 1.6),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6),
             ),
           ),
         ],
@@ -828,7 +844,7 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _sentElsewhere() {
+  Widget _sentElsewhere(AppColors c) {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Center(
@@ -839,19 +855,19 @@ class PendingRequestScreen extends StatelessWidget {
               width: 62,
               height: 62,
               decoration: BoxDecoration(
-                  color: AppTokens.greenSoft,
+                  color: c.greenSoft,
                   borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.task_alt, size: 30, color: AppTokens.green),
+              child: Icon(Icons.task_alt, size: 30, color: c.green),
             ),
             const SizedBox(height: 12),
             const Text('This request is no longer saved here',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            const Text(
+            Text(
                 'It was either sent to the barangay office or deleted. Check My Requests for its current status.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.6)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6)),
             const SizedBox(height: 14),
             FlowButton(
                 label: 'Open My Requests',
@@ -935,6 +951,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
   }
 
   Future<void> _cancel() async {
+    final c = AppColors.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -944,7 +961,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Cancel request', style: TextStyle(color: AppTokens.red))),
+              child: Text('Cancel request', style: TextStyle(color: c.red))),
         ],
       ),
     );
@@ -1084,6 +1101,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
   }
 
   Widget _content(_Detail d) {
+    final c = AppColors.of(context);
     final req = d.detail;
     final history = d.history;
     final nodes = buildTimelineNodes(req, history);
@@ -1097,9 +1115,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               padding: const EdgeInsets.all(17),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                border: Border.all(color: const Color(0xCCE8E7E2)),
+                border: Border.all(color: c.borderSoft),
                 boxShadow: AppTokens.shadowSm,
               ),
               child: Column(
@@ -1112,10 +1130,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Eyebrow('Reference number'),
-                            const SizedBox(height: 3),
+                            Eyebrow('Reference number'),
+                            SizedBox(height: 3),
                             Text('${req['reference_number']}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.36)),
                           ],
                         ),
@@ -1123,13 +1141,13 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                       ApiStatusChip('${req['status']}'),
                     ],
                   ),
-                  Container(height: 1, color: AppTokens.border, margin: const EdgeInsets.symmetric(vertical: 7)),
-                  const Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                  Container(height: 1, color: c.border, margin: EdgeInsets.symmetric(vertical: 7)),
+                  Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                   const SizedBox(height: 5),
                   Text('${req['document_type']}',
                       style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 5),
-                  const Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                  SizedBox(height: 5),
+                  Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                   const SizedBox(height: 5),
                   Text('${req['purpose']}',
                       style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
@@ -1138,15 +1156,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                          color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(12)),
+                          color: c.primarySoft, borderRadius: BorderRadius.circular(12)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Staff remarks',
+                          Text('Staff remarks',
                               style: TextStyle(
-                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.primaryDark)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.primaryDark)),
                           Text('${req['staff_remarks']}',
-                              style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.primaryDark)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.primaryDark)),
                         ],
                       ),
                     ),
@@ -1156,15 +1174,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                          color: AppTokens.greenSoft, borderRadius: BorderRadius.circular(12)),
+                          color: c.greenSoft, borderRadius: BorderRadius.circular(12)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Pickup instructions',
+                          Text('Pickup instructions',
                               style: TextStyle(
-                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: AppTokens.green)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.green)),
                           Text('${req['pickup_instructions']}',
-                              style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.green)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.green)),
                         ],
                       ),
                     ),
@@ -1182,9 +1200,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               padding: const EdgeInsets.fromLTRB(17, 17, 17, 17),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                border: Border.all(color: const Color(0xCCE8E7E2)),
+                border: Border.all(color: c.borderSoft),
                 boxShadow: AppTokens.shadowSm,
               ),
               child: Column(
@@ -1193,7 +1211,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                   const SectionHeading(title: 'Request timeline', subtitle: 'Track every status change'),
                   const SizedBox(height: 6),
                   if (nodes.isEmpty)
-                    const Text('No history yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted))
+                    Text('No history yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted))
                   else
                     for (int i = 0; i < nodes.length; i++)
                       TimelineNodeRow(nodes[i], i == nodes.length - 1),
@@ -1205,15 +1223,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           SoftRise(delay: 120.ms, child: _attachments(req)),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-            child: const Row(
+            padding: EdgeInsets.all(13),
+            decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+            child: Row(
               children: [
-                Icon(Icons.notifications_active, color: AppTokens.primaryDark, size: 20),
+                Icon(Icons.notifications_active, color: c.primaryDark, size: 20),
                 SizedBox(width: 9),
                 Expanded(
                   child: Text('We’ll send you an alert here as soon as your request moves forward.',
-                      style: TextStyle(fontSize: AppTokens.fsSmall, color: Color(0xFF514F80), height: 1.6)),
+                      style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6)),
                 ),
               ],
             ),
@@ -1233,14 +1251,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
 
 
   Widget _attachments(Map<String, dynamic> req) {
+    final c = AppColors.of(context);
     final atts = List<Map<String, dynamic>>.from((req['attachments'] as List?) ?? []);
     final canAdd = _uploadable.contains(req['status']);
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
         boxShadow: AppTokens.shadowSm,
       ),
       child: Column(
@@ -1264,15 +1283,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                               horizontal: 4, vertical: 13),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
-                            children: const [
+                            children: [
                               Icon(Icons.upload_file,
-                                  size: 18, color: AppTokens.primary),
+                                  size: 18, color: c.primary),
                               SizedBox(width: 4),
                               Text('Add file',
                                   style: TextStyle(
                                       fontSize: AppTokens.fsSmall,
                                       fontWeight: FontWeight.w700,
-                                      color: AppTokens.primary)),
+                                      color: c.primary)),
                             ],
                           ),
                         ),
@@ -1280,9 +1299,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
             ],
           ),
           if (atts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('No files attached yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('No files attached yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
             )
           else
             for (final a in atts)
@@ -1295,8 +1314,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                       height: 34,
                       decoration: BoxDecoration(
                         color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                            ? AppTokens.redSoft
-                            : AppTokens.primarySoft,
+                            ? c.redSoft
+                            : c.primarySoft,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
@@ -1304,8 +1323,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                               ? Icons.picture_as_pdf_outlined
                               : Icons.image_outlined,
                           color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                              ? AppTokens.red
-                              : AppTokens.primary,
+                              ? c.red
+                              : c.primary,
                           size: 20),
                     ),
                     const SizedBox(width: 10),
@@ -1317,14 +1336,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                               style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                           Text(
                               '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
-                              style: const TextStyle(fontSize: AppTokens.fsMeta, color: AppTokens.muted)),
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                         ],
                       ),
                     ),
                     IconButton(
                       tooltip: 'Download',
                       onPressed: () => _download(a),
-                      icon: const Icon(Icons.download_outlined, color: AppTokens.primary),
+                      icon: Icon(Icons.download_outlined, color: c.primary),
                     ),
                   ],
                 ),
@@ -1508,6 +1527,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Widget _row(Map<String, dynamic> n) {
+    final c = AppColors.of(context);
     final unread = n['is_read'] != true;
     final completed = ('${n['title']}'.toLowerCase().contains('complet') ||
         '${n['body']}'.toLowerCase().contains('complet'));
@@ -1519,7 +1539,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           boxShadow: AppTokens.shadowSm,
         ),
@@ -1532,11 +1552,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: completed ? AppTokens.greenSoft : AppTokens.primarySoft,
+                    color: completed ? c.greenSoft : c.primarySoft,
                     borderRadius: BorderRadius.circular(15),
                   ),
                   child: Icon(completed ? Icons.task_alt : Icons.manage_search,
-                      color: completed ? AppTokens.green : AppTokens.primary, size: 22),
+                      color: completed ? c.green : c.primary, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1548,11 +1568,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       Padding(
                         padding: const EdgeInsets.only(top: 3, bottom: 3, right: 10),
                         child: Text('${n['body']}',
-                            style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted, height: 1.5)),
+                            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5)),
                       ),
                       if (when.isNotEmpty)
                         Text(when,
-                            style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                            style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                     ],
                   ),
                 ),
@@ -1563,7 +1583,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 right: 0,
                 top: 2,
                 child: Container(
-                    width: 7, height: 7, decoration: const BoxDecoration(color: AppTokens.accent, shape: BoxShape.circle)),
+                    width: 7, height: 7, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
               ),
           ],
         ),
@@ -1590,6 +1610,7 @@ class ProfileScreen extends StatelessWidget {
   /// Edit the resident's own profile via PUT /api/auth/me. Email/role are
   /// not editable here (the API rejects them), so neither is offered.
   Future<void> _editProfile(BuildContext context) async {
+    final c = AppColors.of(context);
     final nameCtl =
         TextEditingController(text: '${session.profile?['full_name'] ?? ''}');
     final addrCtl =
@@ -1630,7 +1651,7 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(error!,
                       style:
-                          const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.red)),
+                          TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
                 ],
               ],
             ),
@@ -1682,6 +1703,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       children: [
         const MobileHeader(title: 'Profile'),
@@ -1700,14 +1722,14 @@ class ProfileScreen extends StatelessWidget {
                           width: 66,
                           height: 66,
                           decoration: BoxDecoration(
-                            color: AppTokens.primarySoft,
+                            color: c.primarySoft,
                             borderRadius: BorderRadius.circular(22),
                             boxShadow: AppTokens.shadowSm,
                           ),
                           alignment: Alignment.center,
                           child: Text(_initials(),
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800, color: c.primaryDark)),
                         ),
                         const SizedBox(height: 9),
                         Text(_name,
@@ -1716,7 +1738,7 @@ class ProfileScreen extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 2, bottom: 13),
                           child: Text(_email,
-                              style: const TextStyle(fontSize: AppTokens.fsSmall, color: AppTokens.muted)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                         ),
                         FlowButton(label: 'Edit profile', secondary: true, icon: Icons.edit, onTap: () => _editProfile(context)),
                       ],
@@ -1729,15 +1751,15 @@ class ProfileScreen extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 15),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                       boxShadow: AppTokens.shadowSm,
                     ),
                     child: Column(
                       children: [
-                        _infoRow(Icons.home_outlined, 'Address', '${session.profile?['address'] ?? '-'}'),
-                        Container(height: 1, color: AppTokens.border),
-                        _infoRow(Icons.phone_outlined, 'Contact number',
+                        _infoRow(c, Icons.home_outlined, 'Address', '${session.profile?['address'] ?? '-'}'),
+                        Container(height: 1, color: c.border),
+                        _infoRow(c, Icons.phone_outlined, 'Contact number',
                             '${session.profile?['contact_number'] ?? '-'}'),
                       ],
                     ),
@@ -1750,13 +1772,16 @@ class ProfileScreen extends StatelessWidget {
                     margin: const EdgeInsets.only(top: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                       boxShadow: AppTokens.shadowSm,
                     ),
                     child: Column(
                       children: [
-                        _settingRow(Icons.logout, 'Log out', danger: true,
+                        _settingRow(c, Icons.settings_outlined, 'Settings',
+                            onTap: () => onNavigate('settings')),
+                        Container(height: 1, color: c.border),
+                        _settingRow(c, Icons.logout, 'Log out', danger: true,
                             onTap: () => session.signOut()),
                       ],
                     ),
@@ -1770,17 +1795,17 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _infoRow(IconData icon, String small, String strong) => Padding(
+  Widget _infoRow(AppColors c, IconData icon, String small, String strong) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(
           children: [
-            Icon(icon, color: AppTokens.primary, size: 22),
+            Icon(icon, color: c.primary, size: 22),
             const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(small, style: const TextStyle(fontSize: AppTokens.fsEyebrow, color: AppTokens.muted)),
+                  Text(small, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                   const SizedBox(height: 2),
                   Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                 ],
@@ -1790,21 +1815,26 @@ class ProfileScreen extends StatelessWidget {
         ),
       );
 
-  Widget _settingRow(IconData icon, String label, {bool danger = false, VoidCallback? onTap}) {
-    final color = danger ? AppTokens.red : AppTokens.iconBtnFg;
+  Widget _settingRow(AppColors c, IconData icon, String label, {bool danger = false, VoidCallback? onTap}) {
+    final color = danger ? c.red : c.iconBtnFg;
     return Pressable(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(label, style: TextStyle(fontSize: AppTokens.fsSmall, color: color, fontWeight: FontWeight.w500)),
-            ),
-            Icon(Icons.chevron_right, color: danger ? AppTokens.red : AppTokens.muted, size: 20),
-          ],
+      child: SizedBox(
+        // Stretch to the card's full width so the empty space between the
+        // label and the chevron is part of the row's tap target.
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+          child: Row(
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(label, style: TextStyle(fontSize: AppTokens.fsSmall, color: color, fontWeight: FontWeight.w500)),
+              ),
+              Icon(Icons.chevron_right, color: danger ? c.red : c.muted, size: 20),
+            ],
+          ),
         ),
       ),
     );

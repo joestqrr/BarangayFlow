@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../offline/offline_sync.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 
 class SyncBanner extends StatelessWidget {
@@ -28,6 +29,7 @@ class SyncBanner extends StatelessWidget {
   }
 
   Widget _strip(BuildContext context, int pending, int failed) {
+    final c = AppColors.of(context);
     final purelyFailed = pending == 0 && failed > 0;
     final title = purelyFailed
         ? (failed == 1
@@ -52,19 +54,19 @@ class SyncBanner extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        decoration: const BoxDecoration(
-          color: AppTokens.orangeSoft,
-          border: Border(top: BorderSide(color: Color(0x33C2410C))),
+        decoration: BoxDecoration(
+          color: c.orangeSoft,
+          border: Border(top: BorderSide(color: c.orange.withValues(alpha: 0.2))),
         ),
         child: Row(
           children: [
             if (sync.isSyncing)
-              const SizedBox(
+              SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppTokens.orange,
+                  color: c.orange,
                 ),
               )
             else
@@ -75,7 +77,7 @@ class SyncBanner extends StatelessWidget {
                         ? Icons.error_outline
                         : Icons.cloud_off_outlined),
                 size: 20,
-                color: purelyFailed ? AppTokens.red : AppTokens.orange,
+                color: purelyFailed ? c.red : c.orange,
               ),
             const SizedBox(width: 10),
             Expanded(
@@ -90,7 +92,7 @@ class SyncBanner extends StatelessWidget {
                     style: TextStyle(
                       fontSize: AppTokens.fsSmall,
                       fontWeight: FontWeight.w700,
-                      color: purelyFailed ? AppTokens.red : AppTokens.bannerFg,
+                      color: purelyFailed ? c.red : c.bannerFg,
                     ),
                   ),
                   const SizedBox(height: 1),
@@ -98,9 +100,9 @@ class SyncBanner extends StatelessWidget {
                     sync.isSyncing ? 'Sending…' : subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: AppTokens.fsMeta,
-                      color: AppTokens.bannerSub,
+                      color: c.bannerSub,
                       height: 1.4,
                     ),
                   ),
@@ -108,7 +110,7 @@ class SyncBanner extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, size: 18, color: AppTokens.bannerSub),
+            Icon(Icons.chevron_right, size: 18, color: c.bannerSub),
           ],
         ),
       ),
