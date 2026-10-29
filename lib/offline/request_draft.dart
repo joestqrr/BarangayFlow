@@ -19,6 +19,7 @@ class RequestDraft {
     required this.purpose,
     required this.createdAt,
     this.requestType,
+    this.formData = const {},
     this.state = DraftState.queued,
     this.error,
   });
@@ -31,6 +32,10 @@ class RequestDraft {
   final String docName;
   final String purpose;
   final String? requestType;
+
+  /// Answers to the published version's form fields, keyed by schema field
+  /// key. Empty for a type whose schema asks nothing extra (Phase A shape).
+  final Map<String, dynamic> formData;
   final DateTime createdAt;
   final DraftState state;
 
@@ -54,6 +59,7 @@ class RequestDraft {
         'purpose': purpose,
         if (requestType != null && requestType!.isNotEmpty)
           'request_type': requestType,
+        if (formData.isNotEmpty) 'form_data': formData,
         'client_token': clientToken,
       };
 
@@ -65,6 +71,7 @@ class RequestDraft {
       docName: docName,
       purpose: purpose,
       requestType: requestType,
+      formData: formData,
       createdAt: createdAt,
       state: state ?? this.state,
       error: clearError ? null : (error ?? this.error),
@@ -78,6 +85,7 @@ class RequestDraft {
         'doc_name': docName,
         'purpose': purpose,
         'request_type': requestType,
+        'form_data': formData,
         'created_at': createdAt.toIso8601String(),
         'state': state.name,
         'error': error,
@@ -89,6 +97,14 @@ class RequestDraft {
     final stateName = '${json['state'] ?? 'queued'}';
     final rawType = json['request_type'];
     final rawError = json['error'];
+    final rawForm = json['form_data'];
+    final formData = <String, dynamic>{};
+    if (rawForm is Map) {
+      rawForm.forEach((k, v) {
+        final key = '$k';
+        if (key.isNotEmpty) formData[key] = v;
+      });
+    }
     return RequestDraft(
       id: '${json['id'] ?? ''}',
       userId: (json['user_id'] as num?)?.toInt() ?? 0,
@@ -97,6 +113,7 @@ class RequestDraft {
       purpose: '${json['purpose'] ?? ''}',
       requestType:
           rawType is String && rawType.trim().isNotEmpty ? rawType : null,
+      formData: formData,
       createdAt:
           DateTime.tryParse('${json['created_at'] ?? ''}') ?? DateTime.now(),
       state: stateName == DraftState.failed.name

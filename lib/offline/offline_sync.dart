@@ -135,6 +135,7 @@ class OfflineSync extends ChangeNotifier {
     required String docName,
     required String purpose,
     String? requestType,
+    Map<String, dynamic> formData = const {},
   }) async {
     final draftId = RequestDraft.newId();
 
@@ -145,6 +146,7 @@ class OfflineSync extends ChangeNotifier {
         docName: docName,
         purpose: purpose,
         requestType: requestType,
+        formData: formData,
       );
       return SubmitOutcome.queued(draft);
     }
@@ -169,6 +171,7 @@ class OfflineSync extends ChangeNotifier {
         'purpose': purpose,
         if (requestType != null && requestType.isNotEmpty)
           'request_type': requestType,
+        if (formData.isNotEmpty) 'form_data': formData,
         'client_token': 'draft-$draftId',
       }).timeout(_requestTimeout);
       _failedAt = null;
@@ -295,6 +298,7 @@ class OfflineSync extends ChangeNotifier {
     required String docName,
     required String purpose,
     String? requestType,
+    Map<String, dynamic> formData = const {},
   }) async {
     final draft = RequestDraft(
       id: id ?? RequestDraft.newId(),
@@ -303,6 +307,7 @@ class OfflineSync extends ChangeNotifier {
       docName: docName.trim().isEmpty ? 'Document' : docName,
       purpose: purpose,
       requestType: requestType,
+      formData: formData,
       createdAt: DateTime.now(),
     );
     _drafts = [..._drafts, draft];

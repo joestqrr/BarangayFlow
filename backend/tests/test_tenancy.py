@@ -96,7 +96,18 @@ def test_document_type_catalog_is_scoped(client, db):
         json={"fee_note": "Hijacked"},
     )
     assert patched.status_code == 404
-    assert db.get(type(doc_b), doc_b.id).fee_note != "Hijacked"
+    # Nothing on B's side changed: no new draft, published terms untouched.
+    from models import DocumentType, DocumentTypeVersion
+
+    db.expire_all()
+    fresh = db.get(DocumentType, doc_b.id)
+    assert fresh.published_version.fee_note != "Hijacked"
+    assert (
+        db.query(DocumentTypeVersion)
+        .filter_by(document_type_id=doc_b.id, status="draft")
+        .count()
+        == 0
+    )
 
     # Both barangays may use the same name (per-tenant uniqueness).
     same = client.post(

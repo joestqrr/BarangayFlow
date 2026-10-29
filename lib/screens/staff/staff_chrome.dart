@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../api/workflow.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
@@ -672,7 +673,8 @@ class _StaffTableState extends State<StaffTable> {
                           flex: 3,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                            child: ApiStatusChip('${widget.rows[i]['status']}'),
+                            child: ApiStatusChip('${widget.rows[i]['status']}',
+                                label: statusLabelOf(widget.rows[i])),
                           ),
                         ),
                         Expanded(

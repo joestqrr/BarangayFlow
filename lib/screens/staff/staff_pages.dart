@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
+import '../../api/workflow.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
@@ -336,7 +337,19 @@ class _Overview {
 }
 
 // ── Requests queue ────────────────────────────────────────
-const _queueFilters = ['All', 'Submitted', 'Under Review', 'Processing', 'Ready', 'Completed', 'Cancelled', 'Needs Correction', 'Rejected'];
+// Canonical keys, never display strings (Phase C): a chip prints the
+// barangay's label but always filters by the key the API stores.
+const _queueFilters = [
+  'All',
+  'Submitted',
+  'Under Review',
+  'Processing',
+  'Ready for Pickup',
+  'Completed',
+  'Cancelled',
+  'Needs Correction',
+  'Rejected',
+];
 
 class StaffRequestsPage extends StatefulWidget {
   const StaffRequestsPage({super.key, required this.api, required this.onNavigate});
@@ -353,15 +366,19 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
   int? docTypeId;
   String docTypeName = 'All document types';
   int page = 1;
+
+  /// Labels learned from the rows the queue has loaded; a status that has not
+  /// appeared yet falls back to its canonical name.
+  StatusLabels labels = StatusLabels();
   final searchCtl = TextEditingController();
   late Future<_QueuePage> _future;
   late Future<Map<String, int>> _countsFuture;
   late Future<List<Map<String, dynamic>>> _docTypesFuture;
 
-  /// Backend status value for a chip label ('All' -> no filter).
+  /// Backend status value for a chip ('All' -> no filter). The chip value is
+  /// already the canonical key, so this only strips the "All" sentinel.
   static String? statusParam(String t) {
     if (t == 'All') return null;
-    if (t == 'Ready') return 'Ready for Pickup';
     return t;
   }
 
@@ -397,8 +414,11 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
     if (search.isNotEmpty) query['search'] = search;
     final res = await fetch(_cacheKey(), () => widget.api.get('/api/requests', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
+    final items = List<Map<String, dynamic>>.from(data['items'] as List);
+    // Every row carries its own label; keep the newest set for the chips.
+    labels = labels.mergedWith(StatusLabels.fromItems(items));
     return _QueuePage(
-      List<Map<String, dynamic>>.from(data['items'] as List),
+      items,
       data['total'] as int,
       data['pages'] as int,
       data['page'] as int,
@@ -504,7 +524,8 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Text(t,
+                                      Text(
+                                          t == 'All' ? 'All' : labels.label(t),
                                           style: TextStyle(
                                               fontSize: AppTokens.fsSmall,
                                               fontWeight:
@@ -902,7 +923,8 @@ class _StaffReviewPageState extends State<StaffReviewPage> {
 
   Widget _content(BuildContext context, _Review r) {
     final req = r.detail;
-    final nodes = buildTimelineNodes(req, r.history);
+    final nodes = buildTimelineNodes(req, r.history,
+        labels: StatusLabels.fromRequest(req));
     return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
               staffGutter(context), 26, staffGutter(context), 42),

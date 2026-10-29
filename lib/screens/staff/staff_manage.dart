@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../api/workflow.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_settings.dart';
 import '../../theme/app_tokens.dart';
@@ -408,7 +409,8 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                                         ],
                                       ),
                                     ),
-                                    ApiStatusChip('${q['status']}'),
+                                    ApiStatusChip('${q['status']}',
+                                        label: statusLabelOf(q)),
                                     const SizedBox(width: 8),
                                     Icon(Icons.chevron_right,
                                         color: c.muted),
@@ -443,311 +445,6 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
           ],
         ),
       );
-  }
-}
-
-// ---------------- Documents ----------------
-
-class DocumentsPage extends StatefulWidget {
-  const DocumentsPage({super.key, required this.api, required this.isAdmin});
-  final ApiClient api;
-  final bool isAdmin;
-
-  @override
-  State<DocumentsPage> createState() => _DocumentsPageState();
-}
-
-class _DocumentsPageState extends State<DocumentsPage> {
-  late Future<List<Map<String, dynamic>>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _load();
-  }
-
-  Future<List<Map<String, dynamic>>> _load() async {
-    final res =
-        await fetch('/api/document-types', () => widget.api.get('/api/document-types'));
-    return List<Map<String, dynamic>>.from(res['data'] as List);
-  }
-
-  void _reload() => setState(() {
-        _future = _load();
-      });
-
-  Future<void> _dialog({Map<String, dynamic>? existing}) async {
-    final c = AppColors.of(context);
-    final nameCtl = TextEditingController(text: '${existing?['name'] ?? ''}');
-    final descCtl =
-        TextEditingController(text: '${existing?['description'] ?? ''}');
-    final feeCtl =
-        TextEditingController(text: '${existing?['fee_note'] ?? ''}');
-    final procCtl = TextEditingController(
-        text: '${existing?['processing_time_note'] ?? ''}');
-    final pickupCtl =
-        TextEditingController(text: '${existing?['pickup_note'] ?? ''}');
-    String? error;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(existing == null ? 'New document type' : 'Edit type'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                      controller: nameCtl,
-                      decoration: InputDecoration(
-                          labelText: 'Name *',
-                          errorText:
-                              error != null && nameCtl.text.trim().isEmpty
-                                  ? 'Name is required.'
-                                  : null)),
-                  TextField(
-                      controller: descCtl,
-                      decoration:
-                          const InputDecoration(labelText: 'Description')),
-                  TextField(
-                      controller: feeCtl,
-                      decoration:
-                          const InputDecoration(labelText: 'Fee note')),
-                  TextField(
-                      controller: procCtl,
-                      decoration: const InputDecoration(
-                          labelText: 'Processing time note')),
-                  TextField(
-                      controller: pickupCtl,
-                      decoration: const InputDecoration(
-                          labelText: 'Pickup note')),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(error!,
-                        style: TextStyle(
-                            fontSize: AppTokens.fsSmall, color: c.red)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                final name = nameCtl.text.trim();
-                if (name.isEmpty) {
-                  setDlg(() => error = 'Name is required.');
-                  return;
-                }
-                final payload = {
-                  'name': name,
-                  'description': descCtl.text.trim(),
-                  'fee_note': feeCtl.text.trim(),
-                  'processing_time_note': procCtl.text.trim(),
-                  'pickup_note': pickupCtl.text.trim(),
-                };
-                try {
-                  if (existing == null) {
-                    await widget.api.post('/api/document-types', payload);
-                    invalidateApiCache('/api/document-types');
-                  } else {
-                    await widget.api.patch(
-                        '/api/document-types/${existing['id']}', payload);
-                    invalidateApiCache('/api/document-types');
-                  }
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } on ApiException catch (e) {
-                  setDlg(() => error = e.message);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (saved == true && mounted) _reload();
-  }
-
-  Future<void> _toggle(Map<String, dynamic> doc, bool active) async {
-    // Inactive types leave the catalog; the confirm keeps this deliberate.
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(active ? 'Activate type?' : 'Deactivate type?'),
-        content: Text(active
-            ? 'Residents will see ${doc['name']} again.'
-            : '${doc['name']} will disappear from the resident catalog.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirm')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await widget.api.patch(
-          '/api/document-types/${doc['id']}', {'is_active': active});
-      // Residents hide deactivated types, so the shared catalog key changed.
-      invalidateApiCache('/api/document-types');
-      if (mounted) _reload();
-    } on ApiException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          staffGutter(context), 24, staffGutter(context), 30),
-      child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Panel(
-              title: 'Document catalog',
-              child: DelayedLoading(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-            );
-          }
-          if (snap.hasError || !snap.hasData) {
-            return Panel(
-              title: 'Document catalog',
-              child: LoadError(
-                message: 'Could not load document types.',
-                onRetry: _reload,
-              ),
-            );
-          }
-          final docs = snap.data!;
-          if (docs.isEmpty) {
-            return const Panel(
-              title: 'Document catalog',
-              child: EmptyState(
-                  icon: Icons.folder_open_outlined,
-                  text: 'No document types yet.'),
-            );
-          }
-          return Panel(
-            title: 'Document catalog',
-            subtitle: widget.isAdmin
-                ? 'Admin: create, edit, or deactivate types'
-                : 'Read-only for staff — only admins can change the catalog',
-            action: widget.isAdmin
-                ? FlowButton(
-                    label: 'New type',
-                    icon: Icons.add,
-                    onTap: () => _dialog(),
-                  )
-                : null,
-            child: Column(
-              children: [
-                for (final d in docs)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 14),
-                    decoration: BoxDecoration(
-                      border: Border(
-                          bottom: BorderSide(color: c.border)),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: c.primarySoft,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                              Icons.verified_user_outlined,
-                              color: c.primary),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text('${d['name']}',
-                                        style: const TextStyle(
-                                            fontSize: AppTokens.fsSmall,
-                                            fontWeight: FontWeight.w700)),
-                                  ),
-                                  if (d['is_active'] == false) ...[
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: c.orangeSoft,
-                                        borderRadius:
-                                            BorderRadius.circular(6),
-                                      ),
-                                      child: Text('Inactive',
-                                          style: TextStyle(
-                                              fontSize: AppTokens.fsEyebrow,
-                                              fontWeight: FontWeight.w700,
-                                              color: c.orange)),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              Text(
-                                  '${d['description'] ?? ''} \u00b7 Fee: ${d['fee_note'] ?? '-'}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      fontSize: AppTokens.fsSmall,
-                                      color: c.muted)),
-                            ],
-                          ),
-                        ),
-                        if (widget.isAdmin) ...[
-                          FlowButton(
-                            label: 'Edit',
-                            ghost: true,
-                            onTap: () => _dialog(existing: d),
-                          ),
-                          const SizedBox(width: 4),
-                          FlowButton(
-                            label: d['is_active'] == false
-                                ? 'Activate'
-                                : 'Deactivate',
-                            ghost: true,
-                            onTap: () => _toggle(d, d['is_active'] == false),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
   }
 }
 
@@ -1082,6 +779,29 @@ class _StaffManagePageState extends State<StaffManagePage> {
 
 // ---------------- Audit logs (admin) ----------------
 
+/// Human wording for an audit action. The stored action stays the machine
+/// key (`workflow.published`) so filters keep working; only the row label is
+/// friendly, and the detail line carries the compact diff the server wrote.
+String auditActionLabel(String action) {
+  switch (action) {
+    case 'workflow.published':
+      return 'Workflow published';
+    case 'staff.create':
+      return 'Staff account created';
+    case 'staff.update':
+      return 'Staff account updated';
+    case 'catalog.published':
+      return 'Document type published';
+  }
+  if (action.startsWith('request.')) {
+    final status = action.substring('request.'.length).replaceAll('_', ' ');
+    return status.isEmpty
+        ? 'Request updated'
+        : 'Request ${status[0].toUpperCase()}${status.substring(1)}';
+  }
+  return action;
+}
+
 class AuditPage extends StatefulWidget {
   const AuditPage({super.key, required this.api, required this.isAdmin});
   final ApiClient api;
@@ -1210,7 +930,7 @@ class _AuditPageState extends State<AuditPage> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.start,
                                   children: [
-                                    Text('${l['action']}',
+                                    Text(auditActionLabel('${l['action']}'),
                                         style: const TextStyle(
                                             fontSize: AppTokens.fsSmall,
                                             fontWeight: FontWeight.w700)),
@@ -1588,6 +1308,405 @@ class _ReportsPageState extends State<ReportsPage> {
 
 // ---------------- Settings ----------------
 
+/// Workflow configuration (Phase C, plan section 10).
+///
+/// The server owns every rule: this form renders the canonical pair list it
+/// receives, submits one `workflow_config` object, and maps a 422's
+/// field-level `errors` back onto the offending row. Staff without
+/// `settings.edit` see the same section read-only — the API would refuse the
+/// save anyway.
+class WorkflowSettingsSection extends StatefulWidget {
+  const WorkflowSettingsSection({super.key, required this.session, this.api});
+
+  final AuthSession session;
+
+  /// Injectable for tests; defaults to the signed-in session's client.
+  final ApiClient? api;
+
+  @override
+  State<WorkflowSettingsSection> createState() => _WorkflowSettingsSectionState();
+}
+
+class _WorkflowSettingsSectionState extends State<WorkflowSettingsSection> {
+  ApiClient get _api => widget.api ?? widget.session.authed();
+  bool get _canEdit => widget.session.can('settings.edit');
+
+  bool _loading = true;
+  String? _loadError;
+  Map<String, TextEditingController> _labels = {};
+  bool _cancellation = true;
+  Set<String> _disabled = {};
+  Map<String, bool> _remarks = {};
+  List<({String from, String to})> _pairs = [];
+  Map<String, String> _errors = {};
+  List<String> _warnings = [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final ctl in _labels.values) {
+      ctl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final res = await _api.get('/api/admin/barangay');
+      _apply(Map<String, dynamic>.from(res['data'] as Map));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = e is ApiException ? e.message : 'Could not load the workflow.';
+      });
+    }
+  }
+
+  void _apply(Map<String, dynamic> data) {
+    final wf = Map<String, dynamic>.from((data['workflow'] as Map?) ?? {});
+    for (final ctl in _labels.values) {
+      ctl.dispose();
+    }
+    final config = WorkflowConfig.fromJson(wf);
+    final pairs = <({String from, String to})>[];
+    for (final raw in (wf['pairs'] as List? ?? const [])) {
+      if (raw is Map) pairs.add((from: '${raw['from']}', to: '${raw['to']}'));
+    }
+    setState(() {
+      _labels = {
+        for (final s in canonicalStatuses)
+          s: TextEditingController(text: config.label(s)),
+      };
+      _cancellation = config.cancellationEnabled;
+      _disabled = {
+        for (final pair in config.disabledPairs) '${pair[0]}|${pair[1]}',
+      };
+      _remarks = {
+        for (final s in canonicalStatuses) s: config.requiresRemarks(s),
+      };
+      _pairs = pairs;
+      _warnings = [
+        for (final w in (data['warnings'] as List? ?? const [])) '$w',
+      ];
+      _errors = {};
+      _loading = false;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _errors = {};
+    });
+    final payload = <String, dynamic>{
+      'workflow_config': {
+        'status_labels': {
+          for (final s in canonicalStatuses) s: _labels[s]!.text.trim(),
+        },
+        'cancellation_enabled': _cancellation,
+        'disabled_transitions': [
+          for (final entry in _disabled)
+            if (entry.split('|').length == 2) entry.split('|'),
+        ],
+        'required_remarks': {
+          for (final s in canonicalStatuses)
+            if (s != 'Submitted') s: _remarks[s] ?? false,
+        },
+      },
+    };
+    try {
+      final res = await _api.patch('/api/admin/barangay', payload);
+      if (!mounted) return;
+      _apply(Map<String, dynamic>.from(res['data'] as Map));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Workflow saved.')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        // Field errors land on their row; the message covers the rest.
+        _errors = e.errors;
+        if (e.errors.isEmpty) _warnings = [e.message];
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _warnings = ['Could not save the workflow. Try again.']);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _pairKey(String from, String to) => '$from|$to';
+
+  /// A plain switch row. `SwitchListTile` cannot be used inside `Panel`: the
+  /// tile paints its background on the nearest Material, and Panel's own
+  /// decorated box hides it (the framework asserts on exactly that).
+  Widget _switchRow({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    Key? key,
+    Color? subtitleColor,
+  }) {
+    final c = AppColors.of(context);
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w700,
+                        color: c.ink)),
+                if (subtitle != null && subtitle.isNotEmpty)
+                  Text(subtitle,
+                      style: TextStyle(
+                          fontSize: AppTokens.fsMeta,
+                          color: subtitleColor ?? c.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+
+  bool _enabled(String from, String to) => !_disabled.contains(_pairKey(from, to));
+
+  void _togglePair(String from, String to, bool enabled) {
+    setState(() {
+      final key = _pairKey(from, to);
+      if (enabled) {
+        _disabled.remove(key);
+      } else {
+        _disabled.add(key);
+      }
+      _errors.remove('disabled_transitions');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    if (_loading) {
+      return const Panel(
+        title: 'Workflow',
+        child: DelayedLoading(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      );
+    }
+    if (_loadError != null) {
+      return Panel(
+        title: 'Workflow',
+        child: LoadError(message: _loadError!, onRetry: _load),
+      );
+    }
+
+    final banner = <String>[
+      ..._warnings,
+      if (_errors['workflow_config'] != null) _errors['workflow_config']!,
+      if (_errors['status_labels'] != null) _errors['status_labels']!,
+    ];
+
+    return Panel(
+      title: 'Workflow',
+      subtitle: _canEdit
+          ? 'Labels, cancellation, transitions and remarks for this barangay'
+          : 'Read-only — your account cannot change settings',
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (banner.isNotEmpty) ...[
+              for (final message in banner)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.orangeSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 18, color: c.orange),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(message,
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall, color: c.ink)),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 6),
+            ],
+            Text('Status labels',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('The key stays the same; only what staff and residents read changes.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final status in canonicalStatuses)
+                  SizedBox(
+                    width: 260,
+                    child: TextField(
+                      key: ValueKey('label-$status'),
+                      controller: _labels[status],
+                      enabled: _canEdit,
+                      maxLength: 40,
+                      // The transition grid prints these labels, so keep it in
+                      // step with what is being typed.
+                      onChanged: _canEdit ? (_) => setState(() {}) : null,
+                      decoration: InputDecoration(
+                        labelText: status,
+                        counterText: '',
+                        errorText: _errors['status_labels.$status'],
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _switchRow(
+              key: const ValueKey('workflow-cancellation'),
+              title: 'Residents and staff can cancel',
+              subtitle: _errors['cancellation_enabled'] ??
+                  'Off means no request can be withdrawn in this barangay.',
+              subtitleColor:
+                  _errors['cancellation_enabled'] != null ? c.red : null,
+              value: _cancellation,
+              onChanged: _canEdit
+                  ? (v) => setState(() {
+                        _cancellation = v;
+                        _errors.remove('cancellation_enabled');
+                      })
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            Text('Allowed transitions',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('Untick a step to disable it. A status may never lose its last exit.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final pair in _pairs)
+                  FilterChip(
+                    key: ValueKey('transition-${pair.from}-${pair.to}'),
+                    label: Text(
+                        '${_labels[pair.from]?.text.trim().isNotEmpty == true ? _labels[pair.from]!.text.trim() : pair.from}'
+                        ' \u2192 '
+                        '${_labels[pair.to]?.text.trim().isNotEmpty == true ? _labels[pair.to]!.text.trim() : pair.to}'),
+                    selected: _enabled(pair.from, pair.to),
+                    onSelected:
+                        _canEdit ? (v) => _togglePair(pair.from, pair.to, v) : null,
+                  ),
+              ],
+            ),
+            if (_errors['disabled_transitions'] != null) ...[
+              const SizedBox(height: 8),
+              Text(_errors['disabled_transitions']!,
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
+            ],
+            const SizedBox(height: 14),
+            Text('Remarks required',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('Corrections and rejections always need a reason.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            for (final status in canonicalStatuses)
+              if (status != 'Submitted')
+                _switchRow(
+                  key: ValueKey('remarks-$status'),
+                  title: _labels[status]?.text.trim().isNotEmpty == true
+                      ? _labels[status]!.text.trim()
+                      : status,
+                  // The floor is server-enforced; show it as locked, not as a
+                  // toggle that would silently snap back.
+                  subtitle: (status == 'Needs Correction' ||
+                          status == 'Rejected')
+                      ? 'Always required'
+                      : _errors['required_remarks.$status'],
+                  subtitleColor: _errors['required_remarks.$status'] != null
+                      ? c.red
+                      : null,
+                  value: status == 'Needs Correction' ||
+                      status == 'Rejected' ||
+                      (_remarks[status] ?? false),
+                  onChanged: (_canEdit &&
+                          status != 'Needs Correction' &&
+                          status != 'Rejected')
+                      ? (v) => setState(() {
+                            _remarks[status] = v;
+                            _errors.remove('required_remarks.$status');
+                          })
+                      : null,
+                ),
+            const SizedBox(height: 10),
+            if (_canEdit)
+              _saving
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5)),
+                    )
+                  : FlowButton(
+                      key: const ValueKey('workflow-save'),
+                      label: 'Save workflow',
+                      icon: Icons.save_outlined,
+                      onTap: _save,
+                    ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class StaffSettings extends StatefulWidget {
   const StaffSettings({super.key, required this.session});
   final AuthSession session;
@@ -1777,6 +1896,10 @@ class _StaffSettingsState extends State<StaffSettings> {
               ),
             ),
           ],
+          const SizedBox(height: 16),
+          // Phase C: the lifecycle this barangay runs. Read-only without
+          // settings.edit; the API refuses the save either way.
+          WorkflowSettingsSection(session: session),
         ],
       ),
     );

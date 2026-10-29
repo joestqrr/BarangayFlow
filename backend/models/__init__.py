@@ -189,7 +189,30 @@ class ResidentProfile(Base):
     user = relationship("User", back_populates="resident_profile")
 
 
+# Version lifecycle (plan section 5.3). A published version is immutable:
+# editing always creates a new draft.
+VERSION_DRAFT = "draft"
+VERSION_PUBLISHED = "published"
+VERSION_RETIRED = "retired"
+VERSION_STATUSES = (VERSION_DRAFT, VERSION_PUBLISHED, VERSION_RETIRED)
+
+
+def empty_schema() -> dict:
+    """The minimal valid schema (plan section 6.1): no fields, no slots.
+
+    Legacy document types backfill to this shape so old requests and old
+    catalogs keep working without inventing requirements for them.
+    """
+    return {"version": 1, "fields": [], "attachments": []}
+
+
 class DocumentType(Base):
+    """The logical service. Resident-facing content lives in a version row.
+
+    ``name`` is the admin-facing stable label (unique per barangay). What a
+    resident sees is ``published_version.name``.
+    """
+
     __tablename__ = "document_types"
 
     id = Column(Integer, primary_key=True)
@@ -197,20 +220,27 @@ class DocumentType(Base):
         Integer, ForeignKey("barangays.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     name = Column(String(150), nullable=False)
-    description = Column(Text, nullable=True)
-    fee_note = Column(String(255), nullable=False, default="To be confirmed")
-    processing_time_note = Column(String(255), nullable=False, default="To be confirmed")
-    pickup_note = Column(Text, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
+    # Points at the version residents currently see. No database-level foreign
+    # key: the pair with document_type_versions.document_type_id is circular.
+    # services/catalog.py keeps it consistent (validated by tests).
+    published_version_id = Column(Integer, nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
     barangay = relationship("Barangay")
-    requirements = relationship(
-        "DocumentRequirement",
+    versions = relationship(
+        "DocumentTypeVersion",
         back_populates="document_type",
         cascade="all, delete-orphan",
-        order_by="DocumentRequirement.sort_order",
+        order_by="DocumentTypeVersion.version_number",
+    )
+    published_version = relationship(
+        "DocumentTypeVersion",
+        primaryjoin="DocumentType.published_version_id == DocumentTypeVersion.id",
+        foreign_keys=[published_version_id],
+        post_update=True,
+        uselist=False,
     )
     requests = relationship("DocumentRequest", back_populates="document_type")
 
@@ -221,7 +251,61 @@ class DocumentType(Base):
     )
 
 
+class DocumentTypeVersion(Base):
+    """One immutable snapshot of a document type's resident-facing content."""
+
+    __tablename__ = "document_type_versions"
+
+    id = Column(Integer, primary_key=True)
+    document_type_id = Column(
+        Integer,
+        ForeignKey("document_types.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version_number = Column(Integer, nullable=False)
+    status = Column(String(20), nullable=False, default=VERSION_DRAFT)
+    # What residents see (the type's own name is the admin-facing label).
+    name = Column(String(150), nullable=False)
+    description = Column(Text, nullable=True)
+    fee_note = Column(String(255), nullable=True)
+    processing_time_note = Column(String(255), nullable=True)
+    eligibility_note = Column(Text, nullable=True)
+    pickup_note = Column(Text, nullable=True)
+    instructions = Column(Text, nullable=True)
+    # Validated dynamic form + attachment slot definition (plan section 6.1).
+    schema = Column(JSON, nullable=False, default=empty_schema)
+    created_by_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    published_by_user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+
+    document_type = relationship("DocumentType", back_populates="versions")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_type_id",
+            "version_number",
+            name="uq_document_type_versions_number",
+        ),
+    )
+
+    def schema_dict(self) -> dict:
+        raw = self.schema
+        return raw if isinstance(raw, dict) else empty_schema()
+
+
 class DocumentRequirement(Base):
+    """Legacy v0.1 requirement labels.
+
+    Superseded by ``document_type_versions.schema['attachments']`` in Phase B.
+    Kept (unused) so a downgrade still finds the table; nothing writes to it.
+    """
+
     __tablename__ = "document_requirements"
 
     id = Column(Integer, primary_key=True)
@@ -233,7 +317,8 @@ class DocumentRequirement(Base):
     is_required = Column(Boolean, nullable=False, default=True)
     sort_order = Column(Integer, nullable=False, default=0)
 
-    document_type = relationship("DocumentType", back_populates="requirements")
+    # No back_populates: Phase B stopped treating this table as the catalog.
+    document_type = relationship("DocumentType")
 
 
 class DocumentRequest(Base):
@@ -250,6 +335,22 @@ class DocumentRequest(Base):
     document_type_id = Column(
         Integer, ForeignKey("document_types.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    # The exact version the resident submitted against. Old requests keep this
+    # (and their snapshot) forever, even after a newer version publishes.
+    document_type_version_id = Column(
+        Integer,
+        ForeignKey("document_type_versions.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    # Stable label of the type at submission time (rename-proof lists).
+    document_type_name_snapshot = Column(String(150), nullable=True)
+    # Validated answers to the published schema's fields.
+    form_data = Column(JSON, nullable=True)
+    # What the resident saw: name/description, exact schema, attachment slots,
+    # fee/processing/pickup/eligibility/instructions, version + timestamps.
+    terms_snapshot = Column(JSON, nullable=False)
+    requirements_complete = Column(Boolean, nullable=False, default=False)
     purpose = Column(Text, nullable=False)
     request_type = Column(String(100), nullable=True)
     # Idempotency key generated on the device. A queued request that syncs
@@ -316,6 +417,9 @@ class RequestAttachment(Base):
     request_id = Column(
         Integer, ForeignKey("document_requests.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    # Which schema attachment slot this file satisfies (plan section 5.5).
+    # NULL for legacy files uploaded before Phase B and for free extras.
+    requirement_key = Column(String(80), nullable=True, index=True)
     file_name = Column(String(255), nullable=False)
     mime_type = Column(String(100), nullable=False)
     size_bytes = Column(Integer, nullable=False)

@@ -1406,3 +1406,273 @@ draft wording where the two disagree.
   in the dashboards.
 - The dev JWT secret is 18 bytes, which raises `InsecureKeyLengthWarning`.
   Production must set a 32+ byte secret.
+
+---
+
+## 21. Phase B Implementation Record
+
+Status: implemented on top of Phase A. This section records what was actually
+built so Phases C–E can rely on it. It supersedes earlier draft wording where
+the two disagree.
+
+### 21.1 What exists now
+
+- `document_type_versions` table: `version_number` (unique per type), `status`
+  (`draft` | `published` | `retired`), resident-facing content (`name`,
+  `description`, `fee_note`, `processing_time_note`, `eligibility_note`,
+  `pickup_note`, `instructions`), non-null `schema` JSON, `created_by_user_id`,
+  `published_by_user_id`, `created_at`, `published_at`.
+- `document_types` is now the stable, admin-facing shell: `id`, `barangay_id`,
+  `name` (unique per barangay), `is_active`, `published_version_id`,
+  timestamps. The content columns moved to the version rows.
+- `document_requests` gained `document_type_version_id` (NOT NULL, RESTRICT),
+  `document_type_name_snapshot`, `form_data` JSON, `terms_snapshot` JSON
+  (NOT NULL), `requirements_complete` (NOT NULL, default false).
+- `request_attachments.requirement_key` (nullable, indexed) binds a file to a
+  schema slot.
+- `services/catalog.py` owns the whole feature: `validate_schema`,
+  `validate_form_data`, `draft_of` / `published_of`, `save_draft`,
+  `publish_draft`, `build_snapshot`, `request_requirements`,
+  `requirements_complete`, `refresh_requirements`, `slot_for`, `version_json`.
+- Admin API (`routes/catalog_admin.py`, prefix `/api/admin/document-types`):
+  `GET` list, `GET /{id}/draft`, `PUT /{id}/draft` (`catalog.edit`),
+  `POST /{id}/publish` (`catalog.publish`), `GET /{id}/versions`.
+- Resident API: `GET /api/document-types` and `/{id}` are published-only and
+  include `schema` on the detail route; public
+  `GET /api/barangays/{id}/document-types` serves the minimal published catalog
+  with no auth and no draft/config leakage.
+- Submission: `POST /api/requests` accepts `form_data`, validates it against the
+  **published** schema, writes `form_data` + version + `terms_snapshot`, and
+  returns `requirements`, `requirements_complete`, and `terms`.
+  `POST /api/requests/{id}/attachments` accepts `requirement_key` and validates
+  extension and size against the request's **snapshot**.
+- Gate: `Submitted → Under Review` returns 422 with code
+  `requirements_incomplete` while a required slot is empty. This is the only
+  workflow rule Phase B adds.
+- Seed: Poblacion 9 and La Union publish materially different catalogs for the
+  same three service names (15 types, 15 published versions, 1 draft), so the
+  "two barangays, zero code changes" criterion is demonstrated by data alone.
+- Flutter: `lib/api/document_schema.dart` mirrors the schema; the resident form
+  and checklist render from it; the request detail shows snapshot-labelled
+  answers plus a fulfilled/missing slot list; `lib/screens/staff/staff_catalog.dart`
+  and `staff_catalog_editor.dart` replace the old name/fee dialog with a
+  draft → preview → publish editor gated by `catalog.edit` / `catalog.publish`.
+
+### 21.2 Deviations from the draft plan (and why)
+
+1. **`show_if` is rejected, not implemented.** A schema containing it fails
+   validation with a clear message. Shipping a conditional that looks active but
+   is ignored is worse than not shipping it; deferring keeps the format honest.
+2. **`document_requests.purpose` stays required.** It is an existing NOT NULL
+   column used by lists, search, and staff screens. When the published schema
+   has a field keyed `purpose`, the answer fills it, so residents are asked
+   once; when it does not, the v0.1 free-text field is still shown. Dropping the
+   column is a later migration, not a Phase B side effect.
+3. **`document_requirement` (the flat Phase A checklist) is kept but unused.**
+   Nothing reads it; dropping it would have widened the migration's blast
+   radius for no benefit. It should be removed once no deployed database can
+   still be running Phase A code.
+4. **Attachment slots inherit the global 5 MB cap.** A slot's `max_mb` can only
+   tighten it (`min(slot, global)`), so a schema cannot raise the upload
+   ceiling above what the server already enforces.
+5. **Legacy uploads without `requirement_key` still work.** Phase A clients post
+   a bare file; it is stored with a NULL slot and appears under "Other files".
+   Slot validation only applies when a key is supplied, so old app builds do not
+   break.
+6. **`catalog.published` audit detail carries the version number** as a string
+   in `details`, matching the existing free-text audit column rather than adding
+   structured audit columns in this phase.
+7. **Draft-only types are invisible to residents.** `GET /api/document-types`
+   skips a type with no published version, so "create" is safe: an admin can
+   build a catalog entry without exposing a half-finished service.
+8. **The catalog screen is permission-gated, not role-gated.** The old
+   `DocumentsPage` keyed off `isAdmin`; the Flutter app now asks
+   `session.can('catalog.edit')` / `can('catalog.publish')`, which matches what
+   the API enforces. A staff member holding `catalog.edit` sees the editor even
+   though the role is not `admin`.
+9. **`ApiException` now carries `errors` and `code`.** The client maps the
+   envelope's field-level `errors` onto inputs (resident form) and rows (catalog
+   editor) instead of showing one flat string.
+
+### 21.3 Verification performed
+
+- `python -m compileall -q .`
+- `python -m pytest tests/ -q` — **89 tests, all passing**. New files:
+  `tests/test_catalog.py` (8 tests) and `tests/test_dynamic_requests.py`
+  (6 tests); `tests/test_migration.py`, `tests/test_seed.py`,
+  `tests/test_models.py`, `tests/test_tenancy.py`, `tests/test_staff.py` and
+  `tests/factories.py` were updated for versioned catalogs.
+- `alembic upgrade head` → `alembic downgrade -1` → `alembic upgrade head` on a
+  scratch SQLite database, then `python -m seed` twice with identical results
+  (`roles 4, barangays 31, accepting 5, users 6, document_types 15,
+  document_type_versions 16`).
+- `tools/check_phase_b_postgres.py` against a disposable PostgreSQL 18.6 cluster
+  (port 55433): **40 checks passed** — fresh upgrade to Phase A with legacy
+  rows, upgrade to Phase B, schema/constraint/index assertions, backfill
+  correctness (version 1 published, content copied, snapshot frozen, name
+  snapshot set, `requirements_complete` true, snapshot tenant matches),
+  downgrade with data (content restored to `document_types`), re-upgrade, and an
+  idempotent seed.
+- `flutter analyze` — 8 info-level lints, all pre-existing, none new.
+- `flutter test` — **145 tests, all passing** (128 baseline + 17 new in
+  `test/dynamic_form_test.dart`, `test/request_requirements_test.dart`,
+  `test/catalog_admin_test.dart`).
+
+### 21.4 Known gaps at the end of Phase B
+
+- Version history is read-only in the UI: there is no "revert to v1" action. The
+  data model supports it (retired rows keep their content); only a route and a
+  button are missing. That belongs with the Phase C workflow work.
+- A schema can be edited by one admin while another publishes. There is no
+  optimistic-concurrency token, so last-write-wins inside a single draft. Adding
+  a `draft_version` check is cheap but was out of scope.
+- Requirement slots are checked for presence, not quality: a 1 px photo
+  fulfils "Valid ID". Phase D's verification work is where that belongs.
+- `requests.{purpose,request_type}` and `form_data` now overlap. A future
+  migration should drop the legacy columns and derive both from `form_data`.
+- The snapshot stores the full schema, so a resident's answers are interpretable
+  forever — but there is no endpoint that renders a request's form as HTML/PDF
+  for printing. Staff read `form_data` only through the API today.
+- Slot `accept` lists are limited to `jpg/jpeg/png/pdf` because the upload
+  service only understands those MIME types. Broadening either means extending
+  both together.
+
+---
+
+## 22. Phase C Implementation Record
+
+Status: implemented on top of Phase B. This section records what was actually
+built so Phases D–E can rely on it. It supersedes earlier draft wording where
+the two disagree.
+
+### 22.1 What exists now
+
+- `services/workflow.py` is the single authority for the lifecycle:
+  `DEFAULT_CONFIG`, `load_config`, `merge_config`, `validate_config`,
+  `effective_transitions`, `label_for` / `label_fallback`,
+  `remarks_required`, `allowed_for`, `refusal_message`, `stranding_errors`,
+  `settings_json`, `diff_summary`.
+- Canonical status **keys** are unchanged (`models.STATUSES`,
+  `models.VALID_TRANSITIONS`). Only display labels are configurable. Terminal
+  statuses are `Completed`, `Rejected`, `Cancelled`; remarks can never be made
+  optional for `Needs Correction` or `Rejected`.
+- `services/requests.transition` decides every status change: `PATCH
+  /api/requests/{id}/status`, `POST /{id}/resubmit`, and `POST /{id}/cancel`
+  all end up there, so a disabled pair cannot be reached through a side door.
+  Refusals carry `invalid_transition` (unknown or disallowed move) or
+  `remarks_required`; the Phase B `requirements_incomplete` gate is preserved
+  and `verification_required` stays reserved for Phase D.
+- `request_json` gained `status_label` and `allowed_transitions`
+  (`{status, label, requires_remarks}`); list routes resolve the tenant's
+  config once per response instead of once per row. Notifications are titled
+  from the configured label (`Request for review`).
+- Admin API: `GET /api/admin/barangay` and `PATCH /api/admin/barangay`
+  (`settings.edit`). The tenant always comes from `tenant_of(user)`; a body
+  naming another barangay is 404; `super_admin` and residents are 403;
+  unsupported fields are 422 rather than ignored. A successful save writes one
+  append-only `workflow.published` audit row whose `details` carry a compact
+  before/after diff. `verification_policy` is neither read nor returned.
+- `barangays.workflow_config` stores the normalized config (all four keys).
+  **No migration was added** — the JSON column already existed from Phase A.
+- Seed: Poblacion 9 relabels `Under Review` → "For Review" and
+  `Ready for Pickup` → "Ready for Claim" with cancellation on; La Union keeps
+  canonical labels, turns cancellation **off**, and requires a remark on
+  `Processing`. Both are validated with `validate_config` and
+  `stranding_errors` at seed time and never overwrite an existing config.
+- Flutter: `lib/api/workflow.dart` (`WorkflowConfig`, `WorkflowTransition`,
+  `StatusLabels`, `statusLabelOf`, `allowsTransition`); the timeline keeps
+  canonical keys for ordering/icons/states and renders configured labels;
+  chips, resident filters, staff queue filters, snackbars, and the resident
+  cancel/resubmit buttons all follow the payload; the staff review header
+  builds its buttons from `allowed_transitions` and takes `requires_remarks`
+  from the server; `StaffSettings` gained a `WorkflowSettingsSection`
+  (labels, cancellation, transition grid, locked remark floors, warnings
+  before saving, field errors on the offending row, read-only without
+  `settings.edit`); audit rows print friendly action names.
+
+### 22.2 Deviations from the draft plan (and why)
+
+1. **`PATCH /api/admin/barangay` merges, it does not replace.**
+   `status_labels` and `required_remarks` merge per key; the transition list
+   and the cancellation flag replace wholesale. A partial PATCH that renamed
+   one status would otherwise silently reset the other seven to canonical
+   labels. The settings screen always sends the complete object, so both
+   readings coincide there.
+2. **Cancellation is not a workflow path.** A config whose only way out of
+   `Submitted` is `Cancelled` is refused: the queue could never be processed,
+   only withdrawn. `Cancelled` still counts as an end state for *downstream*
+   reachability checks, so a barangay may legitimately keep it as an escape.
+3. **Duplicate labels are checked against the effective map**, not only the
+   entries in the request. Renaming `Under Review` to "Processing" collides
+   with a status the caller never mentioned; the error is attributed to the
+   row the admin edited.
+4. **`required_remarks` may not target `Submitted`.** No transition moves into
+   it, so requiring a remark there is meaningless; sending `false` is accepted
+   and ignored, which keeps a normalized config round-tripping through
+   `validate_config`.
+5. **Notification titles are label-driven.** `NOTIFICATION_COPY` now holds the
+   explanatory sentence only; the title is built as `Request <label>` so a
+   resident reading "For Review" in the timeline reads the same words in the
+   alert.
+6. **`SwitchListTile` is avoided inside `Panel`.** The tile paints on the
+   nearest Material and Panel's decorated box hides it (the framework asserts
+   on exactly that in debug), so the settings form uses plain switch rows.
+7. **`ReviewHeader` is public.** It was `_ReviewHeader`; the widget test drives
+   it directly instead of re-implementing the page.
+8. **The reports page still prints canonical status names.** `by_status` is a
+   canonical aggregate with no label map on the payload; adding one belongs
+   with a reporting change, not here. See 22.4.
+9. **The stale local dev database was left untouched.** `backend/barangayflow_dev.db`
+   (gitignored) sits at revision `c3f1a7b90d24` with Phase B tables created by
+   `create_all` but zero version rows, so `python -m seed` cannot run against
+   it. That predates Phase C; the upgrade/seed proofs ran on scratch databases.
+
+### 22.3 Verification performed
+
+- `python -m compileall -q .`
+- `python -m pytest tests/ -q` — **123 tests, all passing** (89 Phase B + 34
+  new in `tests/test_workflow.py`).
+- `alembic upgrade head` → `alembic downgrade -1` → `alembic upgrade head` on a
+  scratch SQLite database from empty. **No Phase C migration exists**: the head
+  stays `b4e7c1a90f26` (Phase B), and the cycle reverses to `c3f1a7b90d24` and
+  forward again cleanly, which is the Phase B migration reversing, not a new
+  one.
+- `DATABASE_URL` cannot point the suite at PostgreSQL: `tests/conftest.py`
+  builds a per-test SQLite database unconditionally, so the run would silently
+  stay on SQLite. PostgreSQL coverage therefore comes from the dedicated check
+  script below, which drives the real app against a real server.
+- `python -m seed` twice on that scratch database, identical both times:
+  `{roles 4, barangays 31, accepting 5, users 6, workflow_configs 2,
+  document_types 15, document_type_versions 16}`.
+- `tools/check_phase_c_postgres.py` against a disposable PostgreSQL 18.6
+  cluster (port 55434): **21 checks passed** — migrations from empty, idempotent
+  seed, both pilot configs read back from the JSON column (typed `json`), the
+  stranding gate querying live rows, a published config rewriting no request,
+  the transition authority honouring the stored config (`remarks_required`),
+  append-only history, a label-driven notification, and La Union refusing a
+  resident cancellation.
+- `flutter analyze` — 8 info-level lints, all pre-existing, none new.
+- `flutter test` — **157 tests, all passing** (145 baseline + 12 in
+  `test/workflow_config_test.dart`).
+
+### 22.4 Known gaps at the end of Phase C
+
+- **`verification_required` is reserved, not implemented.** Phase D must add
+  it inside `services/requests.transition` (one gate beside
+  `requirements_incomplete`) and must not let a configuration disable it.
+- The automated suite runs on SQLite only; PostgreSQL is covered by
+  `tools/check_phase_c_postgres.py` rather than by the 123 tests. A regression
+  that is PostgreSQL-specific (JSON operator behaviour, constraint ordering)
+  would not fail `pytest`.
+- The reports page prints canonical status names; a relabelled barangay sees
+  its own wording in the queue and the timeline but not in the report rows.
+- No configuration history beyond `workflow.published` audit rows, and no
+  `workflow_config_updated_at`: "who changed what, when" is answerable from the
+  audit log, "what did it look like last Tuesday" is not.
+- A `super_admin` cannot see or compare two barangays' workflows; that needs
+  the platform endpoints Phase A deferred.
+- The two optional §21.4 items (revert to a previous document-type version,
+  draft concurrency token) were **not** taken. They are independent of the
+  workflow work and still open.
+- `backend/barangayflow_dev.db` is half-migrated (see 22.2 item 9); delete it
+  and re-run `alembic upgrade head` + `python -m seed` to rebuild the demo data.

@@ -8,7 +8,18 @@ document type with no tenant.
 Fictional data only — never real resident PII.
 """
 
-from models import Barangay, DocumentType, ResidentProfile, Role, User
+from datetime import datetime, timezone
+
+from models import (
+    VERSION_PUBLISHED,
+    Barangay,
+    DocumentType,
+    DocumentTypeVersion,
+    ResidentProfile,
+    Role,
+    User,
+    empty_schema,
+)
 from services.auth import hash_password
 
 CITY = "Cabadbaran City"
@@ -136,9 +147,43 @@ def make_resident(
 
 
 def make_document_type(db, name="Barangay Clearance", barangay=None, **kwargs):
+    """A document type with **version 1 published**.
+
+    Phase B made resident-facing content live in an immutable version row, and
+    only a published version is orderable, so the factory creates one. Existing
+    tests that submit requests keep working unchanged.
+    """
     if barangay is None:
         barangay = default_barangay(db)
+    schema = kwargs.pop("schema", None) or empty_schema()
+    content = {
+        field: kwargs.pop(field, None)
+        for field in (
+            "description",
+            "fee_note",
+            "processing_time_note",
+            "eligibility_note",
+            "pickup_note",
+            "instructions",
+        )
+    }
+    published_name = kwargs.pop("published_name", None) or name
     doc = DocumentType(barangay_id=barangay.id, name=name, **kwargs)
     db.add(doc)
+    db.flush()
+    now = datetime.now(timezone.utc)
+    version = DocumentTypeVersion(
+        document_type_id=doc.id,
+        version_number=1,
+        status=VERSION_PUBLISHED,
+        name=published_name,
+        schema=schema,
+        published_at=now,
+        created_at=now,
+        **content,
+    )
+    db.add(version)
+    db.flush()
+    doc.published_version_id = version.id
     db.commit()
     return doc

@@ -7,9 +7,17 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message, this.status);
+  ApiException(this.message, this.status, {this.errors = const {}, this.code});
   final String message;
   final int status;
+
+  /// Field-level messages from the JSON envelope's `errors` map (the server
+  /// keys them by field, or by `fields[0].key` for a schema problem).
+  final Map<String, String> errors;
+
+  /// Stable machine code for a refusal (`requirements_incomplete`), when the
+  /// server sends one.
+  final String? code;
 
   @override
   String toString() => 'ApiException($status): $message';
@@ -48,7 +56,16 @@ class ApiClient {
     final message = (body is Map && body['message'] is String)
         ? body['message'] as String
         : 'Request failed (${res.statusCode}).';
-    throw ApiException(message, res.statusCode);
+    final fields = <String, String>{};
+    final rawErrors = body is Map ? body['errors'] : null;
+    if (rawErrors is Map) {
+      rawErrors.forEach((k, v) {
+        if (v is String) fields['$k'] = v;
+      });
+    }
+    final rawCode = body is Map ? body['code'] : null;
+    throw ApiException(message, res.statusCode,
+        errors: fields, code: rawCode is String ? rawCode : null);
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
@@ -84,12 +101,14 @@ class ApiClient {
     return _decode(res);
   }
 
-  Future<dynamic> upload(String path, String filePath, String field) async {
+  Future<dynamic> upload(String path, String filePath, String field,
+      {Map<String, String>? fields}) async {
     final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
     final token = tokenReader();
     if (token != null && token.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $token';
     }
+    if (fields != null) req.fields.addAll(fields);
     req.files.add(await http.MultipartFile.fromPath(field, filePath));
     final streamed = await req.send();
     final res = await http.Response.fromStream(streamed);
@@ -97,12 +116,14 @@ class ApiClient {
   }
 
   Future<dynamic> uploadBytes(
-      String path, List<int> bytes, String filename, String field) async {
+      String path, List<int> bytes, String filename, String field,
+      {Map<String, String>? fields}) async {
     final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
     final token = tokenReader();
     if (token != null && token.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $token';
     }
+    if (fields != null) req.fields.addAll(fields);
     req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
     final streamed = await req.send();
     final res = await http.Response.fromStream(streamed);

@@ -8,18 +8,21 @@ Access rules (all enforced here, never in Flutter):
 
 import os
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import (
+    Barangay,
     DocumentRequest,
     RequestAttachment,
     RequestStatusHistory,
     permissions_for,
 )
+from services import catalog
 from services import requests as req_svc
+from services import workflow
 from services.auth import get_current_user, require_roles
 from services.requests import (
     RESIDENT_ATTACHABLE,
@@ -62,6 +65,15 @@ def _get_visible(db: Session, request_id: int, user, role):
     return req
 
 
+def _tenant_config(db: Session, user):
+    """The caller's workflow configuration, resolved once per response.
+
+    Labels and allowed transitions ride on the request payloads, so a list of
+    20 requests costs one config read, not 20.
+    """
+    return workflow.load_config(db.get(Barangay, tenant_of(user)))
+
+
 def _review_denied(user, role):
     """Staff/admin need ``requests.review``; residents read their own rows."""
     if role == "resident":
@@ -100,6 +112,22 @@ async def _json_body(request: Request) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _error_response(err) -> JSONResponse:
+    """Render a service error tuple: ``(message, status[, errors|code])``.
+
+    Phase B adds two optional third elements so a client can react without
+    parsing prose: a field-level ``errors`` map (422 validation) or a stable
+    ``code`` (e.g. ``requirements_incomplete``).
+    """
+    body = {"success": False, "message": err[0]}
+    if len(err) > 2 and err[2] is not None:
+        if isinstance(err[2], dict):
+            body["errors"] = err[2]
+        else:
+            body["code"] = err[2]
+    return JSONResponse(body, status_code=err[1])
+
+
 @router.post("")
 async def submit(
     request: Request,
@@ -115,14 +143,15 @@ async def submit(
         data.get("purpose"),
         data.get("request_type"),
         data.get("client_token"),
+        data.get("form_data"),
     )
     if err:
-        return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
+        return _error_response(err)
     return JSONResponse(
         {
             "success": True,
             "message": "Request submitted." if created else "Request already submitted.",
-            "data": request_json(req),
+            "data": request_json(req, config=_tenant_config(db, user)),
         },
         status_code=201 if created else 200,
     )
@@ -190,10 +219,13 @@ def list_requests(
         .all()
     )
     staff_view = role in REVIEW_ROLES + ("admin",)
+    config = _tenant_config(db, user)
     return {
         "success": True,
         "data": {
-            "items": [request_json(r, include_resident=staff_view) for r in rows],
+            "items": [
+                request_json(r, include_resident=staff_view, config=config) for r in rows
+            ],
             "page": page,
             "per_page": per_page,
             "total": total,
@@ -216,7 +248,12 @@ def get_request(
     if req is None:
         return _not_found()
     staff_view = role in REVIEW_ROLES + ("admin",)
-    return {"success": True, "data": request_json(req, include_resident=staff_view)}
+    return {
+        "success": True,
+        "data": request_json(
+            req, include_resident=staff_view, config=_tenant_config(db, user)
+        ),
+    }
 
 
 @router.get("/{request_id}/history")
@@ -260,11 +297,12 @@ async def update_status(
         data.get("pickup_instructions"),
     )
     if not ok:
-        return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
+        return _error_response(err)
+    config = _tenant_config(db, user)
     return {
         "success": True,
-        "message": f"Moved to {new_status}.",
-        "data": request_json(req, include_resident=True),
+        "message": f"Moved to {workflow.label_for(config, new_status)}.",
+        "data": request_json(req, include_resident=True, config=config),
     }
 
 
@@ -284,6 +322,7 @@ async def resubmit(
             {
                 "success": False,
                 "message": "Only requests needing correction can be resubmitted.",
+                "code": "invalid_transition",
             },
             status_code=422,
         )
@@ -295,13 +334,17 @@ async def resubmit(
         req.purpose = purpose
     if "request_type" in data:
         req.request_type = (data.get("request_type") or "").strip() or None
+    # The same authority the status route uses: a barangay that disabled
+    # Needs Correction -> Under Review refuses a resubmit too.
     ok, err = transition(db, req, user, role, "Under Review", data.get("remarks"))
     if not ok:
-        return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
+        # Drop the purpose/type edits above: a refused resubmit changes nothing.
+        db.rollback()
+        return _error_response(err)
     return {
         "success": True,
         "message": "Resubmitted for review.",
-        "data": request_json(req),
+        "data": request_json(req, config=_tenant_config(db, user)),
     }
 
 
@@ -321,15 +364,16 @@ async def cancel(
     data = await _json_body(request)
     ok, err = cancel_request(db, req, user, role, data.get("remarks"))
     if not ok:
-        code = err[1]
-        if code == 404:
+        if err[1] == 404:
             return _not_found()
-        return JSONResponse({"success": False, "message": err[0]}, status_code=code)
+        return _error_response(err)
     staff_view = role in REVIEW_ROLES + ("admin",)
     return {
         "success": True,
         "message": "Request cancelled.",
-        "data": request_json(req, include_resident=staff_view),
+        "data": request_json(
+            req, include_resident=staff_view, config=_tenant_config(db, user)
+        ),
     }
 
 
@@ -339,6 +383,7 @@ async def upload_attachment(
     current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
     file: UploadFile | None = File(default=None),
+    requirement_key: str | None = Form(default=None),
 ):
     user, role = current
     req = _tenant_request(db, request_id, user)
@@ -351,13 +396,16 @@ async def upload_attachment(
             return JSONResponse(
                 {
                     "success": False,
-                    "message": f"Cannot attach files while {req.status}.",
+                    "message": (
+                        "Cannot attach files while "
+                        f"{workflow.label_for(_tenant_config(db, user), req.status)}."
+                    ),
                 },
                 status_code=422,
             )
-    att, err = await save_attachment(db, req, file, user.id)
+    att, err = await save_attachment(db, req, file, user.id, requirement_key)
     if err:
-        return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
+        return _error_response(err)
     return JSONResponse(
         {
             "success": True,
@@ -367,6 +415,9 @@ async def upload_attachment(
                 "file_name": att.file_name,
                 "mime_type": att.mime_type,
                 "size_bytes": att.size_bytes,
+                "requirement_key": att.requirement_key,
+                "requirements": catalog.request_requirements(req),
+                "requirements_complete": bool(req.requirements_complete),
             },
         },
         status_code=201,
@@ -397,6 +448,7 @@ def list_attachments(
                 "file_name": a.file_name,
                 "mime_type": a.mime_type,
                 "size_bytes": a.size_bytes,
+                "requirement_key": a.requirement_key,
             }
             for a in rows
         ],

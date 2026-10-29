@@ -106,8 +106,19 @@ class LoadingDots extends StatelessWidget {
 /// without relying on color alone (colorblind users, WCAG 1.4.1). The
 /// glyph set mirrors `status_timeline.dart`'s `stageIcons`.
 class ApiStatusChip extends StatelessWidget {
-  const ApiStatusChip(this.status, {super.key});
+  const ApiStatusChip(this.status, {super.key, this.label});
+
+  /// Canonical status key — drives the colour and the glyph.
   final String status;
+
+  /// What the barangay calls it (Phase C). Falls back to [status], so an
+  /// unconfigured barangay renders exactly as before.
+  final String? label;
+
+  String get _text {
+    final custom = label?.trim();
+    return (custom == null || custom.isEmpty) ? status : custom;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -190,7 +201,7 @@ class ApiStatusChip extends StatelessWidget {
       // The chip is ONE semantic unit — "Status: Processing". Without
       // excludeSemantics the inner Text would be announced a second time;
       // the color and any glyph are visual reinforcement only.
-      label: 'Status: $status',
+      label: 'Status: $_text',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -211,7 +222,7 @@ class ApiStatusChip extends StatelessWidget {
             // the most-scanned element in every list, and the live-refresh
             // tests scope chips by this weight (11px w800 vs filter 11px w700).
             Flexible(
-              child: Text(status,
+              child: Text(_text,
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,

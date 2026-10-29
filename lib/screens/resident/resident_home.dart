@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../api/workflow.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
 import '../../theme/app_colors.dart';
@@ -677,7 +678,7 @@ class _ResidentHomeState extends State<ResidentHome>
                 SizedBox(width: chipGap),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: chipMax),
-                  child: ApiStatusChip('${r['status']}'),
+                  child: ApiStatusChip('${r['status']}', label: statusLabelOf(r)),
                 ),
                 if (showChevron) ...[
                   const SizedBox(width: chevGap),

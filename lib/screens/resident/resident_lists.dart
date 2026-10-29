@@ -6,8 +6,10 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/document_schema.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
+import '../../api/workflow.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
 import '../../theme/app_colors.dart';
@@ -41,6 +43,10 @@ class _RequestListScreenState extends State<RequestListScreen>
   String filter = 'All';
   String search = '';
   int page = 1;
+
+  /// Labels learned from the rows on screen (Phase C). Filter chips print
+  /// these; the values sent to the API stay canonical keys.
+  StatusLabels labels = StatusLabels();
 
   /// Fixed page size: enough cards to fill a phone without forcing a long
   /// scroll, and few enough that the pager stays one thumb-tap away.
@@ -103,6 +109,9 @@ class _RequestListScreenState extends State<RequestListScreen>
     final res = await fetch(_cacheKey(), () => widget.api.get('/api/requests', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
     final items = List<Map<String, dynamic>>.from(data['items'] as List);
+    // Phase C: labels come from the rows themselves; a status that has not
+    // appeared yet keeps its canonical name.
+    labels = labels.mergedWith(StatusLabels.fromItems(items));
     return _Page(
       items,
       data['total'] as int? ?? items.length,
@@ -229,7 +238,8 @@ class _RequestListScreenState extends State<RequestListScreen>
                               color: filter == f ? c.primaryFill : c.chipBg,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: Text(f,
+                            child: Text(
+                                f == 'All' ? 'All' : labels.label(f),
                                 style: TextStyle(
                                     fontSize: AppTokens.fsMeta,
                                     color: filter == f ? c.onBrand : c.muted,
@@ -343,7 +353,7 @@ class _RequestListScreenState extends State<RequestListScreen>
                   ),
                   child: Icon(Icons.description_outlined, color: c.primary, size: 20),
                 ),
-                ApiStatusChip('${r['status']}'),
+                ApiStatusChip('${r['status']}', label: statusLabelOf(r)),
               ],
             ),
             const SizedBox(height: 10),
@@ -1014,26 +1024,40 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
     }
   }
 
-  Future<void> _addFile() async {
+  Future<void> _addFile({DocSlot? slot}) async {
+    final extensions = slot?.pickerExtensions ?? const ['jpg', 'jpeg', 'png', 'pdf'];
     final file = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      allowedExtensions: extensions,
     );
     if (file == null || !mounted) return;
     final len = await file.length() ?? file.lengthSync() ?? 0;
     if (!mounted) return;
-    if (len > 5 * 1024 * 1024) {
+    // The slot's own cap wins when it is stricter than the global 5 MB.
+    final capMb =
+        (slot?.maxMb != null && slot!.maxMb! < 5) ? slot.maxMb! : 5;
+    if (len > capMb * 1024 * 1024) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('File exceeds the 5 MB limit.')));
+          .showSnackBar(SnackBar(content: Text('File exceeds the $capMb MB limit.')));
+      return;
+    }
+    final ext = file.name.toLowerCase().split('.').last;
+    if (slot != null && !extensions.contains(ext)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${slot.label} accepts ${slot.acceptLabel} only.')));
       return;
     }
     setState(() => _uploading = true);
     try {
+      final fields = <String, String>{
+        if (slot != null && slot.key.isNotEmpty) 'requirement_key': slot.key,
+      };
       if (file.path != null && !kIsWeb) {
         await widget.api.upload(
           '/api/requests/${widget.requestId}/attachments',
           file.path!,
           'file',
+          fields: fields,
         );
       } else {
         final bytes = await file.readAsBytes();
@@ -1042,11 +1066,13 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           bytes,
           file.name,
           'file',
+          fields: fields,
         );
       }
       if (mounted) {
-        // The attachment list for this request just changed.
+        // The attachment list (and the checklist it drives) just changed.
         invalidateApiCache('/api/requests/${widget.requestId}');
+        invalidateApiCache('/api/requests');
         setState(() {
           _future = _load();
         });
@@ -1104,7 +1130,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
     final c = AppColors.of(context);
     final req = d.detail;
     final history = d.history;
-    final nodes = buildTimelineNodes(req, history);
+    final nodes = buildTimelineNodes(req, history,
+        labels: StatusLabels.fromRequest(req));
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
       child: Column(
@@ -1138,7 +1165,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                           ],
                         ),
                       ),
-                      ApiStatusChip('${req['status']}'),
+                      ApiStatusChip('${req['status']}', label: statusLabelOf(req)),
                     ],
                   ),
                   Container(height: 1, color: c.border, margin: EdgeInsets.symmetric(vertical: 7)),
@@ -1219,7 +1246,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               ),
             ),
           ),
-          // attachments
+          // answers-snapshot + attachments
+          SoftRise(delay: 100.ms, child: _answersCard(req)),
           SoftRise(delay: 120.ms, child: _attachments(req)),
           const SizedBox(height: 12),
           Container(
@@ -1236,11 +1264,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               ],
             ),
           ),
-          if (req['status'] == 'Needs Correction') ...[
+          if (req['status'] == 'Needs Correction' &&
+              allowsTransition(req, 'Under Review')) ...[
             const SizedBox(height: 12),
             FlowButton(label: 'Resubmit for review', full: true, onTap: () => _resubmit('${req['purpose']}')),
           ],
-          if (req['status'] == 'Submitted' || req['status'] == 'Needs Correction') ...[
+          // The server decides whether cancellation exists in this barangay;
+          // hiding the button here is UX, the API refuses it anyway.
+          if (allowsTransition(req, 'Cancelled')) ...[
             const SizedBox(height: 8),
             FlowButton(label: 'Cancel request', danger: true, full: true, onTap: _cancel),
           ],
@@ -1249,11 +1280,36 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
     );
   }
 
-
+  /// Attachments, grouped by the slots the request was submitted against.
+  ///
+  /// Phase B: the checklist comes from the request's own **terms snapshot**, so
+  /// a later publish never changes what this request still needs. Files with
+  /// no slot (Phase A uploads, staff extras) stay visible in a plain list.
   Widget _attachments(Map<String, dynamic> req) {
     final c = AppColors.of(context);
     final atts = List<Map<String, dynamic>>.from((req['attachments'] as List?) ?? []);
+    final requirements = List<Map<String, dynamic>>.from(
+        (req['requirements'] as List?) ?? []);
     final canAdd = _uploadable.contains(req['status']);
+
+    Map<String, dynamic>? fileFor(String key) {
+      for (final a in atts) {
+        if ('${a['requirement_key'] ?? ''}' == key) return a;
+      }
+      return null;
+    }
+
+    final slotted = <int>{};
+    for (final r in requirements) {
+      final f = fileFor('${r['key']}');
+      if (f != null) slotted.add(f['id'] as int);
+    }
+    final extras = [
+      for (final a in atts)
+        if (!slotted.contains(a['id'])) a,
+    ];
+    final showAddAny = canAdd && (requirements.isEmpty || extras.isEmpty);
+
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
@@ -1268,13 +1324,16 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Attachments (${atts.length})',
+              Text(
+                  requirements.isEmpty
+                      ? 'Attachments (${atts.length})'
+                      : 'Requirements (${requirements.where((r) => r['fulfilled'] == true).length}/${requirements.length})',
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-              if (canAdd)
+              if (showAddAny)
                 _uploading
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : GestureDetector(
-                        onTap: _addFile,
+                        onTap: () => _addFile(),
                         // Full-height hit area: this inline link is only
                         // ~18px of ink, but fingers need 44px.
                         behavior: HitTestBehavior.opaque,
@@ -1298,56 +1357,233 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                       ),
             ],
           ),
-          if (atts.isEmpty)
+          if (requirements.isEmpty && atts.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text('No files attached yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
-            )
-          else
-            for (final a in atts)
+            ),
+          for (final r in requirements)
+            _requirementRow(
+              c,
+              r,
+              fileFor('${r['key']}'),
+              canAdd: canAdd,
+            ),
+          if (extras.isNotEmpty) ...[
+            if (requirements.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                            ? c.redSoft
-                            : c.primarySoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                          '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                              ? Icons.picture_as_pdf_outlined
-                              : Icons.image_outlined,
-                          color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                              ? c.red
-                              : c.primary,
-                          size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${a['file_name']}',
-                              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
-                          Text(
-                              '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
-                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Download',
-                      onPressed: () => _download(a),
-                      icon: Icon(Icons.download_outlined, color: c.primary),
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsets.only(top: 14, bottom: 2),
+                child: Text('Other files',
+                    style: TextStyle(
+                        fontSize: AppTokens.fsMeta,
+                        fontWeight: FontWeight.w700,
+                        color: c.muted)),
               ),
+            for (final a in extras) _fileRow(c, a),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _requirementRow(AppColors c, Map<String, dynamic> r,
+      Map<String, dynamic>? file,
+      {required bool canAdd}) {
+    final key = '${r['key'] ?? ''}';
+    final label = '${r['label'] ?? key}';
+    final required = r['required'] == true;
+    final fulfilled = r['fulfilled'] == true || file != null;
+    final slot = DocSlot.tryParse({
+      'key': key,
+      'label': label,
+      'required': required,
+    });
+    return Padding(
+      padding: const EdgeInsets.only(top: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: fulfilled ? c.greenSoft : c.primarySoft,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(
+                fulfilled ? Icons.check : Icons.upload_file_outlined,
+                size: 17,
+                color: fulfilled ? c.green : c.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(
+                        fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                Text(
+                    fulfilled
+                        ? (file == null ? 'Attached' : '${file['file_name']}')
+                        : (required ? 'Required — not attached yet' : 'Optional'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsMeta,
+                        color: fulfilled ? c.muted : (required ? c.orange : c.muted))),
+              ],
+            ),
+          ),
+          if (_uploading && canAdd)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else ...[
+            if (canAdd)
+              TextButton(
+                onPressed: () => _addFile(slot: slot),
+                child: Text(fulfilled ? 'Replace' : 'Attach',
+                    style: const TextStyle(fontSize: AppTokens.fsMeta)),
+              ),
+            if (file != null)
+              IconButton(
+                tooltip: 'Download',
+                onPressed: () => _download(file),
+                icon: Icon(Icons.download_outlined, color: c.primary, size: 20),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _fileRow(AppColors c, Map<String, dynamic> a) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                  ? c.redSoft
+                  : c.primarySoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+                '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                    ? Icons.picture_as_pdf_outlined
+                    : Icons.image_outlined,
+                color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                    ? c.red
+                    : c.primary,
+                size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${a['file_name']}',
+                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                Text(
+                    '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
+                    style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Download',
+            onPressed: () => _download(a),
+            icon: Icon(Icons.download_outlined, color: c.primary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The answers this request was submitted with, labelled by the snapshot's
+  /// own field labels — never the live catalog, which may have moved on.
+  Widget _answersCard(Map<String, dynamic> req) {
+    final c = AppColors.of(context);
+    final form = Map<String, dynamic>.from((req['form_data'] as Map?) ?? {});
+    final terms = Map<String, dynamic>.from((req['terms'] as Map?) ?? {});
+    final snapshot = DocumentSchema.fromJson(terms['schema']);
+    if (form.isEmpty) return const SizedBox.shrink();
+
+    final rows = <MapEntry<String, String>>[];
+    final seen = <String>{};
+    for (final f in snapshot.fields) {
+      if (!form.containsKey(f.key)) continue;
+      seen.add(f.key);
+      final value = form[f.key];
+      rows.add(MapEntry(f.label, f.isCheckbox ? (value == true ? 'Yes' : 'No') : '$value'));
+    }
+    // Keep an answer whose field was since removed from the schema visible.
+    for (final entry in form.entries) {
+      if (seen.contains(entry.key)) continue;
+      final value = entry.value;
+      rows.add(MapEntry(
+          entry.key.replaceAll('_', ' '),
+          value is bool ? (value ? 'Yes' : 'No') : '$value'));
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(17),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(color: c.borderSoft),
+        boxShadow: AppTokens.shadowSm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('Your answers',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 8),
+              if (terms['version_number'] != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: c.primarySoft, borderRadius: BorderRadius.circular(6)),
+                  child: Text('v${terms['version_number']}',
+                      style: TextStyle(
+                          fontSize: AppTokens.fsEyebrow,
+                          fontWeight: FontWeight.w700,
+                          color: c.primaryDark)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(row.key,
+                        style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: Text(row.value,
+                        style: const TextStyle(
+                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

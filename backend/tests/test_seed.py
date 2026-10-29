@@ -1,6 +1,14 @@
 """Cabadbaran City seed test — 31 barangays, only 5 open for registration."""
 
-from models import Barangay, DocumentType, User, role_name
+from models import (
+    VERSION_DRAFT,
+    VERSION_PUBLISHED,
+    Barangay,
+    DocumentType,
+    DocumentTypeVersion,
+    User,
+    role_name,
+)
 from seed import CABADBARAN_BARANGAYS, PILOT_PREFIXES, seed_all
 
 EXPECTED_ACCEPTING = {
@@ -109,6 +117,97 @@ def test_seed_starter_catalog_is_per_barangay(db):
     assert db.query(DocumentType).filter_by(barangay_id=bayabas.id).count() == 0
 
 
+# --------------------------------------------------------------------------
+# Phase B: published catalogs that actually differ
+# --------------------------------------------------------------------------
+
+def _published(db, doc):
+    return db.get(DocumentTypeVersion, doc.published_version_id)
+
+
+def _type_by_name(db, barangay, name):
+    return db.query(DocumentType).filter_by(barangay_id=barangay.id, name=name).one()
+
+
+def test_seeded_catalogs_are_published(db):
+    seed_all(db)
+    by_name = {b.name: b for b in db.query(Barangay).all()}
+    for barangay_name in PILOT_PREFIXES:
+        barangay = by_name[barangay_name]
+        docs = db.query(DocumentType).filter_by(barangay_id=barangay.id).all()
+        assert docs, barangay_name
+        for doc in docs:
+            version = _published(db, doc)
+            assert version is not None, (barangay_name, doc.name)
+            assert version.status == VERSION_PUBLISHED
+            assert version.version_number == 1
+            assert version.published_at is not None
+            assert version.schema["version"] == 1
+    # Every published version belongs to its own type (the circular pointer).
+    for version in db.query(DocumentTypeVersion).all():
+        owner = db.get(DocumentType, version.document_type_id)
+        assert owner is not None
+        assert version.status != VERSION_PUBLISHED or owner.published_version_id is not None
+
+
+def test_two_barangays_publish_materially_different_requirements(db):
+    """The Phase B exit criterion: different asks, zero code changes."""
+    seed_all(db)
+    by_name = {b.name: b for b in db.query(Barangay).all()}
+
+    p9_clearance = _published(db, _type_by_name(db, by_name["Poblacion 9"], "Barangay Clearance"))
+    lu_clearance = _published(db, _type_by_name(db, by_name["La Union"], "Barangay Clearance"))
+
+    assert p9_clearance.name == lu_clearance.name == "Barangay Clearance"
+    p9_fields = {f["key"]: f["type"] for f in p9_clearance.schema["fields"]}
+    lu_fields = {f["key"]: f["type"] for f in lu_clearance.schema["fields"]}
+    assert p9_fields != lu_fields
+    assert p9_fields["purpose"] == "select"
+    assert lu_fields["purpose"] == "text"
+    assert "complete_address" in p9_fields
+    assert "contact_number" in lu_fields
+    assert "birthdate" in p9_fields and "birthdate" not in lu_fields
+
+    p9_slots = {s["key"]: s for s in p9_clearance.schema["attachments"]}
+    lu_slots = {s["key"]: s for s in lu_clearance.schema["attachments"]}
+    assert set(p9_slots) != set(lu_slots)
+    assert "valid_id" in p9_slots
+    assert "cedula_copy" in lu_slots
+    # Different policy for the same service: size cap and accepted types.
+    assert lu_slots["barangay_id_photo"]["max_mb"] == 3
+    assert lu_slots["barangay_id_photo"]["accept"] == ["jpg", "jpeg", "png"]
+    # Fees/processing differ too and are preserved as historical terms.
+    assert p9_clearance.fee_note != lu_clearance.fee_note
+    assert p9_clearance.processing_time_note != lu_clearance.processing_time_note
+
+    # A second service also differs between the two barangays.
+    p9_residency = _published(
+        db, _type_by_name(db, by_name["Poblacion 9"], "Certificate of Residency")
+    )
+    lu_residency = _published(
+        db, _type_by_name(db, by_name["La Union"], "Certificate of Residency")
+    )
+    assert [f["key"] for f in p9_residency.schema["fields"]] != [
+        f["key"] for f in lu_residency.schema["fields"]
+    ]
+
+
+def test_seed_ships_one_draft_for_the_admin_editor(db):
+    seed_all(db)
+    drafts = db.query(DocumentTypeVersion).filter_by(status=VERSION_DRAFT).all()
+    assert len(drafts) == 1
+    draft = drafts[0]
+    owner = db.get(DocumentType, draft.document_type_id)
+    assert owner.name == "Certificate of Indigency"
+    assert owner.barangay.name == "Poblacion 9"
+    # The live version is untouched and still published.
+    published = _published(db, owner)
+    assert published is not None
+    assert published.status == VERSION_PUBLISHED
+    assert draft.version_number == published.version_number + 1
+    assert draft.name == "Certificate of Indigency"
+
+
 def test_seed_is_idempotent(db):
     first = seed_all(db)
     second = seed_all(db)
@@ -116,3 +215,7 @@ def test_seed_is_idempotent(db):
     assert db.query(Barangay).count() == 31
     assert db.query(User).count() == 6
     assert db.query(DocumentType).count() == 15
+    # Phase B: 15 published versions + 1 draft, no duplicates on re-run.
+    assert first["document_type_versions"] == 16
+    assert db.query(DocumentTypeVersion).count() == 16
+    assert db.query(DocumentTypeVersion).filter_by(status=VERSION_PUBLISHED).count() == 15

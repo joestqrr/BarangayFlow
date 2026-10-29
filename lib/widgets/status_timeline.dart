@@ -4,12 +4,17 @@
 // upcoming — never a single bare history node with a raw timestamp.
 import 'package:flutter/material.dart';
 
+import '../api/workflow.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
 /// Canonical request pipeline. Exception/terminal states
 /// (Needs Correction / Rejected / Cancelled) branch off it.
+///
+/// These are *keys*, never display strings: a barangay may relabel any stage
+/// (Phase C), and the pipeline order, the icons, and the done/current/todo
+/// states all key off these values.
 const statusPipeline = [
   'Submitted',
   'Under Review',
@@ -32,8 +37,15 @@ const stageIcons = {
 enum TimelineState { done, current, todo, attention, blocked }
 
 class TimelineNode {
-  TimelineNode(this.label, this.state, {this.sub = '', this.remarks});
+  TimelineNode(this.label, this.state, {this.sub = '', this.remarks, String? key})
+      : key = key ?? label;
+
+  /// Canonical status this node represents — drives the icon.
+  final String key;
+
+  /// What the barangay calls it.
   final String label;
+
   final TimelineState state;
   final String sub;
   final String? remarks;
@@ -42,10 +54,16 @@ class TimelineNode {
 /// Full pipeline nodes for [req]: stages reached are done, the request's
 /// status is current, the rest are upcoming — so a new request already
 /// shows where it is headed instead of one bare node.
+///
+/// [labels] supplies the barangay's wording (Phase C). It is optional: an
+/// older payload without `status_label` renders the canonical names, and the
+/// keys above keep ordering, icons, and state correct either way.
 List<TimelineNode> buildTimelineNodes(
-    Map<String, dynamic> req, List<Map<String, dynamic>> history) {
+    Map<String, dynamic> req, List<Map<String, dynamic>> history,
+    {StatusLabels? labels}) {
   final status = '${req['status'] ?? ''}';
   final updated = '${req['updated_at'] ?? req['created_at'] ?? ''}';
+  final labelOf = labels == null ? (String s) => s : (String s) => labels.label(s);
   // Latest timestamp + remarks per status (history is chronological).
   final stamps = <String, String>{};
   final notes = <String, String>{};
@@ -68,10 +86,12 @@ List<TimelineNode> buildTimelineNodes(
     return [
       for (int i = 0; i < statusPipeline.length; i++)
         if (i < k)
-          TimelineNode(statusPipeline[i], TimelineState.done,
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.done,
+              key: statusPipeline[i],
               sub: sub(statusPipeline[i]), remarks: notes[statusPipeline[i]])
         else if (i == k)
-          TimelineNode(statusPipeline[i], TimelineState.current,
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.current,
+              key: statusPipeline[i],
               sub: sub(statusPipeline[i], fallback: updated),
               remarks: notes[statusPipeline[i]] ??
                   (((req['staff_remarks'] as String?)?.trim().isNotEmpty ==
@@ -79,8 +99,8 @@ List<TimelineNode> buildTimelineNodes(
                       ? '${req['staff_remarks']}'
                       : null))
         else
-          TimelineNode(statusPipeline[i], TimelineState.todo,
-              sub: 'Pending'),
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.todo,
+              key: statusPipeline[i], sub: 'Pending'),
     ];
   }
 
@@ -105,14 +125,15 @@ List<TimelineNode> buildTimelineNodes(
             : null);
     return [
       for (int i = 0; i <= furthest && i < statusPipeline.length; i++)
-        TimelineNode(statusPipeline[i], TimelineState.done,
+        TimelineNode(labelOf(statusPipeline[i]), TimelineState.done,
+            key: statusPipeline[i],
             sub: sub(statusPipeline[i]), remarks: notes[statusPipeline[i]]),
-      TimelineNode(status, state,
-          sub: sub(status, fallback: updated), remarks: remark),
+      TimelineNode(labelOf(status), state,
+          key: status, sub: sub(status, fallback: updated), remarks: remark),
       if (status == 'Needs Correction')
         for (int i = furthest + 1; i < statusPipeline.length; i++)
-          TimelineNode(statusPipeline[i], TimelineState.todo,
-              sub: 'Pending'),
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.todo,
+              key: statusPipeline[i], sub: 'Pending'),
     ];
   }
 
@@ -121,8 +142,9 @@ List<TimelineNode> buildTimelineNodes(
   return [
     for (int i = 0; i < history.length; i++)
       TimelineNode(
-        '${history[i]['new_status'] ?? history[i]['status'] ?? status}',
+        labelOf('${history[i]['new_status'] ?? history[i]['status'] ?? status}'),
         i == history.length - 1 ? TimelineState.current : TimelineState.done,
+        key: '${history[i]['new_status'] ?? history[i]['status'] ?? status}',
         sub: sub(
             '${history[i]['new_status'] ?? history[i]['status'] ?? ''}',
             fallback: updated),
@@ -182,21 +204,21 @@ class TimelineNodeRow extends StatelessWidget {
         dotBg = c.primaryFill;
         dotBorder = c.primaryFill;
         iconColor = c.onBrand;
-        icon = stageIcons[node.label] ?? Icons.search;
+        icon = stageIcons[node.key] ?? Icons.search;
         labelColor = c.ink;
         break;
       case TimelineState.attention:
         dotBg = c.accentFill;
         dotBorder = c.accentFill;
         iconColor = c.onBrand;
-        icon = stageIcons[node.label] ?? Icons.edit_outlined;
+        icon = stageIcons[node.key] ?? Icons.edit_outlined;
         labelColor = c.ink;
         break;
       case TimelineState.blocked:
         dotBg = c.redFill;
         dotBorder = c.redFill;
         iconColor = c.onBrand;
-        icon = stageIcons[node.label] ?? Icons.close;
+        icon = stageIcons[node.key] ?? Icons.close;
         labelColor = c.ink;
         break;
       case TimelineState.todo:

@@ -11,6 +11,7 @@ from models import (
     User,
     permissions_for,
 )
+from services.catalog import build_snapshot
 from tests.factories import (
     default_barangay,
     make_document_type,
@@ -34,8 +35,8 @@ def test_unique_email_and_reference(db):
     db.add(u)
     db.flush()
     db.add(ResidentProfile(user_id=u.id, full_name="A", address="Addr"))
-    dt = DocumentType(barangay_id=barangay.id, name="Phase3 Test Clearance")
-    db.add(dt)
+    dt = make_document_type(db, "Phase3 Test Clearance", barangay=barangay)
+    version = dt.published_version
     db.flush()
     db.add(
         DocumentRequest(
@@ -43,6 +44,8 @@ def test_unique_email_and_reference(db):
             barangay_id=barangay.id,
             resident_user_id=u.id,
             document_type_id=dt.id,
+            document_type_version_id=version.id,
+            terms_snapshot=build_snapshot(version),
             purpose="Employment",
             status="Submitted",
         )
@@ -56,6 +59,8 @@ def test_unique_email_and_reference(db):
                 barangay_id=barangay.id,
                 resident_user_id=u.id,
                 document_type_id=dt.id,
+                document_type_version_id=version.id,
+                terms_snapshot=build_snapshot(version),
                 purpose="Dup",
                 status="Submitted",
             )

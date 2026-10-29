@@ -6,10 +6,12 @@ this endpoint is public. It exposes directory fields only: never
 """
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import Barangay
+from routes.document_types import published_catalog
 
 router = APIRouter(prefix="/api/barangays", tags=["barangays"])
 
@@ -40,3 +42,37 @@ def list_barangays(db: Session = Depends(get_db)):
         .all()
     )
     return {"success": True, "data": [public_json(b) for b in rows]}
+
+
+# Public catalog fields: what a signed-out visitor may read. Never the draft,
+# never the schema internals, never per-barangay configuration.
+PUBLIC_CATALOG_FIELDS = (
+    "id",
+    "name",
+    "description",
+    "fee_note",
+    "processing_time_note",
+    "pickup_note",
+    "version_number",
+)
+
+
+@router.get("/{barangay_id}/document-types")
+def list_document_types(barangay_id: int, db: Session = Depends(get_db)):
+    """Published catalog for one barangay (no auth, no drafts)."""
+    barangay = db.get(Barangay, barangay_id)
+    if barangay is None or not barangay.is_active:
+        return JSONResponse(
+            {"success": False, "message": "Not found."}, status_code=404
+        )
+    catalog = [
+        {field: entry.get(field) for field in PUBLIC_CATALOG_FIELDS}
+        for entry in published_catalog(db, barangay.id)
+    ]
+    return {
+        "success": True,
+        "data": {
+            "barangay": public_json(barangay),
+            "document_types": catalog,
+        },
+    }

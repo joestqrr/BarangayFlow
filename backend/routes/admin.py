@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from config import Config
 from database import get_db
-from models import PERMISSIONS, AuditLog, Role, User, permissions_for
+from models import PERMISSIONS, AuditLog, Barangay, Role, User, permissions_for
+from services import workflow
 from services.auth import (
     hash_password,
     validate_email,
@@ -260,6 +261,147 @@ def get_settings(
             "flask_env": Config.FLASK_ENV,
             "rate_limit_auth_per_minute": Config.RATELIMIT_AUTH_PER_MINUTE,
         },
+    }
+
+
+def _barangay_json(barangay: Barangay, config: dict, warnings: list) -> dict:
+    """The caller's own tenant, including its effective workflow.
+
+    ``verification_policy`` is deliberately absent: Phase C does not read,
+    write, or expose it (Phase D owns it).
+    """
+    return {
+        "id": barangay.id,
+        "name": barangay.name,
+        "slug": barangay.slug,
+        "reference_prefix": barangay.reference_prefix,
+        "is_active": barangay.is_active,
+        "accepting_registrations": barangay.accepting_registrations,
+        "workflow": workflow.settings_json(config),
+        # Degraded-read notes: a saved value that is not in effect, so staff
+        # are never surprised by a label that did not stick.
+        "warnings": warnings,
+    }
+
+
+def _own_barangay(db: Session, actor) -> Barangay | None:
+    """The tenant from the database user row — never an id from the request."""
+    return db.get(Barangay, tenant_of(actor))
+
+
+@router.get("/barangay")
+def get_barangay(
+    current: tuple = Depends(require_permission("settings.edit")),
+    db: Session = Depends(get_db),
+):
+    """Own tenant only: identity fields plus the effective workflow config."""
+    actor, _role = current
+    barangay = _own_barangay(db, actor)
+    if barangay is None:
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
+    warnings: list = []
+    config = workflow.load_config(barangay, warnings)
+    return {"success": True, "data": _barangay_json(barangay, config, warnings)}
+
+
+@router.patch("/barangay")
+async def update_barangay(
+    request: Request,
+    current: tuple = Depends(require_permission("settings.edit")),
+    db: Session = Depends(get_db),
+):
+    """Publish a workflow configuration. Phase C accepts ``workflow_config`` only.
+
+    Validation runs before any write, so a 422 leaves the stored
+    configuration exactly as it was. A successful save writes one
+    ``workflow.published`` audit row with a compact before/after diff.
+    """
+    actor, _role = current
+    tenant = tenant_of(actor)
+    barangay = _own_barangay(db, actor)
+    if barangay is None:
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
+
+    data = await _json_body(request)
+    if not data:
+        return JSONResponse(
+            {"success": False, "message": "Nothing to update."}, status_code=422
+        )
+
+    # A body that names a tenant is a probe, not a field: the tenant always
+    # comes from the user row. Another barangay's id is 404 (never 403).
+    for key in ("barangay_id", "id"):
+        if key in data:
+            try:
+                same = int(data[key]) == tenant
+            except (TypeError, ValueError):
+                same = False
+            if not same:
+                return JSONResponse(
+                    {"success": False, "message": "Not found."}, status_code=404
+                )
+            return JSONResponse(
+                {
+                    "success": False,
+                    "message": "The tenant is taken from your account, not the body.",
+                    "errors": {key: "Not accepted."},
+                },
+                status_code=422,
+            )
+
+    unsupported = sorted(set(data) - {"workflow_config"})
+    if unsupported:
+        return JSONResponse(
+            {
+                "success": False,
+                "message": "Only the workflow configuration can be changed in this phase.",
+                "errors": {key: "Not supported in this phase." for key in unsupported},
+            },
+            status_code=422,
+        )
+    if "workflow_config" not in data:
+        return JSONResponse(
+            {
+                "success": False,
+                "message": "A workflow configuration is required.",
+                "errors": {"workflow_config": "A workflow configuration is required."},
+            },
+            status_code=422,
+        )
+
+    before = workflow.load_config(barangay)
+    # PATCH semantics: the payload is merged over what is in effect, so an
+    # omitted key keeps its current value instead of snapping back to default.
+    proposed = workflow.merge_config(before, data["workflow_config"])
+    config, errors = workflow.validate_config(proposed, db, tenant)
+    if errors:
+        # Nothing is written: ``barangay.workflow_config`` was never touched.
+        return JSONResponse(
+            {
+                "success": False,
+                "message": "Workflow configuration was not saved.",
+                "errors": errors,
+            },
+            status_code=422,
+        )
+
+    barangay.workflow_config = config
+    db.add(
+        AuditLog(
+            barangay_id=tenant,
+            actor_user_id=actor.id,
+            action="workflow.published",
+            details=workflow.diff_summary(before, config),
+        )
+    )
+    db.commit()
+    db.refresh(barangay)
+    warnings: list = []
+    effective = workflow.load_config(barangay, warnings)
+    return {
+        "success": True,
+        "message": "Workflow configuration saved.",
+        "data": _barangay_json(barangay, effective, warnings),
     }
 
 
