@@ -1622,10 +1622,11 @@ the two disagree.
 8. **The reports page still prints canonical status names.** `by_status` is a
    canonical aggregate with no label map on the payload; adding one belongs
    with a reporting change, not here. See 22.4.
-9. **The stale local dev database was left untouched.** `backend/barangayflow_dev.db`
-   (gitignored) sits at revision `c3f1a7b90d24` with Phase B tables created by
-   `create_all` but zero version rows, so `python -m seed` cannot run against
-   it. That predates Phase C; the upgrade/seed proofs ran on scratch databases.
+9. **The stale local dev database was left untouched by the implementation.**
+   `backend/barangayflow_dev.db` (gitignored) sat at revision `c3f1a7b90d24`
+   with Phase B tables created by `create_all` but zero version rows, so
+   `python -m seed` could not run against it. That predates Phase C, so the
+   upgrade/seed proofs ran on scratch databases. Rebuilt afterwards; see 22.5.
 
 ### 22.3 Verification performed
 
@@ -1651,7 +1652,10 @@ the two disagree.
   the transition authority honouring the stored config (`remarks_required`),
   append-only history, a label-driven notification, and La Union refusing a
   resident cancellation.
-- `flutter analyze` — 8 info-level lints, all pre-existing, none new.
+- `flutter analyze` — **12** info-level lints, not 8 as first recorded: the
+  Phase B count of 8 still stood, and Phase C added two
+  `use_null_aware_elements` notes in `test/workflow_config_test.dart`. No errors
+  or warnings at either point. Cleared afterwards; see 22.5.
 - `flutter test` — **157 tests, all passing** (145 baseline + 12 in
   `test/workflow_config_test.dart`).
 
@@ -1674,5 +1678,34 @@ the two disagree.
 - The two optional §21.4 items (revert to a previous document-type version,
   draft concurrency token) were **not** taken. They are independent of the
   workflow work and still open.
-- `backend/barangayflow_dev.db` is half-migrated (see 22.2 item 9); delete it
-  and re-run `alembic upgrade head` + `python -m seed` to rebuild the demo data.
+- ~~`backend/barangayflow_dev.db` is half-migrated~~ (see 22.2 item 9) —
+  resolved after this record; see 22.5.
+
+### 22.5 Post-record corrections
+
+Two follow-up commits closed inaccuracies in 22.2–22.4. Everything else in
+those sections was re-verified against the working tree and still holds: 123
+backend tests, 157 Flutter tests, and 21 PostgreSQL checks
+(`tools/check_phase_c_postgres.py`, re-run on a disposable PG 18 cluster at
+port 55434) all pass.
+
+1. **Lint count corrected — commit `3e79954`.** 22.3 claimed "8 info-level
+   lints, all pre-existing, none new"; the real figure was 12, two of them from
+   the new `test/workflow_config_test.dart` fixture. The fixture now uses
+   null-aware map entries (`'status_label': ?label`), which keeps the semantics
+   the pre-Phase-C payload case needs — both keys stay omitted when the value is
+   `null`. `flutter analyze` now reports **10**, all pre-existing. `flutter test`
+   re-run in full: 157 passing.
+2. **Dev database rebuilt.** `backend/barangayflow_dev.db` was deleted and
+   rebuilt on the Phase B head `b4e7c1a90f26` (`python -m alembic upgrade head`,
+   then `python -m seed` twice). Both seed runs were identical:
+   `{roles 4, barangays 31, accepting_barangays 5, users 6, workflow_configs 2,
+   document_types 15, document_type_versions 16}`, matching 22.3. The file stays
+   gitignored (`.gitignore:60`), so this is local demo state, not a repo change.
+
+Combined with commit `33b2a11` (Phases B and C), the tree is clean and Phase C
+is checkpointed. Phases B and C share hunks in `seed.py`,
+`services/requests.py`, `routes/admin.py`, `routes/requests.py` and
+`staff_manage.dart`, so they were committed together rather than as a split
+whose first half would not import or pass its own tests. Phase A remains
+`c838c80`.
