@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
@@ -230,6 +231,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool busy = false;
   String? error;
 
+  // Public barangay directory (Phase A). Only barangays that accept
+  // registrations are selectable; the rest are listed as unavailable.
+  List<Map<String, dynamic>> _openBarangays = const [];
+  int _closedCount = 0;
+  int? _barangayId;
+  bool loadingBarangays = true;
+  String? barangayError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBarangays();
+  }
+
   @override
   void dispose() {
     email.dispose();
@@ -240,7 +255,50 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  Future<void> _loadBarangays() async {
+    setState(() {
+      loadingBarangays = true;
+      barangayError = null;
+    });
+    try {
+      final body = await widget.session.authed().get('/api/barangays');
+      final rows = (body['data'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final open = rows
+          .where((b) => b['accepting_registrations'] == true)
+          .toList()
+        ..sort((a, b) =>
+            (a['name'] as String).compareTo(b['name'] as String));
+      if (!mounted) return;
+      setState(() {
+        _openBarangays = open;
+        _closedCount = rows.length - open.length;
+        _barangayId = open.isEmpty ? null : open.first['id'] as int;
+        loadingBarangays = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        barangayError = e.message;
+        loadingBarangays = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        barangayError = 'Could not load the barangay list.';
+        loadingBarangays = false;
+      });
+    }
+  }
+
   Future<void> _register() async {
+    final barangayId = _barangayId;
+    if (barangayId == null) {
+      setState(() => error = 'Select your barangay.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -251,6 +309,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: password.text,
         fullName: fullName.text.trim(),
         address: address.text.trim(),
+        barangayId: barangayId,
         contactNumber: contact.text.trim(),
       );
     } on ApiException catch (e) {
@@ -260,6 +319,78 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// Barangay picker: the one field the resident cannot fill in later.
+  Widget _barangayPicker() {
+    final c = AppColors.of(context);
+    if (loadingBarangays) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: Center(child: SizedBox(height: 18, width: 18,
+            child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+    if (barangayError != null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(barangayError!,
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
+            ),
+            TextButton(onPressed: _loadBarangays, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (_openBarangays.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Text(
+          'No barangay is accepting registrations yet. Please check back soon.',
+          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Barangay',
+              style: TextStyle(
+                  fontSize: AppTokens.fsSmall,
+                  fontWeight: FontWeight.w700,
+                  color: c.inkSoft)),
+          const SizedBox(height: 7),
+          DropdownButtonFormField<int>(
+            initialValue: _barangayId,
+            isExpanded: true,
+            decoration: const InputDecoration(hintText: 'Select your barangay'),
+            items: [
+              for (final b in _openBarangays)
+                DropdownMenuItem<int>(
+                  value: b['id'] as int,
+                  child: Text(b['name'] as String,
+                      overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (value) => setState(() => _barangayId = value),
+          ),
+          if (_closedCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              _closedCount == 1
+                  ? '1 more barangay in Cabadbaran City is not open yet.'
+                  : '$_closedCount more barangays in Cabadbaran City are not open yet.',
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -296,6 +427,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _field(fullName, 'Full name', 'Juan Dela Cruz'),
+                _barangayPicker(),
                 _field(email, 'Email', 'you@example.com',
                     keyboard: TextInputType.emailAddress),
                 _field(password, 'Password (min. 8 characters)', '••••••••',

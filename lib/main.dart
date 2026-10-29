@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'api/api_config.dart';
 import 'api/auth_session.dart';
 import 'api/prefetch.dart';
+import 'screens/platform/platform_admin.dart';
 import 'screens/resident/resident_app.dart';
 import 'screens/splash_screen.dart';
 import 'screens/staff/staff_app.dart';
@@ -73,6 +74,11 @@ class _BarangayFlowAppState extends State<BarangayFlowApp> {
       return ResidentRoot(session: session);
     }
     final role = session.role;
+    // A platform admin has no barangay, so the barangay dashboard would be
+    // empty (or crash on a null tenant). Route it to an explicit screen.
+    if (role == 'super_admin') {
+      return PlatformAdminScreen(session: session);
+    }
     if (role == 'staff' || role == 'admin') {
       return StaffRoot(session: session);
     }

@@ -22,6 +22,22 @@ class AuthSession extends ChangeNotifier {
   bool get loaded => _loaded;
   String get role => _user?['role'] as String? ?? '';
 
+  /// The signed-in account's barangay (null for a platform `super_admin`).
+  Map<String, dynamic>? get barangay =>
+      _user?['barangay'] as Map<String, dynamic>?;
+
+  String? get barangayName => barangay?['name'] as String?;
+
+  /// Server-granted permissions. Used only to decide what to show;
+  /// the API re-checks every one of them.
+  List<String> get permissions {
+    final raw = _user?['permissions'];
+    if (raw is List) return raw.whereType<String>().toList();
+    return const [];
+  }
+
+  bool can(String permission) => permissions.contains(permission);
+
   Map<String, dynamic>? get profile =>
       _user?['profile'] as Map<String, dynamic>?;
 
@@ -83,6 +99,7 @@ class AuthSession extends ChangeNotifier {
     required String password,
     required String fullName,
     required String address,
+    required int barangayId,
     String? contactNumber,
   }) async {
     final body = await authed().post('/api/auth/register', {
@@ -90,6 +107,8 @@ class AuthSession extends ChangeNotifier {
       'password': password,
       'full_name': fullName,
       'address': address,
+      // Phase A: a resident always registers into one barangay.
+      'barangay_id': barangayId,
       if (contactNumber != null && contactNumber.isNotEmpty)
         'contact_number': contactNumber,
     });
