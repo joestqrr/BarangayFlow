@@ -1826,9 +1826,11 @@ data** — see 23.5, which is the most important paragraph in this section.
 
 ### 23.4 Known gaps at the end of Phase D
 
-- **Nothing runs `purge()`.** Retention is stored, shown and validated, and the
-  deletion routine exists, but no scheduled command calls it.
-  `tools/purge_verification_evidence.py` (§13 optional item) was not built.
+- ~~**Nothing runs `purge()`.**~~ Closed by
+  `tools/purge_verification_evidence.py` (see 23.6): dry run by default, one
+  audit row per barangay per run, rows never deleted. It still has to be
+  *scheduled* by whoever operates the deployment — the repo does not ship a
+  cron entry, and no operator has been told to add one yet.
 - Consent is recorded per account, but the consent text itself is not versioned
   in the repo beyond the client constant `privacy-2026-01`.
 - No cross-tenant or `super_admin` view of identity submissions, consistent with
@@ -1852,4 +1854,32 @@ items 2–6 (mode, evidence set, who reviews, address strictness, retention), so
   the decision.
 
 Collecting real evidence requires: answered §17 items 2–6, a published policy
-version, a named reviewer role, and a working retention job (23.4).
+version, a named reviewer role, and a scheduled retention job (23.6).
+
+### 23.6 Retention tool and the decision sheet
+
+Two follow-ups after the main Phase D commits.
+
+**`tools/purge_verification_evidence.py`.** The only code that deletes evidence.
+Dry run by default (`--apply` to delete), retention read from each barangay's
+policy, files removed and paths cleared but the row, decision, reason, reviewer
+and dates kept, one `verification.evidence_purged` audit row per barangay per
+run with `actor_user_id` NULL (a job, not a person). A row with no stored file is
+skipped rather than counted, so a second run is a genuine no-op. It changes
+directory to `backend/` before importing anything from there, because both the
+default SQLite URL and the evidence folder are relative paths — otherwise the
+tool would read an empty database and look for files in the wrong tree.
+
+Tested in `backend/tests/test_evidence_retention.py` (6 tests: dry run deletes
+nothing, apply keeps the decision, fresh evidence untouched, retention comes
+from the policy, second run is a no-op, unreviewed evidence ages from
+submission). Also run end-to-end against a throwaway copy of the dev database:
+dry run reported 2 files, `--apply` deleted them, the row and its
+`needs_resubmission` decision survived, and one audit row was written.
+
+**`docs/verification-decisions-sheet.md`.** A one-page sheet for plan §17
+items 2–6 (mode, evidence set, who reviews, address strictness, retention,
+consent wording), each written as a question with the trade-off stated and a
+blank decision line, plus a seven-step "before going live" checklist. It exists
+so the provisional seeded policies can be replaced by an actual decision rather
+than by a developer's guess.
