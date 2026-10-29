@@ -74,9 +74,9 @@ Map<String, dynamic> requestPayload({
       'purpose': 'Employment',
       'request_type': 'Employment',
       'status': status,
-      if (label != null) 'status_label': label,
+      'status_label': ?label,
       // Omitted entirely for a pre-Phase-C cached payload.
-      if (allowed != null) 'allowed_transitions': allowed,
+      'allowed_transitions': ?allowed,
       'staff_remarks': null,
       'created_at': '2026-01-05T08:00:00',
       'updated_at': '2026-01-06T09:00:00',
