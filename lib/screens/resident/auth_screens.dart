@@ -232,8 +232,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final fullName = TextEditingController();
   final address = TextEditingController();
   final contact = TextEditingController();
+  final purok = TextEditingController();
+  final birthdate = TextEditingController();
   bool busy = false;
   String? error;
+  bool consent = false;
+
+  /// Phase D (plan §9): the exact consent text a resident agreed to is stamped
+  /// on the account, so a later privacy-notice change is auditable.
+  static const privacyConsentVersion = 'privacy-2026-01';
 
   // Public barangay directory (Phase A). Only barangays that accept
   // registrations are selectable; the rest are listed as unavailable.
@@ -256,6 +263,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     fullName.dispose();
     address.dispose();
     contact.dispose();
+    purok.dispose();
+    birthdate.dispose();
     super.dispose();
   }
 
@@ -303,6 +312,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => error = 'Select your barangay.');
       return;
     }
+    if (!consent) {
+      setState(() => error = 'Please agree to the privacy notice.');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -315,6 +328,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         address: address.text.trim(),
         barangayId: barangayId,
         contactNumber: contact.text.trim(),
+        purok: purok.text.trim(),
+        birthdate: birthdate.text.trim(),
+        consentVersion: privacyConsentVersion,
       );
     } on ApiException catch (e) {
       setState(() => error = e.message);
@@ -440,8 +456,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 _field(address, 'Address', 'House no., street, barangay'),
                 _field(contact, 'Contact number (optional)', '09xx xxx xxxx',
                     keyboard: TextInputType.phone),
+                _field(purok, 'Purok / sitio (optional)', 'Purok 3'),
+                _field(birthdate, 'Birthdate (optional)', 'YYYY-MM-DD',
+                    keyboard: TextInputType.datetime),
               ],
             ),
+          ),
+          SoftRise(
+            delay: 150.ms,
+            child: _consentRow(),
           ),
           if (error != null) ...[
             const SizedBox(height: 4),
@@ -472,6 +495,45 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Consent is recorded, not assumed: the checkbox gates registration and the
+  /// version string travels to the server with it.
+  Widget _consentRow() {
+    final c = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => consent = !consent),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: Checkbox(
+                  value: consent,
+                  onChanged: (v) => setState(() => consent = v ?? false),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'I agree that this barangay may keep the details I send to '
+                  'process my requests, and that my identity may be checked. '
+                  'I can ask for my data to be deleted.',
+                  style: TextStyle(fontSize: 12, height: 1.45, color: c.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -25,6 +25,14 @@ class ApiException implements Exception {
 
 typedef TokenReader = String? Function();
 
+/// One file in a multi-file upload.
+class UploadPart {
+  const UploadPart(this.field, this.bytes, this.filename);
+  final String field;
+  final List<int> bytes;
+  final String filename;
+}
+
 class ApiClient {
   // Resolved per instance, so a server address changed on the sign-in
   // screen applies to every request made afterwards.
@@ -125,6 +133,26 @@ class ApiClient {
     }
     if (fields != null) req.fields.addAll(fields);
     req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
+    final streamed = await req.send();
+    final res = await http.Response.fromStream(streamed);
+    return _decode(res);
+  }
+
+  /// One multipart request carrying several files (identity evidence asks for
+  /// up to four slots at once). The declared MIME type is deliberately absent:
+  /// the server sniffs the bytes, so a client cannot label a PNG as a PDF.
+  Future<dynamic> uploadMany(String path, List<UploadPart> parts,
+      {Map<String, String>? fields}) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+    final token = tokenReader();
+    if (token != null && token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    if (fields != null) req.fields.addAll(fields);
+    for (final part in parts) {
+      req.files.add(http.MultipartFile.fromBytes(part.field, part.bytes,
+          filename: part.filename));
+    }
     final streamed = await req.send();
     final res = await http.Response.fromStream(streamed);
     return _decode(res);

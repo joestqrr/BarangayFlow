@@ -10,6 +10,7 @@ import '../../widgets/sync_banner.dart';
 import 'auth_screens.dart';
 import 'resident_flow.dart';
 import 'resident_home.dart';
+import 'verification_screen.dart';
 import 'resident_lists.dart';
 import 'settings_screen.dart';
 
@@ -184,6 +185,13 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
               api: api,
               onNavigate: go,
               onBack: () => go(_notifReturn),
+            );
+            break;
+          case 'verification':
+            body = VerificationScreen(
+              api: api,
+              onBack: () => go('home'),
+              onChanged: () => go('home'),
             );
             break;
           case 'settings':

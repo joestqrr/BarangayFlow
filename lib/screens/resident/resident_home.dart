@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../api/verification.dart';
 import '../../api/workflow.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
@@ -16,6 +17,7 @@ import '../../widgets/common.dart';
 import '../../widgets/figma_motion.dart';
 import '../../widgets/phone_shell.dart';
 import '../../widgets/pull_refresh.dart';
+import '../../widgets/verification_banner.dart';
 import 'resident_app.dart';
 
 class ResidentHome extends StatefulWidget {
@@ -132,8 +134,17 @@ class _ResidentHomeState extends State<ResidentHome>
       // instead of being replaced by an empty list.
       if (_shown != null) rethrow;
     }
+    // Phase D: best effort. A failed verification fetch must not blank a
+    // signed-in resident's home screen — the banner simply does not appear and
+    // the server still refuses the submission if it should.
+    VerificationSummary? verification;
+    try {
+      verification = await VerificationApi(widget.api).load();
+    } catch (_) {
+      verification = _shown?.verification;
+    }
     final recent = items.take(3).toList();
-    return _HomeData(types, recent);
+    return _HomeData(types, recent, verification);
   }
 
   @override
@@ -204,6 +215,9 @@ class _ResidentHomeState extends State<ResidentHome>
   /// scroll view — the fit math needs a bounded number, and inside the
   /// scroll view every height is unbounded.
   Widget _content(_HomeData data, double viewport) {
+    // The document picker is opened from callbacks, not from a widget subtree,
+    // so the latest gate travels through this field rather than a parameter.
+    _verification = data.verification;
     final firstName = widget.session.displayName.split(' ').firstWhere(
           (p) => p.isNotEmpty,
           orElse: () => widget.session.displayName,
@@ -224,6 +238,13 @@ class _ResidentHomeState extends State<ResidentHome>
     // even the compact arrangement can't fit, `fits` falls back to
     // scrolling rather than clipping.
     final t = MediaQuery.textScalerOf(context).scale(13) / 13;
+    final verification = data.verification;
+    // A banner only earns layout budget when it has something to say: a
+    // barangay that collects nothing shows nothing.
+    final showBanner = verification != null &&
+        !_bannerHidden &&
+        (verification.required || verification.status != 'not_required');
+    final bannerH = 92.0 * t;
     final ctaH = 74.0 * t;
     final headingH = 52.0 * t;
     final assistH = 72.0 * t;
@@ -239,7 +260,14 @@ class _ResidentHomeState extends State<ResidentHome>
     final recentMin = recent.isEmpty ? 183.0 * t : cards * 64.0 * t;
     final recentCap = recent.isEmpty ? 183.0 * t : cards * 84.0 * t;
     double fixed(double hero, bool assist) =>
-        hero + gap + ctaH + 16 + headingH + 8 + (assist ? gap + assistH : 0);
+        hero +
+        gap +
+        (showBanner ? bannerH + gap : 0) +
+        ctaH +
+        16 +
+        headingH +
+        8 +
+        (assist ? gap + assistH : 0);
     var heroH = 148.0 * t;
     var showAssist = true;
     if (fixed(148.0 * t, true) + recentMin > h) showAssist = false;
@@ -255,6 +283,18 @@ class _ResidentHomeState extends State<ResidentHome>
       children: [
         SoftRise(child: _hero(heroH, firstName)),
         const SizedBox(height: 12),
+        if (showBanner) ...[
+          SoftRise(
+            delay: 30.ms,
+            child: VerificationBanner(
+              summary: verification,
+              dismissible: !verification.blocksRequests,
+              onDismiss: () => setState(() => _bannerHidden = true),
+              onTap: () => widget.onNavigate('verification'),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         SoftRise(delay: 60.ms, child: _cta(data.types)),
         const SizedBox(height: 16),
         SoftRise(delay: 100.ms, child: _heading()),
@@ -736,6 +776,13 @@ class _ResidentHomeState extends State<ResidentHome>
     );
   }
 
+  /// Latest `GET /api/verification/me`, mirrored into the service tap gate.
+  VerificationSummary? _verification;
+
+  /// Verified residents may hide the banner for this session; the field is
+  /// reset when they re-open the app, and a gated account cannot hide it.
+  bool _bannerHidden = false;
+
   static const _icons = [Icons.verified_user_outlined, Icons.home_work_outlined, Icons.volunteer_activism_outlined];
 
   Widget _docOption(Map<String, dynamic> doc, int index) {
@@ -759,6 +806,14 @@ class _ResidentHomeState extends State<ResidentHome>
     final hint = (doc['description'] as String?)?.trim();
     return Pressable(
       onTap: () {
+        final gate = _verification;
+        if (gate != null && gate.blocksRequests) {
+          // Mirrors the server's gate: no point opening a form the submission
+          // will refuse. The refusal itself is still server-side.
+          Navigator.pop(context);
+          widget.onNavigate('verification');
+          return;
+        }
         Navigator.pop(context);
         widget.onNavigate('requirements', docId: doc['id'] as int);
       },
@@ -843,7 +898,10 @@ class _ResidentHomeState extends State<ResidentHome>
 }
 
 class _HomeData {
-  _HomeData(this.types, this.recent);
+  _HomeData(this.types, this.recent, this.verification);
   final List<Map<String, dynamic>> types;
   final List<Map<String, dynamic>> recent;
+
+  /// Null while the call is failing or the account is not a resident.
+  final VerificationSummary? verification;
 }

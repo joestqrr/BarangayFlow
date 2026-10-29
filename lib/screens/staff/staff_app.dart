@@ -15,6 +15,7 @@ import '../../widgets/page_through.dart';
 import 'staff_catalog.dart';
 import 'staff_chrome.dart';
 import 'staff_manage.dart';
+import 'staff_verifications.dart';
 import 'staff_pages.dart';
 
 /// Entry point used by main.dart for staff/admin sessions.
@@ -106,7 +107,10 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
   /// fade-through — sliding between sibling sections felt like the whole
   /// dashboard was scrolling sideways.
   bool get _isSubView =>
-      view == 'review' || view == 'resident-detail' || view == 'notifications';
+      view == 'review' ||
+      view == 'resident-detail' ||
+      view == 'notifications' ||
+      view == 'verifications';
 
   void _goAndCloseDrawer(String v) {
     go(v);
@@ -133,6 +137,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Audit Logs';
       case 'settings':
         return 'Settings';
+      case 'verifications':
+        return 'Identity checks';
       case 'notifications':
         return 'Notifications';
       default:
@@ -167,6 +173,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Staff decisions and admin changes (admin only).';
       case 'settings':
         return 'Your signed-in account.';
+      case 'verifications':
+        return 'Identity submissions waiting for a decision.';
       case 'notifications':
         return 'Updates for your staff account.';
       default:
@@ -221,7 +229,10 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         body = AuditPage(api: api, isAdmin: isAdmin);
         break;
       case 'settings':
-        body = StaffSettings(session: widget.session);
+        body = StaffSettings(session: widget.session, onNavigate: go);
+        break;
+      case 'verifications':
+        body = VerificationQueuePage(api: api);
         break;
       case 'notifications':
         body = StaffNotificationsPage(

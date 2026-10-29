@@ -772,3 +772,87 @@ def test_evidence_helper_strips_jpeg_exif():
     assert b"Exif" not in cleaned
     assert cleaned.startswith(b"\xff\xd8")
     assert cleaned.endswith(b"pixels")
+
+
+# --------------------------------------------------------------------------
+# registration (plan §9): consent is recorded, the state comes from the policy
+# --------------------------------------------------------------------------
+
+def _register(client, barangay, **overrides):
+    payload = {
+        "email": "new.resident@example.com",
+        "password": "a-long-enough-passphrase",
+        "full_name": "New Resident",
+        "address": "Purok 3, Cabadbaran City",
+        "barangay_id": barangay.id,
+    }
+    payload.update(overrides)
+    return client.post("/api/auth/register", json=payload)
+
+
+def test_registration_into_a_gated_barangay_starts_not_submitted(db, client):
+    barangay = make_barangay(db, slug="gated", policy=ALL_POLICY)
+    _role(db, "resident")  # self-registration needs the role to exist
+    db.commit()
+
+    res = _register(
+        client,
+        barangay,
+        purok="Purok 3",
+        birthdate="1995-04-12",
+        consent_version="privacy-2026-01",
+    )
+    assert res.status_code == 201, res.json()
+    user = db.query(User).filter_by(email="new.resident@example.com").first()
+    # The policy decides the starting state — not a hardcoded `not_required`.
+    assert user.verification_status == "not_submitted"
+    assert user.consent_version == "privacy-2026-01"
+    assert user.consent_at is not None
+    assert user.resident_profile.purok == "Purok 3"
+    assert user.resident_profile.birthdate.isoformat() == "1995-04-12"
+
+    status = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {res.json()['data']['token']}"},
+    ).json()["data"]
+    assert status["verification_status"] == "not_submitted"
+    assert status["profile"]["purok"] == "Purok 3"
+
+
+def test_registration_into_an_ungated_barangay_stays_not_required(db, client):
+    barangay = make_barangay(db, slug="ungated")
+    _role(db, "resident")
+    db.commit()
+    res = _register(client, barangay)
+    assert res.status_code == 201, res.json()
+    user = db.query(User).filter_by(email="new.resident@example.com").first()
+    assert user.verification_status == "not_required"
+    assert user.consent_version is None
+
+
+def test_registration_refuses_an_impossible_birthdate(db, client):
+    barangay = make_barangay(db, slug="dates")
+    _role(db, "resident")
+    db.commit()
+    for bad in ("2999-01-01", "not-a-date", "1899-12-31"):
+        res = _register(client, barangay, birthdate=bad)
+        assert res.status_code == 422, (bad, res.json())
+        assert db.query(User).filter_by(email="new.resident@example.com").first() is None
+
+
+def test_profile_edit_accepts_purok_and_birthdate(db, client):
+    ctx = setup(db, client)
+    res = client.put(
+        "/api/auth/me",
+        headers=ctx["resident_auth"],
+        json={"purok": "Purok 7", "birthdate": "1988-01-30"},
+    )
+    assert res.status_code == 200, res.json()
+    profile = res.json()["data"]["profile"]
+    assert profile["purok"] == "Purok 7"
+    assert profile["birthdate"] == "1988-01-30"
+
+    bad = client.put(
+        "/api/auth/me", headers=ctx["resident_auth"], json={"birthdate": "3000-01-01"}
+    )
+    assert bad.status_code == 422

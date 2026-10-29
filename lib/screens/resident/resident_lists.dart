@@ -1853,6 +1853,10 @@ class ProfileScreen extends StatelessWidget {
         TextEditingController(text: '${session.profile?['address'] ?? ''}');
     final contactCtl = TextEditingController(
         text: '${session.profile?['contact_number'] ?? ''}');
+    final purokCtl =
+        TextEditingController(text: '${session.profile?['purok'] ?? ''}');
+    final birthCtl =
+        TextEditingController(text: '${session.profile?['birthdate'] ?? ''}');
     String? error;
     final saved = await showDialog<bool>(
       context: context,
@@ -1883,6 +1887,16 @@ class ProfileScreen extends StatelessWidget {
                     keyboardType: TextInputType.phone,
                     decoration:
                         const InputDecoration(labelText: 'Contact number')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: purokCtl,
+                    decoration: const InputDecoration(
+                        labelText: 'Purok / sitio (optional)')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: birthCtl,
+                    decoration: const InputDecoration(
+                        labelText: 'Birthdate (YYYY-MM-DD, optional)')),
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!,
@@ -1911,6 +1925,9 @@ class ProfileScreen extends StatelessWidget {
                     'full_name': nameCtl.text.trim(),
                     'address': addrCtl.text.trim(),
                     'contact_number': contactCtl.text.trim(),
+                    // Phase D: both optional; the server range-checks the date.
+                    'purok': purokCtl.text.trim(),
+                    'birthdate': birthCtl.text.trim(),
                   });
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } on ApiException catch (e) {
@@ -1997,6 +2014,11 @@ class ProfileScreen extends StatelessWidget {
                         Container(height: 1, color: c.border),
                         _infoRow(c, Icons.phone_outlined, 'Contact number',
                             '${session.profile?['contact_number'] ?? '-'}'),
+                        if ((session.profile?['purok'] as String?)?.isNotEmpty ?? false) ...[
+                          Container(height: 1, color: c.border),
+                          _infoRow(c, Icons.location_on_outlined, 'Purok',
+                              '${session.profile?['purok']}'),
+                        ],
                       ],
                     ),
                   ),
@@ -2014,6 +2036,9 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
+                        _settingRow(c, Icons.badge_outlined, 'Identity check',
+                            onTap: () => onNavigate('verification')),
+                        Container(height: 1, color: c.border),
                         _settingRow(c, Icons.settings_outlined, 'Settings',
                             onTap: () => onNavigate('settings')),
                         Container(height: 1, color: c.border),

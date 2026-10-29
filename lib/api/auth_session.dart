@@ -101,6 +101,9 @@ class AuthSession extends ChangeNotifier {
     required String address,
     required int barangayId,
     String? contactNumber,
+    String? purok,
+    String? birthdate,
+    String? consentVersion,
   }) async {
     final body = await authed().post('/api/auth/register', {
       'email': email,
@@ -111,6 +114,11 @@ class AuthSession extends ChangeNotifier {
       'barangay_id': barangayId,
       if (contactNumber != null && contactNumber.isNotEmpty)
         'contact_number': contactNumber,
+      // Phase D: optional profile hints + the consent that was actually shown.
+      if (purok != null && purok.isNotEmpty) 'purok': purok,
+      if (birthdate != null && birthdate.isNotEmpty) 'birthdate': birthdate,
+      if (consentVersion != null && consentVersion.isNotEmpty)
+        'consent_version': consentVersion,
     });
     await _applyAuthPayload(body);
   }

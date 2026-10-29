@@ -13,6 +13,7 @@ import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import 'staff_app.dart';
+import 'staff_verifications.dart';
 import 'staff_chrome.dart';
 
 String shortDate(String iso) {
@@ -1708,8 +1709,12 @@ class _WorkflowSettingsSectionState extends State<WorkflowSettingsSection> {
 }
 
 class StaffSettings extends StatefulWidget {
-  const StaffSettings({super.key, required this.session});
+  const StaffSettings({super.key, required this.session, this.onNavigate});
   final AuthSession session;
+
+  /// The staff shell's router. Absent in tests; used only for the review queue
+  /// shortcut, which is a different page rather than another settings card.
+  final ValueChanged<String>? onNavigate;
 
   @override
   State<StaffSettings> createState() => _StaffSettingsState();
@@ -1900,6 +1905,17 @@ class _StaffSettingsState extends State<StaffSettings> {
           // Phase C: the lifecycle this barangay runs. Read-only without
           // settings.edit; the API refuses the save either way.
           WorkflowSettingsSection(session: session),
+          const SizedBox(height: 16),
+          // Phase D: the identity policy (settings.edit) and the queue
+          // shortcut (verifications.review) are separate permissions, so a
+          // reviewer without settings.edit still gets the button.
+          VerificationPolicySection(
+            session: session,
+            onReviewQueue: session.can('verifications.review') &&
+                    widget.onNavigate != null
+                ? () => widget.onNavigate!('verifications')
+                : null,
+          ),
         ],
       ),
     );

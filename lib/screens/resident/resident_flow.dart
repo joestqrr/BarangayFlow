@@ -629,6 +629,20 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       widget.onNavigate('success',
           requestId: id, refNo: data['reference_number'] as String);
     } on ApiException catch (e) {
+      // Phase D: the identity gate refused this submission. Queuing it would
+      // only move the refusal to the next sync (it is a 403, not a network
+      // failure, so `OfflineSync` rethrows rather than parking it) — send the
+      // resident to the check instead.
+      if (e.code == 'verification_required') {
+        if (!mounted) return;
+        setState(() => busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.message),
+          duration: const Duration(seconds: 5),
+        ));
+        widget.onNavigate('verification');
+        return;
+      }
       if (e.errors.isNotEmpty) {
         // The server is the authority: put its field-level messages on the
         // inputs that caused them and return to the questions so the resident

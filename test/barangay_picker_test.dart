@@ -163,6 +163,9 @@ void main() {
   _mockTest('signup sends the selected barangay id', (tester, recorder) async {
     await _pumpRegister(tester);
     await _fillForm(tester);
+    // Phase D: registration now records consent, so the box must be ticked.
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
 
     // Defaults to the first open barangay alphabetically (La Union, id 3).
     await tester.tap(find.text('Create account'));
@@ -171,6 +174,8 @@ void main() {
     expect(recorder.registerBody!['barangay_id'], 3);
     expect(recorder.registerBody!['email'], 'ana@example.com');
     expect(recorder.registerBody!['full_name'], 'Ana Reyes');
+    // The consent version travels with the account, not into a log line.
+    expect(recorder.registerBody!['consent_version'], isNotEmpty);
 
     // Choosing another barangay changes what is sent.
     await tester.tap(find.byType(DropdownButtonFormField<int>));

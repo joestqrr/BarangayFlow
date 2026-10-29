@@ -1233,6 +1233,10 @@ policy, migration complexity, and team availability will change it.
 
 ## 17. Open Decisions
 
+> Status note (added with Phase D): items 2–6 are still unanswered. Phase D was
+> therefore built against **mock data** with provisional seeded policies, and no
+> real evidence may be collected until these are decided (§23.5).
+
 Resolve with the project owner, adviser, and participating barangay before
 implementing the relevant feature.
 
@@ -1661,9 +1665,9 @@ the two disagree.
 
 ### 22.4 Known gaps at the end of Phase C
 
-- **`verification_required` is reserved, not implemented.** Phase D must add
-  it inside `services/requests.transition` (one gate beside
-  `requirements_incomplete`) and must not let a configuration disable it.
+- ~~**`verification_required` is reserved, not implemented.**~~ Implemented in
+  Phase D; see §23.1. It sits in `create_request` and in `transition` beside
+  `requirements_incomplete`, and no workflow configuration can disable it.
 - The automated suite runs on SQLite only; PostgreSQL is covered by
   `tools/check_phase_c_postgres.py` rather than by the 123 tests. A regression
   that is PostgreSQL-specific (JSON operator behaviour, constraint ordering)
@@ -1709,3 +1713,143 @@ is checkpointed. Phases B and C share hunks in `seed.py`,
 `staff_manage.dart`, so they were committed together rather than as a split
 whose first half would not import or pass its own tests. Phase A remains
 `c838c80`.
+
+## 23. Phase D Implementation Record
+
+Status: implemented on SQLite and proved on PostgreSQL. Built against **mock
+data** — see 23.5, which is the most important paragraph in this section.
+
+### 23.1 What exists now
+
+- **Schema** (migration `d7b4e2c91a38`, revises `b4e7c1a90f26`):
+  `users.verification_status` / `consent_version` / `consent_at`,
+  `resident_profiles.birthdate` / `purok`,
+  `document_requests.verification_policy_version`, and the
+  `identity_verifications` table with
+  `ix_verifications_barangay_status`. The migration **refuses to guess**: it
+  raises if any pre-existing account is not `not_required`, instead of
+  backfilling a state nobody observed.
+- `services/verification.py` is the single authority. Policy is data:
+  `DEFAULT_POLICY` (mode `none`, version 1), `load_policy` (never raises;
+  corrupt JSON degrades to defaults **with warnings** — failing closed would
+  lock out a whole barangay), `merge_policy`, `validate_policy` (unknown keys
+  are errors, foreign document-type ids are errors, `none` forces evidence
+  flags off, `selected` requires at least one type), `policy_version_of`.
+  The seven states and their transitions live in `ALLOWED_TRANSITIONS`; there
+  is **no automatic path to `verified`** — only a human decision writes it.
+- Gating: `required_for` + `gate_allows`, called from
+  `services/requests.create_request` (403 `verification_required`) and from
+  `transition` on `Submitted → Under Review`, beside the Phase B
+  `requirements_incomplete` check. The gate is **not configurable**: a workflow
+  blob containing `verification_required` is rejected as an unknown key, and a
+  test proves no workflow value can disable it.
+- `services/evidence.py`: private root (`Config.VERIFICATION_UPLOAD_DIR`,
+  default `backend/uploads/private`), magic-byte sniffing (a PNG renamed
+  `.pdf` is refused; the declared MIME type is never trusted), JPEG `APP1` and
+  PNG `eXIf` metadata stripped, server-derived filenames, path-traversal guard,
+  `purge()`.
+- Routes: `GET /api/verification/me` (no paths, no HMAC, no evidence),
+  `POST /api/verification/submissions`, `POST /api/verification/resubmissions`
+  (multipart, one request per submission), and the staff side
+  `GET /api/staff/verifications`, `GET /{id}`,
+  `GET /{id}/evidence/{slot}` (writes `verification.evidence_viewed` **before**
+  bytes leave; 404 across tenants; 410 when the file is gone), and
+  `PATCH /{id}` (`approve` / `needs_resubmission` / `reject`, reason required
+  for the last two, one `verification.decided` audit row, notification).
+- `PATCH /api/admin/barangay` now accepts `workflow_config` and/or
+  `verification_policy`. Everything is validated before anything is written;
+  the server owns `policy_version` (bumps by one); each section writes its own
+  audit row (`workflow.published`, `verification.policy.published`).
+- **Policy changes reconcile, they do not rewrite** (§8.7):
+  `reconciled_status` moves only `not_required ↔ not_submitted`;
+  `apply_policy_reconciliation` runs on publish and reports the affected count
+  in the audit detail. Existing requests, snapshots and already-`verified`
+  accounts are untouched.
+- Seed: Poblacion 9 `mode: all` (+ proof of residency, 90-day retention);
+  La Union `mode: none`. Both validated at seed time with the same rules the
+  API enforces and never overwritten, and seeding reconciles that barangay's
+  residents so the demo app has no dead end.
+- Registration and profile: optional `purok` and `birthdate` (range-checked;
+  a birthdate is a matching hint, never an identifier), `consent_version`
+  recorded with `consent_at`, and the starting verification state derived from
+  the barangay's policy rather than a constant.
+- Flutter: `lib/api/verification.dart` (parses policy, slots, status, queue),
+  `VerificationScreen` (status, reason, per-slot uploads, server field errors
+  under the offending slot, retention note), `VerificationBanner` on Home with
+  the service-tile gate mirroring the server, a Profile entry and optional
+  purok/birthdate editing, a consent checkbox plus `consent_version` at
+  signup, `StaffVerificationQueuePage` (filters, detail sheet, evidence opening
+  through the audited endpoint, decisions with a mandatory reason dialog), and
+  `VerificationPolicySection` in Staff Settings (read-only without
+  `settings.edit`, save errors on the offending field).
+
+### 23.2 Deviations and decisions
+
+1. **No new dependency for image handling.** Requirements has no Pillow, so
+   EXIF stripping is a small hand-written JPEG `APP1` / PNG `eXIf` segment
+   filter. It is deliberately conservative: anything it does not recognise is
+   kept, and it never re-encodes pixels. **PDF metadata is not rewritten** —
+   doing that correctly needs a parser — and this is stated in the module rather
+   than silently skipped.
+2. **`verifications.review` is granted to `admin` only** by the role defaults.
+   Staff accounts must be granted it explicitly; the tests assert staff receive
+   403 without it. This matches the plan's "who reviews" question (§17 item 4)
+   being unanswered, so the safe default shipped.
+3. **Precheck is stored but inert.** `precheck_enabled`, `match_score` and
+   `match_details` exist so an optional matcher can land later without a
+   migration, but nothing computes a score today and no decision depends on one.
+4. **A resident who was `not_required` when a policy turns on is reconciled on
+   first submission too**, not only at publish time. Otherwise the app shows
+   "we need your ID" while the submit endpoint answers "you cannot submit yet" —
+   a genuine dead end caught by the tests.
+5. **`policy_version` is a monotonically increasing integer owned by the
+   server**, not a client-supplied value and not a hash. Requests stamp the
+   version in force at submission so a later policy change cannot rewrite
+   history.
+
+### 23.3 Verification performed
+
+- `python -m pytest tests/ -q` → **157 passed** (32 in
+  `tests/test_verification.py`, 1 new seed test, 4 new registration tests).
+- `flutter test` → **168 passed** (11 in `test/verification_test.dart`);
+  `flutter analyze` → 10 info-level lints, all pre-existing, none new.
+- `tools/check_phase_d_postgres.py` on a disposable PostgreSQL 18 cluster
+  (port 55435, `/tmp/bf_pd_pg`): **29 checks passed, 0 failed** — head, column
+  types (`json`, `date`, `integer`), queue index, seed idempotency, policy
+  round-trip, no guessed state, the gate refusing then opening, reconciliation
+  changing accounts but not requests, private storage, mislabelled-file
+  refusal, keyed hash with last-four only, and no plaintext ID-number column.
+  The cluster was stopped and removed afterwards.
+- Migration upgrade → downgrade → upgrade on a scratch SQLite database; dev
+  database rebuilt on `d7b4e2c91a38` and seeded twice with identical output
+  (`verification_policies: 2`).
+
+### 23.4 Known gaps at the end of Phase D
+
+- **Nothing runs `purge()`.** Retention is stored, shown and validated, and the
+  deletion routine exists, but no scheduled command calls it.
+  `tools/purge_verification_evidence.py` (§13 optional item) was not built.
+- Consent is recorded per account, but the consent text itself is not versioned
+  in the repo beyond the client constant `privacy-2026-01`.
+- No cross-tenant or `super_admin` view of identity submissions, consistent with
+  the Phase C gap.
+- The automated suite still runs on SQLite only; PostgreSQL is covered by the
+  script above rather than by `pytest`.
+- Evidence is served as an authenticated download; there is no in-app image
+  viewer, so a reviewer opens a file to inspect it.
+
+### 23.5 Decision log: mock data, and what that does not authorize
+
+**Phase D is built against mock data.** The owner has not yet answered §17
+items 2–6 (mode, evidence set, who reviews, address strictness, retention), so:
+
+- the two seeded policies are **provisional demo values**, not barangay policy;
+- no real identity document may be collected, uploaded or stored until those
+  answers are confirmed in writing, and the retention clock starts only when a
+  real policy version is published;
+- the seed still fails loudly on an invalid policy and never overwrites a policy
+  an admin published — building the capability changed nothing about who owns
+  the decision.
+
+Collecting real evidence requires: answered §17 items 2–6, a published policy
+version, a named reviewer role, and a working retention job (23.4).
