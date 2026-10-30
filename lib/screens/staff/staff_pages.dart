@@ -601,8 +601,21 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                               controller: searchCtl,
                               hint: 'Search by reference or resident',
                               onSubmitted: (v) {
-                                search = v.trim();
-                                _resetPage();
+                                setState(() {
+                                  search = v.trim();
+                                  _resetPage();
+                                });
+                                _reload();
+                              },
+                              // Emptying the box drops the applied query — the
+                              // field only applies on submit, so a backspaced
+                              // box would otherwise keep the old results.
+                              onChanged: (v) {
+                                if (v.isNotEmpty || search.isEmpty) return;
+                                setState(() {
+                                  search = '';
+                                  _resetPage();
+                                });
                                 _reload();
                               },
                             ),
@@ -711,10 +724,28 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                     ),
                     if (data.items.isEmpty)
                       EmptyState(
-                          icon: Icons.search_off_outlined,
-                          text: hasActiveFilters
-                              ? 'No requests match this filter.'
-                              : 'Queue is clear. Nice work.')
+                        icon: Icons.search_off_outlined,
+                        text: hasActiveFilters
+                            ? 'No requests match this filter.'
+                            : 'Queue is clear. Nice work.',
+                        // A filtered miss needs a way out of the filter; the
+                        // unfiltered "queue is clear" is already good news.
+                        action: hasActiveFilters
+                            ? FigmaTextButton(
+                                label: 'Clear search and filters',
+                                onTap: () {
+                                  searchCtl.clear();
+                                  setState(() {
+                                    search = '';
+                                    filter = 'All';
+                                    docTypeId = null;
+                                    _resetPage();
+                                  });
+                                  _reload();
+                                },
+                              )
+                            : null,
+                      )
                     else
                       StaffTable(
                         rows: data.items,

@@ -127,8 +127,20 @@ class _ResidentsPageState extends State<ResidentsPage> {
             minWidth: 0,
             hint: 'Search name, email, or contact number',
             onSubmitted: (v) {
-              search = v.trim();
-              page = 1;
+              setState(() {
+                search = v.trim();
+                page = 1;
+              });
+              _reload();
+            },
+            // Backspacing to empty drops the applied query, so the list can
+            // never sit empty behind an empty search box.
+            onChanged: (v) {
+              if (v.isNotEmpty || search.isEmpty) return;
+              setState(() {
+                search = '';
+                page = 1;
+              });
               _reload();
             },
           ),

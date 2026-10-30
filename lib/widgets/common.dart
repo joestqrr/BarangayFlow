@@ -289,11 +289,27 @@ class FlowField extends StatelessWidget {
 }
 
 /// Search field — `.search-field`: h42, bg fieldBg, radius 15, focus white.
+///
+/// Carries its own clear (✕) button whenever there is text, because every
+/// caller applies the query on submit: without it, a search that matched
+/// nothing could only be undone by pressing Enter on an empty box — the exact
+/// dead end a filtered list otherwise leaves the resident in.
 class FigmaSearchField extends StatefulWidget {
-  const FigmaSearchField({super.key, this.controller, this.hint = 'Search', this.onSubmitted, this.minWidth = 260});
+  const FigmaSearchField({
+    super.key,
+    this.controller,
+    this.hint = 'Search',
+    this.onSubmitted,
+    this.onChanged,
+    this.minWidth = 260,
+  });
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onSubmitted;
+
+  /// Fires on every keystroke. Callers use it to drop an applied query the
+  /// moment the box is emptied by backspacing, not just via the ✕ button.
+  final ValueChanged<String>? onChanged;
   final double minWidth;
   @override
   State<FigmaSearchField> createState() => _FigmaSearchFieldState();
@@ -301,6 +317,41 @@ class FigmaSearchField extends StatefulWidget {
 
 class _FigmaSearchFieldState extends State<FigmaSearchField> {
   bool _focus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The ✕ button's visibility follows the text, and the controller is owned
+    // by the caller, so the field listens to it rather than tracking a copy.
+    widget.controller?.addListener(_onText);
+  }
+
+  @override
+  void didUpdateWidget(FigmaSearchField old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller?.removeListener(_onText);
+      widget.controller?.addListener(_onText);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.removeListener(_onText);
+    super.dispose();
+  }
+
+  void _onText() {
+    if (mounted) setState(() {});
+  }
+
+  /// Empty the box and tell the caller to drop the search it applied.
+  void _clear() {
+    widget.controller?.clear();
+    widget.onChanged?.call('');
+    widget.onSubmitted?.call('');
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -337,6 +388,8 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                 child: TextField(
                   controller: widget.controller,
                   onSubmitted: widget.onSubmitted,
+                  onChanged: widget.onChanged,
+                  textInputAction: TextInputAction.search,
                   style: TextStyle(fontSize: AppTokens.fsSmall, color: c.ink),
                   decoration: InputDecoration(
                     hintText: widget.hint,
@@ -344,6 +397,7 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     filled: false,
+                    isDense: true,
                     contentPadding: EdgeInsets.zero,
                     hintStyle: TextStyle(
                         fontSize: AppTokens.fsSmall,
@@ -351,6 +405,24 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                   ),
                 ),
               ),
+              if ((widget.controller?.text ?? '').isNotEmpty)
+                GestureDetector(
+                  onTap: _clear,
+                  behavior: HitTestBehavior.opaque,
+                  child: Semantics(
+                    button: true,
+                    label: 'Clear search',
+                    child: SizedBox(
+                      // As tall as the 42px field allows, and 32 wide: a real
+                      // target rather than the 18px glyph it draws.
+                      width: 32,
+                      height: 42,
+                      child: Center(
+                        child: Icon(Icons.close, size: 18, color: c.muted),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

@@ -100,24 +100,47 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Future<_Page> _load() async {
+    final requested = page;
     final query = <String, String>{
       'per_page': '$_perPage',
-      'page': '$page',
+      'page': '$requested',
     };
     if (filter != 'All') query['status'] = filter;
     if (search.isNotEmpty) query['search'] = search;
     final res = await fetch(_cacheKey(), () => widget.api.get('/api/requests', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
     final items = List<Map<String, dynamic>>.from(data['items'] as List);
+    final pages = data['pages'] as int? ?? 1;
+    final serverPage = data['page'] as int? ?? requested;
+    // The page we asked for can stop existing (its only row left the queue):
+    // the server answers "page 2 of 1" with no items and the pager — which only
+    // draws when pages > 1 — disappears, stranding the resident on an empty
+    // screen that tells them to go back a page. Ask for page one instead.
+    if (items.isEmpty && requested > 1 && serverPage > pages) {
+      page = 1;
+      return _load();
+    }
     // Phase C: labels come from the rows themselves; a status that has not
     // appeared yet keeps its canonical name.
     labels = labels.mergedWith(StatusLabels.fromItems(items));
     return _Page(
       items,
       data['total'] as int? ?? items.length,
-      data['pages'] as int? ?? 1,
-      data['page'] as int? ?? page,
+      pages,
+      serverPage,
     );
+  }
+
+  /// One tap out of any filtered/searched miss — every narrowing input at once,
+  /// so the resident never has to work out which chip or query emptied the list.
+  void _clearFilters() {
+    searchCtl.clear();
+    setState(() {
+      filter = 'All';
+      search = '';
+      page = 1;
+    });
+    _reload();
   }
 
   void _reload() => setState(() {
@@ -200,8 +223,21 @@ class _RequestListScreenState extends State<RequestListScreen>
                   hint: 'Search reference number',
                   minWidth: 0,
                   onSubmitted: (v) {
-                    search = v.trim();
-                    page = 1;
+                    setState(() {
+                      search = v.trim();
+                      page = 1;
+                    });
+                    _reload();
+                  },
+                  // Backspacing to empty drops the applied query too: the
+                  // field only *applies* on submit, so without this an emptied
+                  // box would keep showing the old search's results.
+                  onChanged: (v) {
+                    if (v.isNotEmpty || search.isEmpty) return;
+                    setState(() {
+                      search = '';
+                      page = 1;
+                    });
                     _reload();
                   },
                 ),
@@ -287,11 +323,14 @@ class _RequestListScreenState extends State<RequestListScreen>
                         text: _hasActiveFilters
                             ? 'No requests match this filter.'
                             : 'No requests yet. Start one from Home.',
-                        // Only the true "nothing yet" state gets a next
-                        // step — a filtered miss must not offer a CTA that
-                        // ignores the filter the resident just set.
+                        // A filtered miss offers the way OUT of the filter, not
+                        // a CTA that would ignore it — and never nothing at all,
+                        // which left the resident with a dead end.
                         action: _hasActiveFilters
-                            ? null
+                            ? FigmaTextButton(
+                                label: 'Clear search and filters',
+                                onTap: _clearFilters,
+                              )
                             : FigmaTextButton(
                                 label: 'Request your first document',
                                 onTap: () => widget.onNavigate('home'),
@@ -303,7 +342,16 @@ class _RequestListScreenState extends State<RequestListScreen>
                         if (items.isEmpty)
                           EmptyState(
                             icon: Icons.inbox_outlined,
-                            text: 'Nothing on this page. Go back a page.',
+                            text: 'Nothing on this page.',
+                            // Belt and braces alongside the page healing in
+                            // [_load]: never print "go back a page" without
+                            // giving them one.
+                            action: data.pages > 1
+                                ? FigmaTextButton(
+                                    label: 'Back to first page',
+                                    onTap: () => _goTo(1),
+                                  )
+                                : null,
                           )
                         else
                           for (int i = 0; i < items.length; i++)
@@ -1846,101 +1894,9 @@ class ProfileScreen extends StatelessWidget {
   /// Edit the resident's own profile via PUT /api/auth/me. Email/role are
   /// not editable here (the API rejects them), so neither is offered.
   Future<void> _editProfile(BuildContext context) async {
-    final c = AppColors.of(context);
-    final nameCtl =
-        TextEditingController(text: '${session.profile?['full_name'] ?? ''}');
-    final addrCtl =
-        TextEditingController(text: '${session.profile?['address'] ?? ''}');
-    final contactCtl = TextEditingController(
-        text: '${session.profile?['contact_number'] ?? ''}');
-    final purokCtl =
-        TextEditingController(text: '${session.profile?['purok'] ?? ''}');
-    final birthCtl =
-        TextEditingController(text: '${session.profile?['birthdate'] ?? ''}');
-    String? error;
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Edit profile'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                    controller: nameCtl,
-                    decoration: InputDecoration(
-                        labelText: 'Full name',
-                        errorText:
-                            error == 'Full name is required.' ? error : null)),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: addrCtl,
-                    decoration: InputDecoration(
-                        labelText: 'Address',
-                        errorText:
-                            error == 'Address is required.' ? error : null)),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: contactCtl,
-                    keyboardType: TextInputType.phone,
-                    decoration:
-                        const InputDecoration(labelText: 'Contact number')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: purokCtl,
-                    decoration: const InputDecoration(
-                        labelText: 'Purok / sitio (optional)')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: birthCtl,
-                    decoration: const InputDecoration(
-                        labelText: 'Birthdate (YYYY-MM-DD, optional)')),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(error!,
-                      style:
-                          TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtl.text.trim().isEmpty) {
-                  setDlg(() => error = 'Full name is required.');
-                  return;
-                }
-                if (addrCtl.text.trim().isEmpty) {
-                  setDlg(() => error = 'Address is required.');
-                  return;
-                }
-                try {
-                  await session.updateProfile({
-                    'full_name': nameCtl.text.trim(),
-                    'address': addrCtl.text.trim(),
-                    'contact_number': contactCtl.text.trim(),
-                    // Phase D: both optional; the server range-checks the date.
-                    'purok': purokCtl.text.trim(),
-                    'birthdate': birthCtl.text.trim(),
-                  });
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } on ApiException catch (e) {
-                  setDlg(() => error = e.message);
-                } catch (_) {
-                  setDlg(() => error = 'Could not reach the server.');
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _EditProfileDialog(session: session),
     );
     if (saved == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2098,6 +2054,165 @@ class ProfileScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The profile edit form, as its own widget so the five controllers have an
+/// owner that disposes them (they used to be built inside the calling method
+/// and never released).
+///
+/// `scrollable: true` is load-bearing, not decoration: five fields plus the
+/// keyboard inset do not fit a phone dialog, and without it the content Column
+/// overflowed by 36px at 390x844 with the keyboard up, clipping the last field
+/// and pushing the actions row out of reach.
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog({required this.session});
+  final AuthSession session;
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final _name = TextEditingController(
+      text: '${widget.session.profile?['full_name'] ?? ''}');
+  late final _address = TextEditingController(
+      text: '${widget.session.profile?['address'] ?? ''}');
+  late final _contact = TextEditingController(
+      text: '${widget.session.profile?['contact_number'] ?? ''}');
+  late final _purok =
+      TextEditingController(text: '${widget.session.profile?['purok'] ?? ''}');
+  late final _birthdate = TextEditingController(
+      text: '${widget.session.profile?['birthdate'] ?? ''}');
+
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _address.dispose();
+    _contact.dispose();
+    _purok.dispose();
+    _birthdate.dispose();
+    super.dispose();
+  }
+
+  /// Clears the banner as soon as the resident starts fixing things, so a stale
+  /// "required" message never sits there after the field was filled.
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Full name is required.');
+      return;
+    }
+    if (_address.text.trim().isEmpty) {
+      setState(() => _error = 'Address is required.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.session.updateProfile({
+        'full_name': _name.text.trim(),
+        'address': _address.text.trim(),
+        'contact_number': _contact.text.trim(),
+        // Phase D: both optional; the server range-checks the date.
+        'purok': _purok.text.trim(),
+        'birthdate': _birthdate.text.trim(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not reach the server.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Edit profile'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _name,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(labelText: 'Full name'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _address,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(labelText: 'Address'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _contact,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Contact number'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _purok,
+              decoration: const InputDecoration(
+                  labelText: 'Purok / sitio (optional)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _birthdate,
+              decoration: const InputDecoration(
+                  labelText: 'Birthdate (YYYY-MM-DD, optional)'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(_error!,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall, color: c.red)),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        if (_saving)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: SizedBox(
+                width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else
+          FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }
