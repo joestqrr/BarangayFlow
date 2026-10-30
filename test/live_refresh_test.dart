@@ -7,6 +7,7 @@ import 'package:barangay_flow/offline/offline_sync.dart';
 import 'package:barangay_flow/screens/resident/resident_home.dart';
 import 'package:barangay_flow/screens/resident/resident_lists.dart';
 import 'package:barangay_flow/widgets/figma_motion.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -97,17 +98,18 @@ class _FakeLiveApi extends ApiClient {
   }
 }
 
-/// Timeline node labels render at 11px, while the summary status chip is
-/// 9px — scope timeline assertions to the node size.
+/// Timeline node labels render at 12px (AppTokens.fsSmall), while the
+/// summary status chip is 11px (fsMeta) — scope timeline assertions to the
+/// node size. Sizes from the type-scale pass.
 Finder node(String s) => find.byWidgetPredicate((w) =>
-    w is Text && w.data == s && (w.style?.fontSize ?? 0) == 11);
+    w is Text && w.data == s && (w.style?.fontSize ?? 0) == 12);
 
-/// Status chips (summary/card) render at 9px w800 with no wrapping; the
-/// list's filter chips also use 9px but w700.
+/// Status chips (summary/card) render at 11px w800 with no wrapping; the
+/// list's filter chips also use 11px but w700.
 Finder chip(String s) => find.byWidgetPredicate((w) =>
     w is Text &&
     w.data == s &&
-    (w.style?.fontSize ?? 0) == 9 &&
+    (w.style?.fontSize ?? 0) == 11 &&
     w.style?.fontWeight == FontWeight.w800);
 
 Future<void> _settle(WidgetTester tester) async {
@@ -262,7 +264,7 @@ void main() {
       ),
     ));
     await _settle(tester);
-    expect(find.text('No notifications yet.'), findsOneWidget);
+    expect(find.text(EmptyCopy.nothingYet), findsOneWidget);
 
     // Staff approval creates the notification row server-side.
     api.notifications = [
@@ -280,7 +282,7 @@ void main() {
 
     // The inbox picked it up while it was already open.
     expect(find.text('Request under review'), findsOneWidget);
-    expect(find.text('No notifications yet.'), findsNothing);
+    expect(find.text(EmptyCopy.nothingYet), findsNothing);
 
     // Poll again — nothing changes, so the row is not rebuilt.
     await _poll(tester);

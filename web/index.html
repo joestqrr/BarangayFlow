@@ -32,13 +32,24 @@
   <title>BarangayFlow</title>
   <link rel="manifest" href="manifest.json">
 
-  <!-- Blank white page while the engine loads; the in-app splash paints the
-       artwork. No HTML logo, wordmark or tagline. -->
+  <!-- Blank page while the engine loads; the in-app splash paints the
+       artwork. No HTML logo, wordmark or tagline.
+
+       The tone is the app canvas, not #ffffff: the first Flutter frame paints
+       AppColors.canvas (#F6F5F1 light / #0E1015 dark), so a pure-white page
+       stepped to the canvas tone the moment the bundle booted. The stored
+       theme mode is not readable from here, so the OS preference is the best
+       available guess — it is what the app itself defaults to. -->
   <style>
     html, body {
       margin: 0;
       height: 100%;
-      background: #ffffff;
+      background: #f6f5f1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body {
+        background: #0e1015;
+      }
     }
   </style>
 </head>

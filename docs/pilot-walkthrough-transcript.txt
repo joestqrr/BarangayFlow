@@ -1,0 +1,176 @@
+BarangayFlow Phase E — pilot walkthroughs (fictional data only)
+seed: {'roles': 4, 'barangays': 31, 'accepting_barangays': 5, 'users': 6, 'workflow_configs': 2, 'verification_policies': 2, 'document_types': 15, 'document_type_versions': 16}
+
+[1] Poblacion 9 — verification mode: all, renamed statuses, cancellation on
+    GET /api/barangays -> 200 (31 barangays)
+  ok   barangay picker lists Poblacion 9 as open for registration
+  ok   the public directory leaks no verification policy or workflow config — accepting_registrations, city_municipality, id, name, province, psgc_code, slug
+  step: resident registers (barangay picker + consent)
+    POST /api/auth/register -> 201  (Registered.)
+    GET /api/auth/me -> 200
+  ok   registration records the consent version — privacy-2026-01
+  ok   a resident under mode all starts at not_submitted — not_submitted
+  step: unverified resident tries to submit
+    POST /api/requests -> 403  (Verify your identity before submitting a request.)
+  ok   the verification gate refuses the request — Verify your identity before submitting a request.
+    GET /api/verification/me -> 200
+  ok   the resident is told what to upload — id_front, proof_of_residency
+  ok   the status payload exposes no stored paths
+  step: resident submits identity evidence
+    POST /api/verification/submissions -> 200  (Identity evidence submitted for review.)
+  ok   evidence submission moves the resident to pending_review — pending_review
+  ok   only the keyed hash and the last four digits are stored — hmac=None last4=1234
+  ok   evidence is stored under the private tree — ['23/verifications/1/id_front-b0b13b0807954c82bb3f35405c95a8f6.png', '23/verifications/1/proof_of_residency-5b7655480a934221b0f967f686a7932d.pdf']
+  ok   the stored file is not named after the uploaded filename
+  step: staff and admin review
+  POST /api/auth/login alex.rivera@example.com -> 200
+    GET /api/staff/verifications -> 403  (Forbidden.)
+  ok   staff without verifications.review get 403
+  POST /api/auth/login p9.admin@example.com -> 200
+    GET /api/staff/verifications -> 200
+  ok   the admin queue contains the submission — 1 row(s)
+    GET /api/staff/verifications/1 -> 200
+  ok   the detail shows which slots are filled — {'id_front': True, 'id_back': False, 'selfie': False, 'proof_of_residency': True}
+    GET /api/staff/verifications/1/evidence/id_front -> 200 (40 bytes)
+  ok   evidence downloads through the audited endpoint — image/png
+  ok   the download wrote one audit row — 1 row(s)
+    PATCH /api/staff/verifications/1 -> 200  (Verification marked verified.)
+  ok   a human decision verifies the resident — verified
+  step: verified resident submits a document request
+    POST /api/requests -> 422  (Please complete the required fields.)
+  ok   an incomplete form is refused with field errors — birthdate, complete_address, information_is_true, years_of_residency
+    POST /api/requests -> 201  (Request submitted.)
+  ok   the request is created and the reference number uses the POB9 prefix — POB9-2026-000001
+  ok   the required attachment is outstanding
+    PATCH /api/requests/1/status -> 422  (Attach the required files before moving this request forward.)
+  ok   review cannot start with a required slot empty — requirements_incomplete
+    POST /api/requests/1/attachments -> 201  (File uploaded.)
+  ok   the attachment fills the snapshot slot — True
+  step: staff moves the request to Completed
+    PATCH /api/requests/1/status -> 200  (Moved to For Review.)
+  ok   move to Under Review succeeds — label 'For Review'
+  ok   Poblacion 9 shows its configured label — For Review
+    PATCH /api/requests/1/status -> 200  (Moved to Processing.)
+  ok   move to Processing succeeds — label 'Processing'
+    PATCH /api/requests/1/status -> 200  (Moved to Ready for Claim.)
+  ok   move to Ready for Pickup succeeds — label 'Ready for Claim'
+  ok   the configured pickup label is used — Ready for Claim
+    PATCH /api/requests/1/status -> 200  (Moved to Completed.)
+  ok   move to Completed succeeds — label 'Completed'
+  step: resident reads status, timeline, and notifications
+    GET /api/requests/1 -> 200
+  ok   the resident sees the completed status
+  ok   the terms snapshot is attached to the request
+    GET /api/requests/1/history -> 200
+  ok   the timeline has one row per transition — 5 rows
+    GET /api/notifications -> 200
+  ok   the resident received notifications — 6 notification(s)
+  ok   a notification uses the configured label — Identity check submitted, Identity check: Verified, Request completed, Request for review, Request processing, Request ready for claim
+  step: resident cancels a second request (cancellation is on)
+    POST /api/requests -> 201  (Request submitted.)
+    POST /api/requests/2/cancel -> 200  (Request cancelled.)
+  ok   cancellation succeeds and returns the canonical status — Cancelled
+  step: mandatory remarks on correction and rejection, then resubmission
+    POST /api/requests -> 201  (Request submitted.)
+  ok   the correction request starts review
+    PATCH /api/requests/3/status -> 422  (Remarks are required when moving to Needs Correction.)
+  ok   Needs Correction without remarks is refused — remarks_required
+    PATCH /api/requests/3/status -> 200  (Moved to Needs Correction.)
+    POST /api/requests/3/resubmit -> 200  (Resubmitted for review.)
+  ok   the resident can resubmit into review — Under Review
+    PATCH /api/requests/3/status -> 422  (Remarks are required when moving to Rejected.)
+  ok   Rejected without remarks is refused
+    PATCH /api/requests/3/status -> 200  (Moved to Rejected.)
+  ok   rejection with remarks succeeds
+  step: publish a new catalog version; the old request must not change
+    GET /api/admin/document-types/1/draft -> 200
+    PUT /api/admin/document-types/1/draft -> 200  (Draft saved.)
+    POST /api/admin/document-types/1/publish -> 200  (Published version 2. Changes apply to new requests only.)
+  ok   publishing a version succeeds — Published version 2. Changes apply to new requests only.
+  ok   the completed request keeps its original form answers
+  ok   the completed request keeps its original terms snapshot
+  ok   the completed request keeps the name the resident saw
+  ok   the old snapshot does not gain the newly published field
+    POST /api/requests -> 422  (Please complete the required fields.)
+  ok   a new submission must answer the newly published field — purok
+
+[2] La Union — verification mode: none, different requirements, cancellation off
+  step: resident registers; no identity check applies
+    POST /api/auth/register -> 201  (Registered.)
+  ok   a La Union resident starts at not_required — not_required
+  ok   the status page asks for no evidence — slots=[]
+    GET /api/document-types -> 200 (3 published services)
+  ok   La Union publishes the same three service names as Poblacion 9
+  ok   the La Union form is different — purpose, contact_number, years_in_barangay, release_mode
+  ok   the La Union attachment slots are different — barangay_id_photo, cedula_copy
+  ok   the published catalog exposes rendered terms, not the draft — PHP 75.00 (demo; confirm with the barangay)
+  step: resident submits without any identity check
+    POST /api/requests -> 201  (Request submitted.)
+  ok   the request is accepted with no verification step
+  ok   the reference number uses the LAU prefix — LAU-2026-000004
+  ok   the required attachments are outstanding
+  step: the server rejects invalid La Union form values
+    POST /api/requests -> 422  (Please complete the required fields.)
+  ok   a value outside the select options is refused — release_mode
+    POST /api/requests -> 422  (Please complete the required fields.)
+  ok   a missing required field is refused — contact_number
+    POST /api/requests -> 422  (Please complete the required fields.)
+  ok   an unknown field is refused — not_a_field
+  step: each slot enforces its own accepted file types
+    POST /api/requests/4/attachments -> 422  (Photo of your barangay ID accepts jpg, jpeg, png only.)
+  ok   a PDF is refused where only JPG/PNG are accepted
+    POST /api/requests/4/attachments -> 201  (File uploaded.)
+    POST /api/requests/4/attachments -> 201  (File uploaded.)
+  ok   both required slots are now filled
+  step: staff moves the request; La Union requires remarks on Processing
+  POST /api/auth/login launion.staff@example.com -> 200
+    PATCH /api/requests/4/status -> 200  (Moved to Under Review.)
+  ok   La Union keeps the canonical label — Under Review
+    PATCH /api/requests/4/status -> 422  (Remarks are required when moving to Processing.)
+  ok   Processing without remarks is refused — remarks_required
+    PATCH /api/requests/4/status -> 200  (Moved to Processing.)
+  ok   Processing with remarks succeeds
+    PATCH /api/requests/4/status -> 200  (Moved to Ready for Pickup.)
+    PATCH /api/requests/4/status -> 200  (Moved to Completed.)
+  ok   the request reaches Completed
+  step: cancellation is disabled by La Union's configuration
+    POST /api/requests/5/cancel -> 422  (Cancellation is not available in this barangay.)
+  ok   the resident cannot cancel — invalid_transition
+  ok   the rejection candidate starts review — Moved to Under Review.
+    PATCH /api/requests/6/status -> 422  (Remarks are required when moving to Rejected.)
+  ok   rejection without remarks is refused — remarks_required
+    PATCH /api/requests/6/status -> 200  (Moved to Rejected.)
+  ok   rejection with remarks succeeds
+    POST /api/verification/submissions -> 422  (This barangay does not collect identity evidence.)
+  ok   the barangay refuses an evidence upload it has no policy for — This barangay does not collect identity evidence.
+  POST /api/auth/login launion.pilot.admin@example.com -> 200
+
+[3] Plan §15 matrix — tenant isolation, permissions, audit, privacy
+  tenant isolation
+  ok   La Union staff reading a Poblacion 9 request get 404
+  ok   Poblacion 9 staff reading a La Union request get 404
+  ok   La Union admin reading Poblacion 9 evidence get 404
+  ok   La Union's verification queue stays empty — 0 row(s)
+  ok   La Union staff cannot list Poblacion 9 attachments
+  ok   a resident cannot order another barangay's document type
+  permissions
+  POST /api/auth/login admin@example.com -> 200
+  ok   a platform account cannot borrow a barangay route
+  ok   a platform account cannot read a verification queue
+  ok   staff without verifications.review cannot download evidence
+  audit trail
+  ok   the verification decision is audited with its actor — p9.admin@example.com
+  ok   the completion is audited with its actor — alex.rivera@example.com
+  ok   each barangay's audit log contains only its own rows — 6 La Union row(s)
+  privacy: no evidence paths, ID numbers, or tokens in logs/notifications/errors
+  ok   no the full ID number appears
+  ok   no a formatted ID number appears
+  ok   no an evidence storage path appears
+  ok   no an absolute scratch path appears
+  ok   no a JWT appears
+  ok   no a password field appears
+  ok   no issued access token appears
+  ok   the resident's own status carries no ID digits
+
+Summary
+  checks: 88, failed: 0

@@ -6,12 +6,21 @@
 Demo accounts: `maria.santos@example.com` / `Resident123!`,
 `alex.rivera@example.com` / `Staff123!`, `admin@example.com` / `Admin123!`.
 
+**Phase E update (Cabadbaran pilot).** Reference numbers are now per barangay:
+Poblacion 9 issues `POB9-2026-000001`, La Union `LAU-2026-000004`. Poblacion 9
+requires identity verification before filing and renames two statuses; La Union
+does neither. For the executed two-configuration walkthrough that supersedes
+Part A, run `python tools/pilot_walkthrough.py` and read
+`docs/pilot-walkthrough-transcript.txt`. Parts B and C remain the human script;
+`docs/pilot-feedback-templates.md` is the pilot version.
+
 ## Part A — Joint demo runbook (~10 min, one shared DB)
 
 1. **Resident submits (mobile persona).** Sign in as Maria → Home shows
    catalog from `GET /api/document-types` → open Barangay Clearance →
-   purpose "Employment requirement" → attach a JPG → submit → reference
-   number `BF-YYYY-NNNNNN` appears immediately.
+   purpose "Employment requirement" → attach a JPG → submit → a per-barangay
+   reference number (`POB9-2026-000001` in the Poblacion 9 seed) appears
+   immediately.
 2. **Staff triages (staff persona).** Sign in as Alex → Overview counts the
    new submission → Requests queue → server search finds it by reference →
    open review → download the attachment (byte-identical) → move to

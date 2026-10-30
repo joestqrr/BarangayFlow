@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import STATUSES, DocumentRequest, RequestStatusHistory
-from services.auth import require_roles
+from services.tenancy import require_permission, tenant_of
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -73,9 +73,11 @@ def _window(request: Request, db: Session):
 @router.get("/summary")
 def summary(
     request: Request,
-    _current: tuple = Depends(require_roles("staff", "admin")),
+    current: tuple = Depends(require_permission("requests.review")),
     db: Session = Depends(get_db),
 ):
+    user, _role = current
+    tenant = tenant_of(user)
     window, err = _window(request, db)
     if err:
         return JSONResponse({"success": False, "message": err[0]}, status_code=err[1])
@@ -83,7 +85,7 @@ def summary(
 
     in_window = (DocumentRequest.created_at >= start) & (
         DocumentRequest.created_at < end
-    )
+    ) & (DocumentRequest.barangay_id == tenant)
     received = db.query(DocumentRequest).filter(in_window).count()
 
     by_status = {s: 0 for s in STATUSES}
@@ -105,31 +107,43 @@ def summary(
         .filter(
             (DocumentRequest.created_at >= start)
             & (DocumentRequest.created_at < end)
+            & (DocumentRequest.barangay_id == tenant)
         )
         .group_by(DocumentType.name)
         .all()
     ):
         by_type[name] = count
 
-    # Transitions inside the window: completed / rejected counts.
-    hist_in = (RequestStatusHistory.created_at >= start) & (
-        RequestStatusHistory.created_at < end
-    )
-    completed = (
-        db.query(RequestStatusHistory)
-        .filter(hist_in, RequestStatusHistory.new_status == "Completed")
-        .count()
-    )
-    rejected = (
-        db.query(RequestStatusHistory)
-        .filter(hist_in, RequestStatusHistory.new_status == "Rejected")
-        .count()
-    )
+    # Transitions inside the window: completed / rejected counts. History has
+    # no tenant key of its own, so it is scoped through its request.
+    def _history_in_tenant():
+        return (
+            db.query(RequestStatusHistory)
+            .join(
+                DocumentRequest,
+                DocumentRequest.id == RequestStatusHistory.request_id,
+            )
+            .filter(
+                RequestStatusHistory.created_at >= start,
+                RequestStatusHistory.created_at < end,
+                DocumentRequest.barangay_id == tenant,
+            )
+        )
+
+    completed = _history_in_tenant().filter(
+        RequestStatusHistory.new_status == "Completed"
+    ).count()
+    rejected = _history_in_tenant().filter(
+        RequestStatusHistory.new_status == "Rejected"
+    ).count()
 
     # Current open backlog (all-time snapshot, labelled as such).
     outstanding = (
         db.query(DocumentRequest)
-        .filter(~DocumentRequest.status.in_(TERMINAL))
+        .filter(
+            ~DocumentRequest.status.in_(TERMINAL),
+            DocumentRequest.barangay_id == tenant,
+        )
         .count()
     )
 
@@ -137,11 +151,9 @@ def summary(
     # requests completed inside the window. None when no completions yet.
     avg_hours = None
     completed_sample = 0
-    completions = (
-        db.query(RequestStatusHistory)
-        .filter(hist_in, RequestStatusHistory.new_status == "Completed")
-        .all()
-    )
+    completions = _history_in_tenant().filter(
+        RequestStatusHistory.new_status == "Completed"
+    ).all()
     durations = []
     for h in completions:
         req = h.request

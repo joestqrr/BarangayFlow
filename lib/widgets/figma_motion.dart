@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -10,7 +11,23 @@ import 'common.dart';
 /// .hero-visual 105x108, .orbit-one inset 4 (8s), .orbit-two 68x68 (6s rev),
 /// .hero-document 52x65 r15, .hero-check 31px accent + pulse-soft 2s.
 class HeroVisual extends StatefulWidget {
-  const HeroVisual({super.key});
+  const HeroVisual({super.key, this.height = designHeight});
+
+  /// The room the hero card gives the artwork.
+  ///
+  /// The artwork is a fixed [designWidth] x [designHeight] block, but the
+  /// card's height is a *type* budget — it shrinks with small text and with
+  /// short viewports. When the budget is shorter than the artwork the card's
+  /// ClipRRect would slice the top off it, so the block is scaled down as a
+  /// whole instead of being re-laid-out. At or above [designHeight] it draws
+  /// at natural size.
+  final double height;
+
+  /// Everything inside the artwork is positioned against these numbers, so
+  /// they are also the aspect ratio the scale preserves.
+  static const double designWidth = 105;
+  static const double designHeight = 108;
+
   @override
   State<HeroVisual> createState() => _HeroVisualState();
 }
@@ -31,148 +48,177 @@ class _HeroVisualState extends State<HeroVisual> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
+    final scale = (widget.height / HeroVisual.designHeight).clamp(0.0, 1.0);
     return SizedBox(
-      width: 105,
-      height: 108,
-      child: Stack(
-        children: [
-          // orbit one — 100x100 SQUARE ring, centered (hero is 105x108).
-          // Must be square: BoxShape.circle on a non-square box paints a
-          // true circle from the shortest side, which would sit 1.5px away
-          // from where the dot orbits and leave a permanent little gap.
-          Positioned(
-            left: 2.5,
-            top: 4,
-            child: AnimatedBuilder(
-              animation: _orbit,
-              builder: (_, child) => Transform.rotate(
-                angle: _orbit.value * 2 * math.pi,
-                child: child,
-              ),
-              child: SizedBox(
-                width: 100,
-                height: 100,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-                        ),
+      width: HeroVisual.designWidth * scale,
+      height: HeroVisual.designHeight * scale,
+      // The design box is laid out at its full 105x108 and then scaled as one
+      // piece. Every offset inside it is absolute, so laying it out smaller
+      // would move the parts relative to each other; letting it overflow just
+      // gets the top sliced off by the card's ClipRRect.
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: SizedBox(
+          key: const ValueKey('hero-art'),
+          width: HeroVisual.designWidth,
+          height: HeroVisual.designHeight,
+          child: _artwork(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _artwork(BuildContext context) {
+    final c = AppColors.of(context);
+    return Stack(
+      children: [
+        // orbit one — 100x100 SQUARE ring, centered (hero is 105x108).
+        // Must be square: BoxShape.circle on a non-square box paints a
+        // true circle from the shortest side, which would sit 1.5px away
+        // from where the dot orbits and leave a permanent little gap.
+        Positioned(
+          left: 2.5,
+          top: 4,
+          child: AnimatedBuilder(
+            animation: _orbit,
+            builder: (_, child) => Transform.rotate(
+              angle: _orbit.value * 2 * math.pi,
+              child: child,
+            ),
+            child: SizedBox(
+              width: 100,
+              height: 100,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
                       ),
                     ),
-                    // 7px dot, -3 offset: center at exactly +0.5, the middle
-                    // of the 1px stroke. The line cuts through the dot.
-                    const Positioned(
-                      top: -3,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: _OrbitDot()),
-                    ),
-                  ],
-                ),
+                  ),
+                  // 7px dot, -3 offset: center at exactly +0.5, the middle
+                  // of the 1px stroke. The line cuts through the dot.
+                  const Positioned(
+                    top: -3,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: _OrbitDot()),
+                  ),
+                ],
               ),
             ),
           ),
-          // orbit two — 68px accent ring, reverse 6s
-          Positioned(
-            left: 18.5,
-            top: 20,
-            child: AnimatedBuilder(
-              animation: _orbit,
-              builder: (_, child) => Transform.rotate(
-                angle: -_orbit.value * 2 * math.pi * (8 / 6),
-                child: child,
-              ),
-              child: SizedBox(
-                width: 68,
-                height: 68,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0x73F97316)),
-                        ),
+        ),
+        // orbit two — 68px accent ring, reverse 6s
+        Positioned(
+          left: 18.5,
+          top: 20,
+          child: AnimatedBuilder(
+            animation: _orbit,
+            builder: (_, child) => Transform.rotate(
+              angle: -_orbit.value * 2 * math.pi * (8 / 6),
+              child: child,
+            ),
+            child: SizedBox(
+              width: 68,
+              height: 68,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.accent.withValues(alpha: 0.45)),
                       ),
                     ),
-                    // Dot straddles the 1px stroke: center sits exactly on the ring edge.
-                    const Positioned(
-                      bottom: -3,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: _OrbitDot(accent: true)),
-                    ),
-                  ],
-                ),
+                  ),
+                  // Dot straddles the 1px stroke: center sits exactly on the ring edge.
+                  const Positioned(
+                    bottom: -3,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: _OrbitDot(accent: true)),
+                  ),
+                ],
               ),
             ),
           ),
-          // back document — rotate -12deg
-          Positioned(
-            left: 15,
-            top: 24,
-            child: Transform.rotate(
-              angle: -12 * math.pi / 180,
-              child: Container(
-                width: 52,
-                height: 65,
-                decoration: BoxDecoration(
-                  color: AppTokens.docBackBg,
-                  borderRadius: BorderRadius.circular(15),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x4D0A0A23), blurRadius: 24, offset: Offset(0, 15), spreadRadius: -12),
-                  ],
-                ),
-                child: const Icon(Icons.description, color: AppTokens.docBackFg, size: 26),
-              ),
-            ),
-          ),
-          // front document — float 3.6s
-          Positioned(
-            right: 12,
-            top: 17,
-            child: Transform.rotate(
-              angle: 8 * math.pi / 180,
-              child: Container(
-                width: 52,
-                height: 65,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(15),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x4D0A0A23), blurRadius: 24, offset: Offset(0, 15), spreadRadius: -12),
-                  ],
-                ),
-                child: const Icon(Icons.verified, color: AppTokens.primary, size: 26),
-              )
-                  .animate(onPlay: (c) => c.repeat(reverse: true))
-                  .moveY(begin: 0, end: -6, duration: 1800.ms, curve: Curves.easeInOut),
-            ),
-          ),
-          // check badge — pulse-soft 2s
-          Positioned(
-            right: 1,
-            bottom: 8,
+        ),
+        // back document — rotate -12deg
+        Positioned(
+          left: 15,
+          top: 24,
+          child: Transform.rotate(
+            angle: -12 * math.pi / 180,
             child: Container(
-              width: 31,
-              height: 31,
+              width: 52,
+              height: 65,
               decoration: BoxDecoration(
-                color: AppTokens.accent,
-                shape: BoxShape.circle,
-                border: Border.all(color: AppTokens.welcomeTo, width: 4),
+                color: c.docBackBg,
+                borderRadius: BorderRadius.circular(15),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x4D0A0A23), blurRadius: 24, offset: Offset(0, 15), spreadRadius: -12),
+                ],
               ),
-              child: const Icon(Icons.check, color: Colors.white, size: 16),
+              child: Icon(Icons.description, color: c.docBackFg, size: 26),
+            ),
+          ),
+        ),
+        // front document — float 3.6s
+        Positioned(
+          right: 12,
+          top: 17,
+          child: Transform.rotate(
+            angle: 8 * math.pi / 180,
+            child: Container(
+              key: const ValueKey('hero-doc-front'),
+              width: 52,
+              height: 65,
+              decoration: BoxDecoration(
+                color: c.docFrontBg,
+                borderRadius: BorderRadius.circular(15),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x4D0A0A23), blurRadius: 24, offset: Offset(0, 15), spreadRadius: -12),
+                ],
+              ),
+              // The sheet follows the theme (white in light, deep indigo in
+              // dark), so the glyph has to as well: the light-mode brand
+              // purple would vanish on the dark sheet, and the dark-mode
+              // `primary` (a light lavender) would glare on the white one.
+              child: Icon(Icons.verified, color: c.docFrontFg, size: 26),
             )
                 .animate(onPlay: (c) => c.repeat(reverse: true))
-                .scale(begin: const Offset(1, 1), end: const Offset(1.09, 1.09), duration: 1000.ms, curve: Curves.easeInOut),
+                .moveY(begin: 0, end: -6, duration: 1800.ms, curve: Curves.easeInOut),
           ),
-        ],
-      ),
+        ),
+        // check badge — pulse-soft 2s
+        //
+        // This badge lives ON the brand gradient, not on a surface, so it
+        // keeps the fixed brand orange instead of a palette role: the
+        // "fill" orange (#C2410C) is the one meant for white text on a
+        // light surface, and it read as a burnt red here. Only the ring
+        // follows the theme, because it has to match the gradient behind.
+        Positioned(
+          right: 1,
+          bottom: 8,
+          child: Container(
+            width: 31,
+            height: 31,
+            decoration: BoxDecoration(
+              color: AppTokens.accent,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.welcomeTo, width: 4),
+            ),
+            child: const Icon(Icons.check, color: Colors.white, size: 16),
+          )
+              .animate(onPlay: (c) => c.repeat(reverse: true))
+              .scale(begin: const Offset(1, 1), end: const Offset(1.09, 1.09), duration: 1000.ms, curve: Curves.easeInOut),
+        ),
+      ],
     );
   }
 }
@@ -189,7 +235,9 @@ class _OrbitDot extends StatelessWidget {
       width: 7,
       height: 7,
       decoration: BoxDecoration(
-        color: accent ? AppTokens.accent : Colors.white,
+        // The ring is brand-coloured in both modes, so the neutral dot
+        // stays on-brand white rather than following the surface.
+        color: accent ? AppColors.of(context).accent : Colors.white,
         shape: BoxShape.circle,
       ),
     );
@@ -202,6 +250,7 @@ class SuccessCheck extends StatelessWidget {
   const SuccessCheck({super.key});
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return SizedBox(
       width: 100,
       height: 100,
@@ -214,7 +263,7 @@ class SuccessCheck extends StatelessWidget {
             height: 98,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: AppTokens.green.withValues(alpha: 0.18)),
+              border: Border.all(color: c.green.withValues(alpha: 0.18)),
             ),
           )
               .animate(onPlay: (c) => c.repeat())
@@ -225,7 +274,7 @@ class SuccessCheck extends StatelessWidget {
             height: 116,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(36),
-              border: Border.all(color: AppTokens.green.withValues(alpha: 0.18)),
+              border: Border.all(color: c.green.withValues(alpha: 0.18)),
             ),
           )
               .animate(onPlay: (c) => c.repeat(), delay: 500.ms)
@@ -237,18 +286,18 @@ class SuccessCheck extends StatelessWidget {
               width: 78,
               height: 78,
               decoration: BoxDecoration(
-                color: AppTokens.green,
+                color: c.greenFill,
                 borderRadius: BorderRadius.circular(27),
                 boxShadow: [
                   BoxShadow(
-                    color: AppTokens.green.withValues(alpha: 0.65),
+                    color: c.greenFill.withValues(alpha: 0.65),
                     blurRadius: 35,
                     offset: const Offset(0, 20),
                     spreadRadius: -18,
                   ),
                 ],
               ),
-              child: const Icon(Icons.check, color: Colors.white, size: 42),
+              child: Icon(Icons.check, color: c.onBrand, size: 42),
             ),
           )
               .animate()
@@ -292,6 +341,7 @@ class _StepSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return TweenAnimationBuilder<double>(
       // Rebuilds keep the current value as the start, so only the segment
       // that just changed animates — completed ones stay filled.
@@ -301,7 +351,7 @@ class _StepSegment extends StatelessWidget {
       builder: (context, value, _) => Container(
         height: 5,
         decoration: BoxDecoration(
-          color: const Color(0xFFE4E2DD),
+          color: c.border,
           borderRadius: BorderRadius.circular(10),
         ),
         child: FractionallySizedBox(
@@ -309,7 +359,7 @@ class _StepSegment extends StatelessWidget {
           widthFactor: value,
           child: Container(
             decoration: BoxDecoration(
-              color: AppTokens.accent,
+              color: c.accent,
               borderRadius: BorderRadius.circular(10),
             ),
           ),
@@ -326,27 +376,38 @@ class FigmaToast extends StatelessWidget {
   final VoidCallback? onClose;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       decoration: BoxDecoration(
-        color: AppTokens.greenSoft,
+        color: c.greenSoft,
         borderRadius: BorderRadius.circular(16),
         boxShadow: AppTokens.shadow,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.check_circle, color: AppTokens.green, size: 18),
+          Icon(Icons.check_circle, color: c.green, size: 18),
           const SizedBox(width: 8),
           Flexible(
             child: Text(message,
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.green)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.green)),
           ),
           if (onClose != null) ...[
             const SizedBox(width: 10),
             GestureDetector(
               onTap: onClose,
-              child: const Icon(Icons.close, size: 16, color: AppTokens.green),
+              // 16px glyph is far too small to dismiss reliably — pad the
+              // tap area to ~44px.
+              behavior: HitTestBehavior.opaque,
+              child: Semantics(
+                button: true,
+                label: 'Dismiss',
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Icon(Icons.close, size: 16, color: c.green),
+                ),
+              ),
             ),
           ],
         ],
@@ -369,29 +430,34 @@ class ShimmerCard extends StatelessWidget {
   final double radius;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return DelayedLoading(
       child: Container(
         height: height,
         decoration: BoxDecoration(
-            color: const Color(0xFFECEAE6),
+            color: c.chipBg,
             borderRadius: BorderRadius.circular(radius)),
       )
           .animate(onPlay: (c) => c.repeat(reverse: true))
-          .shimmer(duration: 1400.ms, color: Colors.white.withValues(alpha: 0.7)),
+          .shimmer(duration: 1400.ms, color: c.surface.withValues(alpha: 0.55)),
     );
   }
 }
 
 /// Animated progress bar — .progress i with width transition.
 class FigmaProgress extends StatelessWidget {
-  const FigmaProgress({super.key, required this.value, this.color = AppTokens.primary});
+  const FigmaProgress({super.key, required this.value, this.color});
   final double value;
-  final Color color;
+
+  /// Null means "brand" — resolved per brightness in build, since a
+  /// const default can't read the palette.
+  final Color? color;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       height: 7,
-      decoration: BoxDecoration(color: AppTokens.progressBg, borderRadius: BorderRadius.circular(99)),
+      decoration: BoxDecoration(color: c.progressBg, borderRadius: BorderRadius.circular(99)),
       child: LayoutBuilder(
         builder: (context, c) {
           return Align(

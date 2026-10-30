@@ -4,6 +4,7 @@ import 'package:barangay_flow/api/api_client.dart';
 import 'package:barangay_flow/api/api_config.dart';
 import 'package:barangay_flow/main.dart';
 import 'package:barangay_flow/screens/splash_screen.dart';
+import 'package:barangay_flow/theme/app_settings.dart';
 import 'package:barangay_flow/widgets/server_address.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,7 +102,7 @@ void main() {
 
   testWidgets('sign-in screen shows the server control',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const BarangayFlowApp());
+    await tester.pumpWidget(BarangayFlowApp(settings: AppSettings()));
     // Splash: full 4.8s artwork (or the safety cap when the asset doesn't
     // load in a widget test) + 420ms outro cross-fade.
     await tester.pump();

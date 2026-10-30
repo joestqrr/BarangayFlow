@@ -4,6 +4,7 @@ import 'package:barangay_flow/api/fetch_cache.dart';
 import 'package:barangay_flow/screens/staff/staff_chrome.dart';
 import 'package:barangay_flow/screens/staff/staff_pages.dart';
 import 'package:barangay_flow/theme/app_tokens.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +12,7 @@ import 'support/display_date.dart';
 
 /// Timeline node labels render at 11px; status chips render at 9px.
 Finder tnode(String s) => find.byWidgetPredicate(
-    (w) => w is Text && w.data == s && (w.style?.fontSize ?? 0) == 11);
+    (w) => w is Text && w.data == s && (w.style?.fontSize ?? 0) == 12);
 
 /// Orange unread dot: accent circle + 2px white border.
 Finder bellDot() {
@@ -288,7 +289,7 @@ void main() {
       ),
     ));
     await _pumps(tester);
-    expect(find.textContaining('all caught up'), findsWidgets);
+    expect(find.text(EmptyCopy.nothingYet), findsOneWidget);
     // Empty state is horizontally centered in the panel, not pinned left.
     final iconDx =
         tester.getCenter(find.byIcon(Icons.notifications_outlined)).dx;

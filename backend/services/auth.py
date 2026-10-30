@@ -3,8 +3,11 @@
 - Hashing uses Werkzeug's scrypt (same as the Flask version, so existing
   password hashes keep verifying after the FastAPI port).
 - Tokens are HS256 JWTs carrying sub (user id) + role + expiry.
-- Every sensitive route must depend on get_current_user / require_roles.
-  Hiding UI elements in Flutter is never a substitute.
+- The token's ``role`` claim is a convenience hint only. Authorization reads
+  the role, barangay, and permissions from the **database user row**, so a
+  stale or forged claim can never widen access (Phase A tenant rule).
+- Every sensitive route must depend on get_current_user / require_roles /
+  require_permission. Hiding UI elements in Flutter is never a substitute.
 """
 
 import re
@@ -17,7 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from config import Config
 from database import get_db
-from models import User
+from models import ROLE_SUPER_ADMIN, User, role_name
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LEN = 8
@@ -100,12 +103,15 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise AuthError("Account is not active.", 401)
-    role = payload.get("role") or user.role.name
+    # Role and barangay come from the row, not from the token payload.
+    role = role_name(user)
+    if not role:
+        raise AuthError("Invalid session. Please sign in again.", 401)
     return user, role
 
 
 def require_roles(*roles: str):
-    """Require one of the given roles (checked server-side from the token)."""
+    """Require one of the given roles (read from the database user row)."""
 
     def guard(
         request: Request, db: Session = Depends(get_db)
@@ -116,3 +122,29 @@ def require_roles(*roles: str):
         return user, role
 
     return guard
+
+
+def require_permission(*required: str):
+    """Permission dependency; implemented with the tenant rules.
+
+    Lives in ``services/tenancy.py`` because a permission-gated route is always
+    barangay-scoped. Imported lazily here to keep the module graph acyclic.
+    """
+    from services.tenancy import require_permission as _require_permission
+
+    return _require_permission(*required)
+
+
+__all__ = [
+    "AuthError",
+    "ROLE_SUPER_ADMIN",
+    "create_token",
+    "decode_token",
+    "get_current_user",
+    "hash_password",
+    "require_permission",
+    "require_roles",
+    "validate_email",
+    "validate_password",
+    "verify_password",
+]

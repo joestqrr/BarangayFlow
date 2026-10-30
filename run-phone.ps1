@@ -1,5 +1,21 @@
 # Runs the app on the wireless-adb phone, auto-detecting the device id
 # (its port changes) and this PC's LAN IP (so the phone can reach the backend).
+#
+# Any extra arguments are passed straight through to `flutter run`, so:
+#
+#   run-phone.bat              debug build + hot reload (default, for coding)
+#   run-phone.bat --release    release build (judge the splash / demo here)
+#   run-phone.bat --profile    profile build
+#
+# Use --release to judge anything about cold-start speed. A debug build pays
+# JIT and shader compilation on the first frame, which can hold the OS launch
+# screen up for a second or more before the splash is even visible — the
+# artwork itself is identical in both.
+param(
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]] $FlutterArgs = @()
+)
+
 $ErrorActionPreference = 'Stop'
 
 # 1. Find the wireless adb device: the ip:port entry reported by adb.
@@ -24,6 +40,7 @@ if (-not $ip) { $ip = '127.0.0.1' }
 
 Write-Host "Device : $dev"
 Write-Host "Server : http://${ip}:5000"
+if ($FlutterArgs) { Write-Host "Mode   : $($FlutterArgs -join ' ')" } else { Write-Host 'Mode   : debug (hot reload)' }
 Write-Host ''
 
-flutter run -d $dev --dart-define=API_BASE_URL="http://${ip}:5000"
+flutter run -d $dev --dart-define=API_BASE_URL="http://${ip}:5000" @FlutterArgs

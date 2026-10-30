@@ -4,11 +4,17 @@
 // upcoming — never a single bare history node with a raw timestamp.
 import 'package:flutter/material.dart';
 
+import '../api/workflow.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
 /// Canonical request pipeline. Exception/terminal states
 /// (Needs Correction / Rejected / Cancelled) branch off it.
+///
+/// These are *keys*, never display strings: a barangay may relabel any stage
+/// (Phase C), and the pipeline order, the icons, and the done/current/todo
+/// states all key off these values.
 const statusPipeline = [
   'Submitted',
   'Under Review',
@@ -24,15 +30,22 @@ const stageIcons = {
   'Ready for Pickup': Icons.inventory_2_outlined,
   'Completed': Icons.check,
   'Needs Correction': Icons.edit_outlined,
-  'Rejected': Icons.close,
-  'Cancelled': Icons.close,
+  'Rejected': Icons.block,
+  'Cancelled': Icons.cancel_outlined,
 };
 
 enum TimelineState { done, current, todo, attention, blocked }
 
 class TimelineNode {
-  TimelineNode(this.label, this.state, {this.sub = '', this.remarks});
+  TimelineNode(this.label, this.state, {this.sub = '', this.remarks, String? key})
+      : key = key ?? label;
+
+  /// Canonical status this node represents — drives the icon.
+  final String key;
+
+  /// What the barangay calls it.
   final String label;
+
   final TimelineState state;
   final String sub;
   final String? remarks;
@@ -41,10 +54,16 @@ class TimelineNode {
 /// Full pipeline nodes for [req]: stages reached are done, the request's
 /// status is current, the rest are upcoming — so a new request already
 /// shows where it is headed instead of one bare node.
+///
+/// [labels] supplies the barangay's wording (Phase C). It is optional: an
+/// older payload without `status_label` renders the canonical names, and the
+/// keys above keep ordering, icons, and state correct either way.
 List<TimelineNode> buildTimelineNodes(
-    Map<String, dynamic> req, List<Map<String, dynamic>> history) {
+    Map<String, dynamic> req, List<Map<String, dynamic>> history,
+    {StatusLabels? labels}) {
   final status = '${req['status'] ?? ''}';
   final updated = '${req['updated_at'] ?? req['created_at'] ?? ''}';
+  final labelOf = labels == null ? (String s) => s : (String s) => labels.label(s);
   // Latest timestamp + remarks per status (history is chronological).
   final stamps = <String, String>{};
   final notes = <String, String>{};
@@ -67,10 +86,12 @@ List<TimelineNode> buildTimelineNodes(
     return [
       for (int i = 0; i < statusPipeline.length; i++)
         if (i < k)
-          TimelineNode(statusPipeline[i], TimelineState.done,
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.done,
+              key: statusPipeline[i],
               sub: sub(statusPipeline[i]), remarks: notes[statusPipeline[i]])
         else if (i == k)
-          TimelineNode(statusPipeline[i], TimelineState.current,
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.current,
+              key: statusPipeline[i],
               sub: sub(statusPipeline[i], fallback: updated),
               remarks: notes[statusPipeline[i]] ??
                   (((req['staff_remarks'] as String?)?.trim().isNotEmpty ==
@@ -78,8 +99,8 @@ List<TimelineNode> buildTimelineNodes(
                       ? '${req['staff_remarks']}'
                       : null))
         else
-          TimelineNode(statusPipeline[i], TimelineState.todo,
-              sub: 'Pending'),
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.todo,
+              key: statusPipeline[i], sub: 'Pending'),
     ];
   }
 
@@ -104,14 +125,15 @@ List<TimelineNode> buildTimelineNodes(
             : null);
     return [
       for (int i = 0; i <= furthest && i < statusPipeline.length; i++)
-        TimelineNode(statusPipeline[i], TimelineState.done,
+        TimelineNode(labelOf(statusPipeline[i]), TimelineState.done,
+            key: statusPipeline[i],
             sub: sub(statusPipeline[i]), remarks: notes[statusPipeline[i]]),
-      TimelineNode(status, state,
-          sub: sub(status, fallback: updated), remarks: remark),
+      TimelineNode(labelOf(status), state,
+          key: status, sub: sub(status, fallback: updated), remarks: remark),
       if (status == 'Needs Correction')
         for (int i = furthest + 1; i < statusPipeline.length; i++)
-          TimelineNode(statusPipeline[i], TimelineState.todo,
-              sub: 'Pending'),
+          TimelineNode(labelOf(statusPipeline[i]), TimelineState.todo,
+              key: statusPipeline[i], sub: 'Pending'),
     ];
   }
 
@@ -120,8 +142,9 @@ List<TimelineNode> buildTimelineNodes(
   return [
     for (int i = 0; i < history.length; i++)
       TimelineNode(
-        '${history[i]['new_status'] ?? history[i]['status'] ?? status}',
+        labelOf('${history[i]['new_status'] ?? history[i]['status'] ?? status}'),
         i == history.length - 1 ? TimelineState.current : TimelineState.done,
+        key: '${history[i]['new_status'] ?? history[i]['status'] ?? status}',
         sub: sub(
             '${history[i]['new_status'] ?? history[i]['status'] ?? ''}',
             fallback: updated),
@@ -161,6 +184,7 @@ class TimelineNodeRow extends StatelessWidget {
   final bool isLast;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final Color dotBg;
     final Color dotBorder;
     final Color iconColor;
@@ -168,43 +192,50 @@ class TimelineNodeRow extends StatelessWidget {
     final Color labelColor;
     switch (node.state) {
       case TimelineState.done:
-        dotBg = Colors.white;
-        dotBorder = AppTokens.primary;
-        iconColor = AppTokens.primary;
+        dotBg = c.surface;
+        dotBorder = c.primary;
+        iconColor = c.primary;
         icon = Icons.check;
-        labelColor = AppTokens.ink;
+        labelColor = c.ink;
         break;
       case TimelineState.current:
-        dotBg = AppTokens.primary;
-        dotBorder = AppTokens.primary;
-        iconColor = Colors.white;
-        icon = stageIcons[node.label] ?? Icons.search;
-        labelColor = AppTokens.ink;
+        // *Fill roles, not the interactive ones: the glyph on top is white,
+        // and dark mode's primary/accent are light pastels meant for text.
+        dotBg = c.primaryFill;
+        dotBorder = c.primaryFill;
+        iconColor = c.onBrand;
+        icon = stageIcons[node.key] ?? Icons.search;
+        labelColor = c.ink;
         break;
       case TimelineState.attention:
-        dotBg = AppTokens.accent;
-        dotBorder = AppTokens.accent;
-        iconColor = Colors.white;
-        icon = stageIcons[node.label] ?? Icons.edit_outlined;
-        labelColor = AppTokens.ink;
+        dotBg = c.accentFill;
+        dotBorder = c.accentFill;
+        iconColor = c.onBrand;
+        icon = stageIcons[node.key] ?? Icons.edit_outlined;
+        labelColor = c.ink;
         break;
       case TimelineState.blocked:
-        dotBg = AppTokens.red;
-        dotBorder = AppTokens.red;
-        iconColor = Colors.white;
-        icon = stageIcons[node.label] ?? Icons.close;
-        labelColor = AppTokens.ink;
+        dotBg = c.redFill;
+        dotBorder = c.redFill;
+        iconColor = c.onBrand;
+        icon = stageIcons[node.key] ?? Icons.close;
+        labelColor = c.ink;
         break;
       case TimelineState.todo:
-        dotBg = Colors.white;
-        dotBorder = AppTokens.timelineDot;
-        iconColor = AppTokens.timelineDot;
+        dotBg = c.surface;
+        dotBorder = c.timelineDot;
+        iconColor = c.timelineDot;
         icon = Icons.circle_outlined;
-        labelColor = const Color(0xFF7B8491);
+        labelColor = c.mutedSoft;
         break;
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // IntrinsicHeight + stretch: the connector is sized to whatever the row
+    // actually needs, not to a guess. It used to be a fixed 30px, which left a
+    // visible gap (measured 60px) whenever a node carried a wrapped
+    // `staff_remarks` and the row grew to 116px.
+    return IntrinsicHeight(
+      child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           width: 27,
@@ -220,7 +251,7 @@ class TimelineNodeRow extends StatelessWidget {
                   boxShadow: node.state == TimelineState.current
                       ? [
                           BoxShadow(
-                            color: AppTokens.primary.withValues(alpha: 0.65),
+                            color: c.primary.withValues(alpha: 0.65),
                             blurRadius: 14,
                             offset: const Offset(0, 6),
                             spreadRadius: -6,
@@ -230,13 +261,16 @@ class TimelineNodeRow extends StatelessWidget {
                 ),
                 child: Icon(icon, size: 14, color: iconColor),
               ),
+              // Fills whatever height the row needs, so the line always lands
+              // on the next dot. The Column centers it across the 27px gutter.
               if (!isLast)
-                Container(
-                  width: 2,
-                  height: 30,
-                  color: node.state == TimelineState.done
-                      ? AppTokens.primary.withValues(alpha: 0.45)
-                      : AppTokens.timelineLine,
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    color: node.state == TimelineState.done
+                        ? c.primary.withValues(alpha: 0.45)
+                        : c.timelineLine,
+                  ),
                 ),
             ],
           ),
@@ -250,28 +284,29 @@ class TimelineNodeRow extends StatelessWidget {
               children: [
                 Text(node.label,
                     style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w700,
                         color: labelColor)),
                 if (node.sub.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(node.sub,
-                        style: const TextStyle(
-                            fontSize: 8, color: AppTokens.muted)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsEyebrow, color: c.muted)),
                   ),
                 if ((node.remarks ?? '').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 5),
                     child: Text(node.remarks!,
-                        style: const TextStyle(
-                            fontSize: 9, color: AppTokens.muted)),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsMeta, color: c.muted)),
                   ),
               ],
             ),
           ),
         ),
       ],
+      ),
     );
   }
 }

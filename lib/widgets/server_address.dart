@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/api_config.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 
 /// Sign-in footer line: `Server: 192.168.1.33:5000 [Change]`.
@@ -14,26 +15,27 @@ class ServerAddressLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const Icon(Icons.dns_outlined, size: 14, color: AppTokens.muted),
+        Icon(Icons.dns_outlined, size: 14, color: c.muted),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
             'Server: $serverAuthority',
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: AppTokens.muted),
+            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
           ),
         ),
         TextButton(
           onPressed: () => showServerAddressDialog(context),
-          child: const Text(
+          child: Text(
             'Change',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: AppTokens.fsSmall,
               fontWeight: FontWeight.w700,
-              color: AppTokens.primary,
+              color: c.primary,
             ),
           ),
         ),
@@ -99,16 +101,17 @@ class _ServerAddressDialogState extends State<_ServerAddressDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return AlertDialog(
       title: const Text('Server address'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'Where the app looks for the API. On a phone, use the PC running '
             'the backend — both devices must be on the same Wi-Fi.',
-            style: TextStyle(fontSize: 12, color: AppTokens.muted),
+            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
           ),
           const SizedBox(height: 14),
           TextField(
@@ -122,13 +125,13 @@ class _ServerAddressDialogState extends State<_ServerAddressDialog> {
             const SizedBox(height: 8),
             Text(
               _error!,
-              style: const TextStyle(fontSize: 11, color: AppTokens.red),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red),
             ),
           ],
           const SizedBox(height: 12),
           Text(
             'Build default: $apiBaseUrl',
-            style: const TextStyle(fontSize: 11, color: AppTokens.muted),
+            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
           ),
         ],
       ),

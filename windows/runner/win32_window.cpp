@@ -97,7 +97,12 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // App shell background #FBFAF8 (AppTokens.phoneBg) instead of no brush:
+    // with a null brush the raw window surface flashes white between the
+    // window appearing and Flutter's first frame, so the cold boot read as
+    // "white screen, then the splash pops in". The artwork and the Flutter
+    // splash both paint this exact tone (see android values/colors.xml).
+    window_class.hbrBackground = CreateSolidBrush(RGB(0xFB, 0xFA, 0xF8));
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);

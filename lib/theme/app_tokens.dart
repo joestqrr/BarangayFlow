@@ -1,7 +1,10 @@
-// Exact Figma v2 tokens — C:\Users\Asus\Downloads\Build Prototype from File v2\src\index.css
-// :root block copied 1:1. Previous blue/purple values retired.
+// Figma v2 tokens — C:\Users\Asus\Downloads\Build Prototype from File v2\src\index.css
+// :root block copied 1:1, with deliberate WCAG AA deviations noted inline
+// (muted, thFg — see contrast comments below). Previous blue/purple values retired.
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+import 'app_colors.dart';
 
 class AppTokens {
   // ── Brand ──────────────────────────────────────────────
@@ -13,7 +16,10 @@ class AppTokens {
   static const surface = Color(0xFFFFFFFF);
   static const surfaceSoft = Color(0xFFF8F7F4);
   static const ink = Color(0xFF1E293B);
-  static const muted = Color(0xFF64748B);
+  // WCAG AA pass: the Figma muted (#64748B) is 4.16:1 on fieldBg and 4.10:1
+  // on primarySoft — below the 4.5:1 floor for the 11-12px text that uses
+  // it. Slate-600 (#475569) holds 6.6:1 on every tinted surface in the app.
+  static const muted = Color(0xFF475569);
   static const border = Color(0xFFE8E7E2);
   static const canvas = Color(0xFFF6F5F1);
   static const green = Color(0xFF15803D);
@@ -34,6 +40,20 @@ class AppTokens {
   static const focusRingSoft = Color(0xFFB7B2F4);
   static const phoneFrame = Color(0xFF24243F);
   static const phoneBg = Color(0xFFFBFAF8);
+
+  /// The cold-boot splash surface. This is the artwork's *own* background
+  /// (layer "bg" in assets/lottie/barangayflow_splashFINAL WHITE.json), and
+  /// the same colour the native launch window paints — see
+  /// android/app/src/main/res/values/colors.xml (`splash_background`) and
+  /// ios/Runner/Base.lproj/LaunchScreen.storyboard.
+  ///
+  /// Fixed surface, not a palette role: the splash artwork is white in both
+  /// themes, so this must never follow [AppColors.canvas] (which is
+  /// #F6F5F1 in light and near-black in dark). Using the palette role here
+  /// put a visible tone step between the native window and the first Flutter
+  /// frame, and a black band around the artwork in dark mode.
+  static const splashBg = Color(0xFFFBFAF8);
+
   static const iconBtnBg = Color(0xFFF0EFEC);
   static const iconBtnFg = Color(0xFF475569);
   static const welcomeFrom = Color(0xFF3830A3);
@@ -46,10 +66,31 @@ class AppTokens {
   static const timelineLine = Color(0xFFE2E0DB);
   static const timelineDot = Color(0xFFD5D2CB);
   static const thBg = Color(0xFFFAF9F7);
-  static const thFg = Color(0xFF8B929D);
+  // WCAG AA pass: #8B929D was 2.99:1 on thBg — unreadable for 10px uppercase
+  // table headers. #5A6678 keeps the quiet feel at 5.5:1.
+  static const thFg = Color(0xFF5A6678);
   static const miniAvatarBg = Color(0xFFEFEEEB);
   static const progressBg = Color(0xFFEFEEEB);
   static const successHalo = Color(0xFFEFFDF3);
+
+  // ── Type scale (legibility pass) ───────────────────────
+  // Single source of truth for text sizes on both surfaces.
+  // The old 8–10px literals are retired: this is a civic app used by
+  // residents of all ages, and sub-11px text fails practical readability
+  // (and AA contrast margins on tinted surfaces).
+  static const fsEyebrow = 10.0; // uppercase micro-labels, wide tracking
+  static const fsMeta = 11.0; // dates, reference numbers, captions
+  static const fsSmall = 12.0; // secondary text, labels, buttons, hints
+  static const fsBody = 13.0; // body copy
+  // Headings (14/15/16/18/23/25) stay contextual literals on purpose —
+  // they are one-off display sizes, not a recurring scale step.
+
+  // ── Touch targets ──────────────────────────────────────
+  /// The smallest comfortable finger target (Apple HIG / Material / WCAG
+  /// 2.5.5 floor). Anything a resident or staff member taps has to be at
+  /// least this tall and wide — elderly hands are the audience here, and a
+  /// 38px ✕ next to a 42px search field is a miss waiting to happen.
+  static const minTapTarget = 44.0;
 
   // ── Radii (sm 14 / md 20 / lg 28) ──────────────────────
   static const radiusSm = 14.0;
@@ -101,56 +142,86 @@ class AppTokens {
         ),
       ];
 
-  static ThemeData theme() {
-    final base = ThemeData(useMaterial3: true);
+  static ThemeData theme() => _themeFor(AppColors.light);
+
+  /// Dark counterpart. Same structure, same radii and type — only the
+  /// colour roles come from [AppColors.dark].
+  static ThemeData darkTheme() => _themeFor(AppColors.dark);
+
+  static ThemeData _themeFor(AppColors c) {
+    final base = ThemeData(useMaterial3: true, brightness: c.brightness);
     final text = GoogleFonts.plusJakartaSansTextTheme(base.textTheme);
     final scheme = ColorScheme.fromSeed(
-      seedColor: primary,
-      primary: primary,
-      secondary: accent,
-      surface: surface,
-      error: red,
+      seedColor: c.primaryFill,
+      brightness: c.brightness,
+      primary: c.primaryFill,
+      onPrimary: c.onBrand,
+      secondary: c.accent,
+      surface: c.surface,
+      onSurface: c.ink,
+      error: c.red,
     );
     return base.copyWith(
       colorScheme: scheme,
-      scaffoldBackgroundColor: canvas,
-      textTheme: text.apply(bodyColor: ink, displayColor: ink),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: surface,
-        foregroundColor: ink,
+      scaffoldBackgroundColor: c.canvas,
+      canvasColor: c.canvas,
+      dividerColor: c.border,
+      textTheme: text.apply(bodyColor: c.ink, displayColor: c.ink),
+      iconTheme: IconThemeData(color: c.iconBtnFg),
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.surface,
+        foregroundColor: c.ink,
         elevation: 0,
+      ),
+      // Material's own surfaces (dialogs, sheets, snack bars) have to follow
+      // the palette too, or the first modal opened in dark mode flashes white.
+      dialogTheme: DialogThemeData(backgroundColor: c.surface),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: c.surface),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: c.ink,
+        contentTextStyle: TextStyle(
+          color: c.canvas,
+          fontSize: AppTokens.fsSmall,
+          fontWeight: FontWeight.w600,
+        ),
+        behavior: SnackBarBehavior.floating,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
-          minimumSize: const Size(0, 42),
+          backgroundColor: c.primaryFill,
+          foregroundColor: c.onBrand,
+          // Touch-target floor: 48px tall so every themed button clears the
+          // WCAG 2.5.5 / Material guidance for primary pressables.
+          minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
           textStyle: GoogleFonts.plusJakartaSans(
             fontWeight: FontWeight.w800,
-            fontSize: 11,
+            fontSize: AppTokens.fsSmall,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: iconBtnFg,
-          minimumSize: const Size(0, 42),
-          side: const BorderSide(color: border),
+          foregroundColor: c.iconBtnFg,
+          minimumSize: const Size(0, 48),
+          side: BorderSide(color: c.border),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radiusBtn),
           ),
           textStyle: GoogleFonts.plusJakartaSans(
             fontWeight: FontWeight.w800,
-            fontSize: 11,
+            fontSize: AppTokens.fsSmall,
           ),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: c.primary),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: fieldBg,
+        fillColor: c.fieldBg,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
@@ -161,15 +232,15 @@ class AppTokens {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: focusRing, width: 1),
+          borderSide: BorderSide(color: c.focusRing, width: 1),
         ),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        hintStyle: const TextStyle(fontSize: 12, color: muted),
-        labelStyle: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          color: Color(0xFF334155),
+        hintStyle: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+        labelStyle: TextStyle(
+          fontSize: AppTokens.fsSmall,
+          fontWeight: FontWeight.w700,
+          color: c.inkSoft,
         ),
       ),
     );

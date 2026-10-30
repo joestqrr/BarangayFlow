@@ -6,10 +6,14 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../api/workflow.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_settings.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import 'staff_app.dart';
+import 'staff_verifications.dart';
 import 'staff_chrome.dart';
 
 String shortDate(String iso) {
@@ -27,13 +31,14 @@ class _AdminOnly extends StatelessWidget {
   final String what;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Center(
       child: Container(
         margin: const EdgeInsets.all(38),
         padding:
             const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
@@ -43,18 +48,18 @@ class _AdminOnly extends StatelessWidget {
               width: 70,
               height: 70,
               decoration: BoxDecoration(
-                color: AppTokens.primarySoft,
+                color: c.primarySoft,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: const Icon(Icons.admin_panel_settings_outlined,
-                  size: 32, color: AppTokens.primary),
+              child: Icon(Icons.admin_panel_settings_outlined,
+                  size: 32, color: c.primary),
             ),
             const SizedBox(height: 16),
             const Text('Admin only',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             Text('Only administrators can manage $what.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
           ],
         ),
       ),
@@ -122,8 +127,20 @@ class _ResidentsPageState extends State<ResidentsPage> {
             minWidth: 0,
             hint: 'Search name, email, or contact number',
             onSubmitted: (v) {
-              search = v.trim();
-              page = 1;
+              setState(() {
+                search = v.trim();
+                page = 1;
+              });
+              _reload();
+            },
+            // Backspacing to empty drops the applied query, so the list can
+            // never sit empty behind an empty search box.
+            onChanged: (v) {
+              if (v.isNotEmpty || search.isEmpty) return;
+              setState(() {
+                search = '';
+                page = 1;
+              });
               _reload();
             },
           ),
@@ -159,9 +176,33 @@ class _ResidentsPageState extends State<ResidentsPage> {
                 child: Column(
                   children: [
                     if (data.items.isEmpty)
-                      const EmptyState(
-                          icon: Icons.groups_outlined,
-                          text: 'No residents match this search.')
+                      EmptyState(
+                        icon: search.isEmpty
+                            ? Icons.groups_outlined
+                            : Icons.search_off_outlined,
+                        // Two different situations, not one: a search that
+                        // found nobody, or a barangay with no residents yet.
+                        // The old copy said "match this search" even when no
+                        // search was applied.
+                        text: search.isEmpty
+                            ? EmptyCopy.nothingYet
+                            : EmptyCopy.noMatch,
+                        // The way out of the search — backspacing the box used
+                        // to be the only one.
+                        action: search.isEmpty
+                            ? null
+                            : FigmaTextButton(
+                                label: EmptyCopy.clearSearch,
+                                onTap: () {
+                                  searchCtl.clear();
+                                  setState(() {
+                                    search = '';
+                                    page = 1;
+                                  });
+                                  _reload();
+                                },
+                              ),
+                      )
                     else
                       for (final r in data.items)
                         _row(r),
@@ -177,25 +218,26 @@ class _ResidentsPageState extends State<ResidentsPage> {
   }
 
   Widget _row(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     final name = '${r['full_name'] ?? 'Unnamed'}';
     return GestureDetector(
       onTap: () =>
           widget.onNavigate('resident-detail', residentId: r['id'] as int),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppTokens.border)),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.border)),
         ),
         child: Row(
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: const Color(0xFFE3E0FF),
+              backgroundColor: c.primarySoft,
               child: Text(
                   name.split(' ').where((p) => p.isNotEmpty).map((p) => p[0]).take(2).join().toUpperCase(),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: AppTokens.primaryDark)),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: c.primaryDark)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -204,18 +246,18 @@ class _ResidentsPageState extends State<ResidentsPage> {
                 children: [
                   Text(name,
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w700)),
+                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   Text('${r['email'] ?? ''}',
-                      style: const TextStyle(
-                          fontSize: 10, color: AppTokens.muted)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.muted)),
                 ],
               ),
             ),
             Text('${r['contact_number'] ?? ''}',
                 style:
-                    const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                    TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
             const SizedBox(width: 8),
-            const Icon(Icons.chevron_right, color: Color(0xFF8A96A2)),
+            Icon(Icons.chevron_right, color: c.muted),
           ],
         ),
       ),
@@ -223,17 +265,18 @@ class _ResidentsPageState extends State<ResidentsPage> {
   }
 
   Widget _pager(_ResidentPage data) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppTokens.border)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: c.border)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text('Page ${data.page} of ${data.pages} \u00b7 ${data.total} total',
               style:
-                  const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                  TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
           Row(
             children: [
               OutlinedButton(
@@ -304,6 +347,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snap) {
@@ -360,11 +404,11 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                 title: 'Recent requests',
                 subtitle: 'Tap a row to open it for review',
                 child: reqs.isEmpty
-                    ? const Padding(
+                    ? Padding(
                         padding: EdgeInsets.all(20),
-                        child: Text('No requests yet.',
+                        child: Text(EmptyCopy.nothingYet,
                             style: TextStyle(
-                                fontSize: 11, color: AppTokens.muted)),
+                                fontSize: AppTokens.fsSmall, color: c.muted)),
                       )
                     : Column(
                         children: [
@@ -375,10 +419,10 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 18, vertical: 12),
-                                decoration: const BoxDecoration(
+                                decoration: BoxDecoration(
                                   border: Border(
                                       bottom: BorderSide(
-                                          color: AppTokens.border)),
+                                          color: c.border)),
                                 ),
                                 child: Row(
                                   children: [
@@ -389,24 +433,24 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                                         children: [
                                           Text(
                                               '${q['reference_number']}',
-                                              style: const TextStyle(
-                                                  fontSize: 11,
+                                              style: TextStyle(
+                                                  fontSize: AppTokens.fsSmall,
                                                   fontWeight:
                                                       FontWeight.w700,
-                                                  color: AppTokens
-                                                      .primaryDark)),
+                                                  color: c.primaryDark)),
                                           Text(
                                               '${q['document_type'] ?? '-'} \u00b7 ${shortDate('${q['updated_at'] ?? ''}')}',
-                                              style: const TextStyle(
-                                                  fontSize: 10,
-                                                  color: AppTokens.muted)),
+                                              style: TextStyle(
+                                                  fontSize: AppTokens.fsSmall,
+                                                  color: c.muted)),
                                         ],
                                       ),
                                     ),
-                                    ApiStatusChip('${q['status']}'),
+                                    ApiStatusChip('${q['status']}',
+                                        label: statusLabelOf(q)),
                                     const SizedBox(width: 8),
-                                    const Icon(Icons.chevron_right,
-                                        color: Color(0xFF8A96A2)),
+                                    Icon(Icons.chevron_right,
+                                        color: c.muted),
                                   ],
                                 ),
                               ),
@@ -421,323 +465,23 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
     );
   }
 
-  Widget _kv(String small, String strong) => SizedBox(
+  Widget _kv(String small, String strong) {
+    final c = AppColors.of(context);
+    return SizedBox(
         width: 220,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(small,
                 style:
-                    const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                    TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 4),
             Text(strong,
                 style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w600)),
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w600)),
           ],
         ),
       );
-}
-
-// ---------------- Documents ----------------
-
-class DocumentsPage extends StatefulWidget {
-  const DocumentsPage({super.key, required this.api, required this.isAdmin});
-  final ApiClient api;
-  final bool isAdmin;
-
-  @override
-  State<DocumentsPage> createState() => _DocumentsPageState();
-}
-
-class _DocumentsPageState extends State<DocumentsPage> {
-  late Future<List<Map<String, dynamic>>> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _load();
-  }
-
-  Future<List<Map<String, dynamic>>> _load() async {
-    final res =
-        await fetch('/api/document-types', () => widget.api.get('/api/document-types'));
-    return List<Map<String, dynamic>>.from(res['data'] as List);
-  }
-
-  void _reload() => setState(() {
-        _future = _load();
-      });
-
-  Future<void> _dialog({Map<String, dynamic>? existing}) async {
-    final nameCtl = TextEditingController(text: '${existing?['name'] ?? ''}');
-    final descCtl =
-        TextEditingController(text: '${existing?['description'] ?? ''}');
-    final feeCtl =
-        TextEditingController(text: '${existing?['fee_note'] ?? ''}');
-    final procCtl = TextEditingController(
-        text: '${existing?['processing_time_note'] ?? ''}');
-    final pickupCtl =
-        TextEditingController(text: '${existing?['pickup_note'] ?? ''}');
-    String? error;
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(existing == null ? 'New document type' : 'Edit type'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                      controller: nameCtl,
-                      decoration: InputDecoration(
-                          labelText: 'Name *',
-                          errorText:
-                              error != null && nameCtl.text.trim().isEmpty
-                                  ? 'Name is required.'
-                                  : null)),
-                  TextField(
-                      controller: descCtl,
-                      decoration:
-                          const InputDecoration(labelText: 'Description')),
-                  TextField(
-                      controller: feeCtl,
-                      decoration:
-                          const InputDecoration(labelText: 'Fee note')),
-                  TextField(
-                      controller: procCtl,
-                      decoration: const InputDecoration(
-                          labelText: 'Processing time note')),
-                  TextField(
-                      controller: pickupCtl,
-                      decoration: const InputDecoration(
-                          labelText: 'Pickup note')),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(error!,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppTokens.red)),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                final name = nameCtl.text.trim();
-                if (name.isEmpty) {
-                  setDlg(() => error = 'Name is required.');
-                  return;
-                }
-                final payload = {
-                  'name': name,
-                  'description': descCtl.text.trim(),
-                  'fee_note': feeCtl.text.trim(),
-                  'processing_time_note': procCtl.text.trim(),
-                  'pickup_note': pickupCtl.text.trim(),
-                };
-                try {
-                  if (existing == null) {
-                    await widget.api.post('/api/document-types', payload);
-                    invalidateApiCache('/api/document-types');
-                  } else {
-                    await widget.api.patch(
-                        '/api/document-types/${existing['id']}', payload);
-                    invalidateApiCache('/api/document-types');
-                  }
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } on ApiException catch (e) {
-                  setDlg(() => error = e.message);
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (saved == true && mounted) _reload();
-  }
-
-  Future<void> _toggle(Map<String, dynamic> doc, bool active) async {
-    // Inactive types leave the catalog; the confirm keeps this deliberate.
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(active ? 'Activate type?' : 'Deactivate type?'),
-        content: Text(active
-            ? 'Residents will see ${doc['name']} again.'
-            : '${doc['name']} will disappear from the resident catalog.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirm')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    try {
-      await widget.api.patch(
-          '/api/document-types/${doc['id']}', {'is_active': active});
-      // Residents hide deactivated types, so the shared catalog key changed.
-      invalidateApiCache('/api/document-types');
-      if (mounted) _reload();
-    } on ApiException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          staffGutter(context), 24, staffGutter(context), 30),
-      child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Panel(
-              title: 'Document catalog',
-              child: DelayedLoading(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-            );
-          }
-          if (snap.hasError || !snap.hasData) {
-            return Panel(
-              title: 'Document catalog',
-              child: LoadError(
-                message: 'Could not load document types.',
-                onRetry: _reload,
-              ),
-            );
-          }
-          final docs = snap.data!;
-          if (docs.isEmpty) {
-            return const Panel(
-              title: 'Document catalog',
-              child: EmptyState(
-                  icon: Icons.folder_open_outlined,
-                  text: 'No document types yet.'),
-            );
-          }
-          return Panel(
-            title: 'Document catalog',
-            subtitle: widget.isAdmin
-                ? 'Admin: create, edit, or deactivate types'
-                : 'Read-only for staff — only admins can change the catalog',
-            action: widget.isAdmin
-                ? FlowButton(
-                    label: 'New type',
-                    icon: Icons.add,
-                    onTap: () => _dialog(),
-                  )
-                : null,
-            child: Column(
-              children: [
-                for (final d in docs)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 18, vertical: 14),
-                    decoration: const BoxDecoration(
-                      border: Border(
-                          bottom: BorderSide(color: AppTokens.border)),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: AppTokens.primarySoft,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                              Icons.verified_user_outlined,
-                              color: AppTokens.primary),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text('${d['name']}',
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700)),
-                                  ),
-                                  if (d['is_active'] == false) ...[
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: AppTokens.orangeSoft,
-                                        borderRadius:
-                                            BorderRadius.circular(6),
-                                      ),
-                                      child: const Text('Inactive',
-                                          style: TextStyle(
-                                              fontSize: 8,
-                                              fontWeight: FontWeight.w800,
-                                              color: AppTokens.orange)),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              Text(
-                                  '${d['description'] ?? ''} \u00b7 Fee: ${d['fee_note'] ?? '-'}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppTokens.muted)),
-                            ],
-                          ),
-                        ),
-                        if (widget.isAdmin) ...[
-                          FlowButton(
-                            label: 'Edit',
-                            ghost: true,
-                            onTap: () => _dialog(existing: d),
-                          ),
-                          const SizedBox(width: 4),
-                          FlowButton(
-                            label: d['is_active'] == false
-                                ? 'Activate'
-                                : 'Deactivate',
-                            ghost: true,
-                            onTap: () => _toggle(d, d['is_active'] == false),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
   }
 }
 
@@ -819,6 +563,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
   }
 
   Future<void> _create() async {
+    final c = AppColors.of(context);
     final emailCtl = TextEditingController();
     final passCtl = TextEditingController();
     String role = 'staff';
@@ -866,8 +611,8 @@ class _StaffManagePageState extends State<StaffManagePage> {
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTokens.red)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.red)),
                 ],
               ],
             ),
@@ -912,6 +657,7 @@ class _StaffManagePageState extends State<StaffManagePage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (!widget.isAdmin) return const _AdminOnly(what: 'staff accounts');
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -954,17 +700,17 @@ class _StaffManagePageState extends State<StaffManagePage> {
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 18, vertical: 12),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(
-                          bottom: BorderSide(color: AppTokens.border)),
+                          bottom: BorderSide(color: c.border)),
                     ),
                     child: Row(
                       children: [
-                        const CircleAvatar(
+                        CircleAvatar(
                           radius: 16,
-                          backgroundColor: Color(0xFFEDEDF7),
+                          backgroundColor: c.primarySoft,
                           child: Icon(Icons.person_outline,
-                              size: 18, color: AppTokens.primary),
+                              size: 18, color: c.primary),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -974,13 +720,13 @@ class _StaffManagePageState extends State<StaffManagePage> {
                             children: [
                               Text('${s['email']}',
                                   style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: AppTokens.fsSmall,
                                       fontWeight: FontWeight.w700)),
                               Text(
                                   'Created ${shortDate('${s['created_at'] ?? ''}')}',
-                                  style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppTokens.muted)),
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      color: c.muted)),
                             ],
                           ),
                         ),
@@ -989,36 +735,36 @@ class _StaffManagePageState extends State<StaffManagePage> {
                               horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
                             color: s['is_active'] == false
-                                ? const Color(0xFFEFF1F4)
+                                ? c.fieldBg
                                 : s['role'] == 'admin'
-                                    ? AppTokens.greenSoft
-                                    : AppTokens.primarySoft,
+                                    ? c.greenSoft
+                                    : c.primarySoft,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Text(
                               '${s['is_active'] == false ? 'inactive' : s['role']}',
                               style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: AppTokens.fsSmall,
+                                  fontWeight: FontWeight.w700,
                                   color: s['is_active'] == false
-                                      ? AppTokens.muted
+                                      ? c.muted
                                       : s['role'] == 'admin'
-                                          ? AppTokens.green
-                                          : AppTokens.primaryDark)),
+                                          ? c.green
+                                          : c.primaryDark)),
                         ),
                         if (s['id'] == widget.currentUserId)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: AppTokens.primarySoft,
+                              color: c.primarySoft,
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            child: const Text('You',
+                            child: Text('You',
                                 style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTokens.primaryDark)),
+                                    fontSize: AppTokens.fsSmall,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.primaryDark)),
                           )
                         else
                           PopupMenuButton<String>(
@@ -1070,6 +816,29 @@ class _StaffManagePageState extends State<StaffManagePage> {
 
 // ---------------- Audit logs (admin) ----------------
 
+/// Human wording for an audit action. The stored action stays the machine
+/// key (`workflow.published`) so filters keep working; only the row label is
+/// friendly, and the detail line carries the compact diff the server wrote.
+String auditActionLabel(String action) {
+  switch (action) {
+    case 'workflow.published':
+      return 'Workflow published';
+    case 'staff.create':
+      return 'Staff account created';
+    case 'staff.update':
+      return 'Staff account updated';
+    case 'catalog.published':
+      return 'Document type published';
+  }
+  if (action.startsWith('request.')) {
+    final status = action.substring('request.'.length).replaceAll('_', ' ');
+    return status.isEmpty
+        ? 'Request updated'
+        : 'Request ${status[0].toUpperCase()}${status.substring(1)}';
+  }
+  return action;
+}
+
 class AuditPage extends StatefulWidget {
   const AuditPage({super.key, required this.api, required this.isAdmin});
   final ApiClient api;
@@ -1118,6 +887,7 @@ class _AuditPageState extends State<AuditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (!widget.isAdmin) return const _AdminOnly(what: 'audit logs');
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -1167,16 +937,16 @@ class _AuditPageState extends State<AuditPage> {
                     if (data.items.isEmpty)
                       const EmptyState(
                           icon: Icons.history_outlined,
-                          text: 'No audit entries yet.')
+                          text: EmptyCopy.nothingYet)
                     else
                       for (final l in data.items)
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 18, vertical: 12),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             border: Border(
                                 bottom:
-                                    BorderSide(color: AppTokens.border)),
+                                    BorderSide(color: c.border)),
                           ),
                           child: Row(
                             children: [
@@ -1184,11 +954,11 @@ class _AuditPageState extends State<AuditPage> {
                                 width: 34,
                                 height: 34,
                                 decoration: BoxDecoration(
-                                  color: AppTokens.primarySoft,
+                                  color: c.primarySoft,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: const Icon(Icons.history,
-                                    color: AppTokens.primary,
+                                child: Icon(Icons.history,
+                                    color: c.primary,
                                     size: 20),
                               ),
                               const SizedBox(width: 11),
@@ -1197,21 +967,21 @@ class _AuditPageState extends State<AuditPage> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.start,
                                   children: [
-                                    Text('${l['action']}',
+                                    Text(auditActionLabel('${l['action']}'),
                                         style: const TextStyle(
-                                            fontSize: 11,
+                                            fontSize: AppTokens.fsSmall,
                                             fontWeight: FontWeight.w700)),
                                     Text(
                                         '${l['actor_email'] ?? 'system'} \u00b7 ${shortDate('${l['created_at'] ?? ''}')}'
                                         '${l['request_id'] != null ? ' \u00b7 request #${l['request_id']}' : ''}',
-                                        style: const TextStyle(
-                                            fontSize: 10,
-                                            color: AppTokens.muted)),
+                                        style: TextStyle(
+                                            fontSize: AppTokens.fsSmall,
+                                            color: c.muted)),
                                     if ((l['details'] ?? '') != '')
                                       Text('${l['details']}',
-                                          style: const TextStyle(
-                                              fontSize: 10,
-                                              color: AppTokens.muted)),
+                                          style: TextStyle(
+                                              fontSize: AppTokens.fsSmall,
+                                              color: c.muted)),
                                   ],
                                 ),
                               ),
@@ -1220,9 +990,9 @@ class _AuditPageState extends State<AuditPage> {
                         ),
                     Container(
                       padding: const EdgeInsets.all(16),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         border: Border(
-                            top: BorderSide(color: AppTokens.border)),
+                            top: BorderSide(color: c.border)),
                       ),
                       child: Row(
                         mainAxisAlignment:
@@ -1230,9 +1000,9 @@ class _AuditPageState extends State<AuditPage> {
                         children: [
                           Text(
                               'Page ${data.page} of ${data.pages}',
-                              style: const TextStyle(
-                                  fontSize: 10,
-                                  color: AppTokens.muted)),
+                              style: TextStyle(
+                                  fontSize: AppTokens.fsSmall,
+                                  color: c.muted)),
                           Row(
                             children: [
                               OutlinedButton(
@@ -1314,6 +1084,7 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           staffGutter(context), 24, staffGutter(context), 30),
@@ -1321,11 +1092,11 @@ class _ReportsPageState extends State<ReportsPage> {
         children: [
           Row(
             children: [
-              const Text('Period:',
+              Text('Period:',
                   style: TextStyle(
-                      fontSize: 12,
+                      fontSize: AppTokens.fsSmall,
                       fontWeight: FontWeight.w700,
-                      color: AppTokens.muted)),
+                      color: c.muted)),
               const SizedBox(width: 10),
               for (final d in [7, 30, 90])
                 Padding(
@@ -1374,6 +1145,7 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Widget _content(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     final byStatus =
         Map<String, dynamic>.from(r['by_status'] as Map? ?? {});
     final byType = Map<String, dynamic>.from(r['by_type'] as Map? ?? {});
@@ -1399,7 +1171,7 @@ class _ReportsPageState extends State<ReportsPage> {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
@@ -1409,8 +1181,8 @@ class _ReportsPageState extends State<ReportsPage> {
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.w800)),
                 Text(label,
-                    style: const TextStyle(
-                        fontSize: 10, color: AppTokens.muted)),
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall, color: c.muted)),
               ],
             ),
           ),
@@ -1456,8 +1228,10 @@ class _ReportsPageState extends State<ReportsPage> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Row(
                       children: [
+                        // Wide enough for the longest label ("Needs
+                        // Correction"); a narrower box ellipsises it.
                         SizedBox(
-                          width: 130,
+                          width: 158,
                           child: ApiStatusChip(s),
                         ),
                         const SizedBox(width: 12),
@@ -1470,8 +1244,8 @@ class _ReportsPageState extends State<ReportsPage> {
                                   .clamp(0.0, 1.0),
                               minHeight: 8,
                               backgroundColor:
-                                  const Color(0xFFEDF1F5),
-                              color: AppTokens.primary,
+                                  c.progressBg,
+                              color: c.primary,
                             ),
                           ),
                         ),
@@ -1481,7 +1255,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           child: Text('${byStatus[s] ?? 0}',
                               textAlign: TextAlign.right,
                               style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w700)),
                         ),
                       ],
@@ -1500,11 +1274,11 @@ class _ReportsPageState extends State<ReportsPage> {
             child: Column(
               children: [
                 if (byType.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text('No requests in this period.',
                         style: TextStyle(
-                            fontSize: 11, color: AppTokens.muted)),
+                            fontSize: AppTokens.fsSmall, color: c.muted)),
                   )
                 else
                   for (final e in byType.entries)
@@ -1516,10 +1290,10 @@ class _ReportsPageState extends State<ReportsPage> {
                         children: [
                           Text(e.key,
                               style:
-                                  const TextStyle(fontSize: 11)),
+                                  const TextStyle(fontSize: AppTokens.fsSmall)),
                           Text('${e.value}',
                               style: const TextStyle(
-                                  fontSize: 11,
+                                  fontSize: AppTokens.fsSmall,
                                   fontWeight: FontWeight.w700)),
                         ],
                       ),
@@ -1553,7 +1327,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           margin:
                               const EdgeInsets.only(right: 3),
                           decoration: BoxDecoration(
-                            color: AppTokens.primary,
+                            color: c.primary,
                             borderRadius: BorderRadius.circular(3),
                           ),
                         ),
@@ -1571,9 +1345,412 @@ class _ReportsPageState extends State<ReportsPage> {
 
 // ---------------- Settings ----------------
 
-class StaffSettings extends StatefulWidget {
-  const StaffSettings({super.key, required this.session});
+/// Workflow configuration (Phase C, plan section 10).
+///
+/// The server owns every rule: this form renders the canonical pair list it
+/// receives, submits one `workflow_config` object, and maps a 422's
+/// field-level `errors` back onto the offending row. Staff without
+/// `settings.edit` see the same section read-only — the API would refuse the
+/// save anyway.
+class WorkflowSettingsSection extends StatefulWidget {
+  const WorkflowSettingsSection({super.key, required this.session, this.api});
+
   final AuthSession session;
+
+  /// Injectable for tests; defaults to the signed-in session's client.
+  final ApiClient? api;
+
+  @override
+  State<WorkflowSettingsSection> createState() => _WorkflowSettingsSectionState();
+}
+
+class _WorkflowSettingsSectionState extends State<WorkflowSettingsSection> {
+  ApiClient get _api => widget.api ?? widget.session.authed();
+  bool get _canEdit => widget.session.can('settings.edit');
+
+  bool _loading = true;
+  String? _loadError;
+  Map<String, TextEditingController> _labels = {};
+  bool _cancellation = true;
+  Set<String> _disabled = {};
+  Map<String, bool> _remarks = {};
+  List<({String from, String to})> _pairs = [];
+  Map<String, String> _errors = {};
+  List<String> _warnings = [];
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final ctl in _labels.values) {
+      ctl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final res = await _api.get('/api/admin/barangay');
+      _apply(Map<String, dynamic>.from(res['data'] as Map));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = e is ApiException ? e.message : 'Could not load the workflow.';
+      });
+    }
+  }
+
+  void _apply(Map<String, dynamic> data) {
+    final wf = Map<String, dynamic>.from((data['workflow'] as Map?) ?? {});
+    for (final ctl in _labels.values) {
+      ctl.dispose();
+    }
+    final config = WorkflowConfig.fromJson(wf);
+    final pairs = <({String from, String to})>[];
+    for (final raw in (wf['pairs'] as List? ?? const [])) {
+      if (raw is Map) pairs.add((from: '${raw['from']}', to: '${raw['to']}'));
+    }
+    setState(() {
+      _labels = {
+        for (final s in canonicalStatuses)
+          s: TextEditingController(text: config.label(s)),
+      };
+      _cancellation = config.cancellationEnabled;
+      _disabled = {
+        for (final pair in config.disabledPairs) '${pair[0]}|${pair[1]}',
+      };
+      _remarks = {
+        for (final s in canonicalStatuses) s: config.requiresRemarks(s),
+      };
+      _pairs = pairs;
+      _warnings = [
+        for (final w in (data['warnings'] as List? ?? const [])) '$w',
+      ];
+      _errors = {};
+      _loading = false;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _errors = {};
+    });
+    final payload = <String, dynamic>{
+      'workflow_config': {
+        'status_labels': {
+          for (final s in canonicalStatuses) s: _labels[s]!.text.trim(),
+        },
+        'cancellation_enabled': _cancellation,
+        'disabled_transitions': [
+          for (final entry in _disabled)
+            if (entry.split('|').length == 2) entry.split('|'),
+        ],
+        'required_remarks': {
+          for (final s in canonicalStatuses)
+            if (s != 'Submitted') s: _remarks[s] ?? false,
+        },
+      },
+    };
+    try {
+      final res = await _api.patch('/api/admin/barangay', payload);
+      if (!mounted) return;
+      _apply(Map<String, dynamic>.from(res['data'] as Map));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Workflow saved.')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        // Field errors land on their row; the message covers the rest.
+        _errors = e.errors;
+        if (e.errors.isEmpty) _warnings = [e.message];
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _warnings = ['Could not save the workflow. Try again.']);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _pairKey(String from, String to) => '$from|$to';
+
+  /// A plain switch row. `SwitchListTile` cannot be used inside `Panel`: the
+  /// tile paints its background on the nearest Material, and Panel's own
+  /// decorated box hides it (the framework asserts on exactly that).
+  Widget _switchRow({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    Key? key,
+    Color? subtitleColor,
+  }) {
+    final c = AppColors.of(context);
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w700,
+                        color: c.ink)),
+                if (subtitle != null && subtitle.isNotEmpty)
+                  Text(subtitle,
+                      style: TextStyle(
+                          fontSize: AppTokens.fsMeta,
+                          color: subtitleColor ?? c.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+
+  bool _enabled(String from, String to) => !_disabled.contains(_pairKey(from, to));
+
+  void _togglePair(String from, String to, bool enabled) {
+    setState(() {
+      final key = _pairKey(from, to);
+      if (enabled) {
+        _disabled.remove(key);
+      } else {
+        _disabled.add(key);
+      }
+      _errors.remove('disabled_transitions');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    if (_loading) {
+      return const Panel(
+        title: 'Workflow',
+        child: DelayedLoading(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      );
+    }
+    if (_loadError != null) {
+      return Panel(
+        title: 'Workflow',
+        child: LoadError(message: _loadError!, onRetry: _load),
+      );
+    }
+
+    final banner = <String>[
+      ..._warnings,
+      if (_errors['workflow_config'] != null) _errors['workflow_config']!,
+      if (_errors['status_labels'] != null) _errors['status_labels']!,
+    ];
+
+    return Panel(
+      title: 'Workflow',
+      subtitle: _canEdit
+          ? 'Labels, cancellation, transitions and remarks for this barangay'
+          : 'Read-only — your account cannot change settings',
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (banner.isNotEmpty) ...[
+              for (final message in banner)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.orangeSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 18, color: c.orange),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(message,
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall, color: c.ink)),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 6),
+            ],
+            Text('Status labels',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('The key stays the same; only what staff and residents read changes.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final status in canonicalStatuses)
+                  SizedBox(
+                    width: 260,
+                    child: TextField(
+                      key: ValueKey('label-$status'),
+                      controller: _labels[status],
+                      enabled: _canEdit,
+                      maxLength: 40,
+                      // The transition grid prints these labels, so keep it in
+                      // step with what is being typed.
+                      onChanged: _canEdit ? (_) => setState(() {}) : null,
+                      decoration: InputDecoration(
+                        labelText: status,
+                        counterText: '',
+                        errorText: _errors['status_labels.$status'],
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _switchRow(
+              key: const ValueKey('workflow-cancellation'),
+              title: 'Residents and staff can cancel',
+              subtitle: _errors['cancellation_enabled'] ??
+                  'Off means no request can be withdrawn in this barangay.',
+              subtitleColor:
+                  _errors['cancellation_enabled'] != null ? c.red : null,
+              value: _cancellation,
+              onChanged: _canEdit
+                  ? (v) => setState(() {
+                        _cancellation = v;
+                        _errors.remove('cancellation_enabled');
+                      })
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            Text('Allowed transitions',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('Untick a step to disable it. A status may never lose its last exit.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final pair in _pairs)
+                  FilterChip(
+                    key: ValueKey('transition-${pair.from}-${pair.to}'),
+                    label: Text(
+                        '${_labels[pair.from]?.text.trim().isNotEmpty == true ? _labels[pair.from]!.text.trim() : pair.from}'
+                        ' \u2192 '
+                        '${_labels[pair.to]?.text.trim().isNotEmpty == true ? _labels[pair.to]!.text.trim() : pair.to}'),
+                    selected: _enabled(pair.from, pair.to),
+                    onSelected:
+                        _canEdit ? (v) => _togglePair(pair.from, pair.to, v) : null,
+                  ),
+              ],
+            ),
+            if (_errors['disabled_transitions'] != null) ...[
+              const SizedBox(height: 8),
+              Text(_errors['disabled_transitions']!,
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
+            ],
+            const SizedBox(height: 14),
+            Text('Remarks required',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink)),
+            Text('Corrections and rejections always need a reason.',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            for (final status in canonicalStatuses)
+              if (status != 'Submitted')
+                _switchRow(
+                  key: ValueKey('remarks-$status'),
+                  title: _labels[status]?.text.trim().isNotEmpty == true
+                      ? _labels[status]!.text.trim()
+                      : status,
+                  // The floor is server-enforced; show it as locked, not as a
+                  // toggle that would silently snap back.
+                  subtitle: (status == 'Needs Correction' ||
+                          status == 'Rejected')
+                      ? 'Always required'
+                      : _errors['required_remarks.$status'],
+                  subtitleColor: _errors['required_remarks.$status'] != null
+                      ? c.red
+                      : null,
+                  value: status == 'Needs Correction' ||
+                      status == 'Rejected' ||
+                      (_remarks[status] ?? false),
+                  onChanged: (_canEdit &&
+                          status != 'Needs Correction' &&
+                          status != 'Rejected')
+                      ? (v) => setState(() {
+                            _remarks[status] = v;
+                            _errors.remove('required_remarks.$status');
+                          })
+                      : null,
+                ),
+            const SizedBox(height: 10),
+            if (_canEdit)
+              _saving
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.5)),
+                    )
+                  : FlowButton(
+                      key: const ValueKey('workflow-save'),
+                      label: 'Save workflow',
+                      icon: Icons.save_outlined,
+                      onTap: _save,
+                    ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class StaffSettings extends StatefulWidget {
+  const StaffSettings({super.key, required this.session, this.onNavigate});
+  final AuthSession session;
+
+  /// The staff shell's router. Absent in tests; used only for the review queue
+  /// shortcut, which is a different page rather than another settings card.
+  final ValueChanged<String>? onNavigate;
 
   @override
   State<StaffSettings> createState() => _StaffSettingsState();
@@ -1595,12 +1772,88 @@ class _StaffSettingsState extends State<StaffSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final session = widget.session;
+    final settings = AppSettingsScope.of(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
           staffGutter(context), 24, staffGutter(context), 30),
       child: Column(
         children: [
+          // The same two controls the resident Settings page offers. A staff
+          // member works at a desk all day; without this the only way into
+          // dark mode would be the operating system.
+          Panel(
+            title: 'Display',
+            subtitle: 'Applies instantly and is remembered on this device',
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Text size',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink)),
+                      ),
+                      Text(settings.textScaleLabel,
+                          style: TextStyle(
+                              fontSize: AppTokens.fsMeta,
+                              fontWeight: FontWeight.w600,
+                              color: c.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  // Capped, not stretched: a 900px-wide pill row reads as a
+                  // toolbar, not a 4-way choice.
+                  SizedBox(
+                    width: 380,
+                    child: SegmentedControl(
+                      labels: AppSettings.textScaleLabels,
+                      selected: settings.textScaleIndex,
+                      semanticsPrefix: 'text size',
+                      onSelect: settings.setTextScaleIndex,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Appearance',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsSmall,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink)),
+                      ),
+                      Text(['System', 'Light', 'Dark'][settings.themeMode.index],
+                          style: TextStyle(
+                              fontSize: AppTokens.fsMeta,
+                              fontWeight: FontWeight.w600,
+                              color: c.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: 380,
+                    child: SegmentedControl(
+                      labels: const ['System', 'Light', 'Dark'],
+                      selected: settings.themeMode.index,
+                      semanticsPrefix: 'appearance',
+                      // Origin-aware, same as resident Settings: the wipe
+                      // starts at the pill that was clicked.
+                      onSelectAt: (i, origin) => settings
+                          .setThemeMode(ThemeMode.values[i], origin: origin),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Panel(
             title: 'Signed-in account',
             subtitle: 'Session managed by the API (JWT, 12h expiry)',
@@ -1613,8 +1866,8 @@ class _StaffSettingsState extends State<StaffSettings> {
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w700)),
                   Text('Role: ${session.role}',
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTokens.muted)),
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall, color: c.muted)),
                   const SizedBox(height: 16),
                   FlowButton(
                     label: 'Sign out',
@@ -1643,11 +1896,11 @@ class _StaffSettingsState extends State<StaffSettings> {
                     );
                   }
                   if (snap.hasError || !snap.hasData) {
-                    return const Padding(
+                    return Padding(
                       padding: EdgeInsets.all(20),
                       child: Text('Could not load settings.',
                           style: TextStyle(
-                              fontSize: 11, color: AppTokens.muted)),
+                              fontSize: AppTokens.fsSmall, color: c.muted)),
                     );
                   }
                   final s = snap.data!;
@@ -1659,12 +1912,12 @@ class _StaffSettingsState extends State<StaffSettings> {
                               MainAxisAlignment.spaceBetween,
                           children: [
                             Text(k,
-                                style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppTokens.muted)),
+                                style: TextStyle(
+                                    fontSize: AppTokens.fsSmall,
+                                    color: c.muted)),
                             Text(v,
                                 style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: AppTokens.fsSmall,
                                     fontWeight: FontWeight.w700)),
                           ],
                         ),
@@ -1684,6 +1937,21 @@ class _StaffSettingsState extends State<StaffSettings> {
               ),
             ),
           ],
+          const SizedBox(height: 16),
+          // Phase C: the lifecycle this barangay runs. Read-only without
+          // settings.edit; the API refuses the save either way.
+          WorkflowSettingsSection(session: session),
+          const SizedBox(height: 16),
+          // Phase D: the identity policy (settings.edit) and the queue
+          // shortcut (verifications.review) are separate permissions, so a
+          // reviewer without settings.edit still gets the button.
+          VerificationPolicySection(
+            session: session,
+            onReviewQueue: session.can('verifications.review') &&
+                    widget.onNavigate != null
+                ? () => widget.onNavigate!('verifications')
+                : null,
+          ),
         ],
       ),
     );

@@ -1,7 +1,13 @@
 """Document type catalog — readable by any signed-in user.
 
-Creating/editing is admin-only (per docs/requirements.md section 2);
-staff see the read-only catalog unless an admin authorizes changes.
+Phase A: every read and write is scoped to the caller's barangay. Two
+barangays may both offer "Barangay Clearance"; names are unique per tenant.
+
+Phase B: residents only ever see **published** versions. Resident-facing
+content (name, description, notes, form schema, attachment slots) comes from
+the published version, never from the type row. Creating or editing content
+requires ``catalog.edit`` and always writes a draft; publishing lives in
+``routes/catalog_admin.py`` behind ``catalog.publish``.
 """
 
 from fastapi import APIRouter, Depends, Request
@@ -9,96 +15,108 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import DocumentRequirement, DocumentType
-from services.auth import get_current_user, require_roles
+from models import DocumentType
+from services import catalog
+from services.auth import get_current_user
+from services.tenancy import require_permission, tenant_of, tenant_query
 
 router = APIRouter(prefix="/api/document-types", tags=["document-types"])
 
 
-def _type_json(db: Session, doc: DocumentType, with_requirements: bool = False) -> dict:
+def _visible(db: Session, doc_id: int, user) -> DocumentType | None:
+    """One document type, but only from the caller's barangay."""
+    tenant = tenant_of(user)
+    doc = db.get(DocumentType, doc_id)
+    if doc is None or doc.barangay_id != tenant:
+        return None
+    return doc
+
+
+def published_json(doc: DocumentType, version, with_schema: bool = False) -> dict:
+    """Resident-facing shape, built from the published version only.
+
+    ``requirements`` keeps the v0.1 ``{label, detail, is_required}`` shape so
+    older clients keep rendering a checklist; the slot ``key`` is what the
+    attachment endpoint expects.
+    """
+    schema = version.schema_dict() if version is not None else {}
+    slots = [
+        slot
+        for slot in (schema.get("attachments") or [])
+        if isinstance(slot, dict)
+    ]
     data = {
         "id": doc.id,
-        "name": doc.name,
-        "description": doc.description,
-        "fee_note": doc.fee_note,
-        "processing_time_note": doc.processing_time_note,
-        "pickup_note": doc.pickup_note,
+        "name": (version.name if version is not None else doc.name),
+        "description": version.description if version is not None else None,
+        "fee_note": version.fee_note if version is not None else None,
+        "processing_time_note": (
+            version.processing_time_note if version is not None else None
+        ),
+        "eligibility_note": version.eligibility_note if version is not None else None,
+        "pickup_note": version.pickup_note if version is not None else None,
+        "instructions": version.instructions if version is not None else None,
+        "version_number": version.version_number if version is not None else None,
+        "published_version_id": doc.published_version_id,
+        "is_active": bool(doc.is_active),
+        "requirements": [
+            {
+                "key": slot.get("key"),
+                "label": slot.get("label"),
+                "detail": None,
+                "is_required": bool(slot.get("required")),
+                "accept": list(slot.get("accept") or []),
+                "max_mb": slot.get("max_mb"),
+            }
+            for slot in slots
+        ],
     }
-    if with_requirements:
-        reqs = (
-            db.query(DocumentRequirement)
-            .filter_by(document_type_id=doc.id)
-            .order_by(DocumentRequirement.sort_order)
-            .all()
-        )
-        data["requirements"] = [
-            {"label": r.label, "detail": r.detail, "is_required": r.is_required}
-            for r in reqs
-        ]
+    if with_schema:
+        data["schema"] = schema
     return data
+
+
+def published_catalog(db: Session, barangay_id: int) -> list:
+    """Every active type of a barangay that has a published version."""
+    rows = (
+        db.query(DocumentType)
+        .filter_by(barangay_id=barangay_id, is_active=True)
+        .order_by(DocumentType.name)
+        .all()
+    )
+    out = []
+    for doc in rows:
+        version = catalog.published_of(db, doc)
+        if version is None:
+            # A draft-only type is not orderable yet, so it is not listed.
+            continue
+        out.append(published_json(doc, version))
+    return out
 
 
 @router.get("")
 def list_types(
-    _current: tuple = Depends(get_current_user),
+    current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    docs = (
-        db.query(DocumentType)
-        .filter_by(is_active=True)
-        .order_by(DocumentType.name)
-        .all()
-    )
-    return {"success": True, "data": [_type_json(db, d) for d in docs]}
+    user, _role = current
+    return {"success": True, "data": published_catalog(db, tenant_of(user))}
 
 
 @router.get("/{doc_id}")
 def get_type(
     doc_id: int,
-    _current: tuple = Depends(get_current_user),
+    current: tuple = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    doc = db.get(DocumentType, doc_id)
+    user, _role = current
+    doc = _visible(db, doc_id, user)
     if doc is None or not doc.is_active:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
-    return {"success": True, "data": _type_json(db, doc, True)}
-
-
-def _parse_requirements(raw) -> tuple[list | None, str | None]:
-    """Validate an optional requirements payload. Returns (items, error)."""
-    if raw is None:
-        return None, None
-    if not isinstance(raw, list):
-        return None, "Requirements must be a list."
-    items = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            return None, "Each requirement needs a label."
-        label = (entry.get("label") or "").strip()
-        if not label:
-            return None, "Each requirement needs a label."
-        items.append(
-            {
-                "label": label,
-                "detail": (entry.get("detail") or "").strip() or None,
-                "is_required": bool(entry.get("is_required", True)),
-            }
-        )
-    return items, None
-
-
-def _replace_requirements(db: Session, doc: DocumentType, items: list) -> None:
-    db.query(DocumentRequirement).filter_by(document_type_id=doc.id).delete()
-    for i, entry in enumerate(items):
-        db.add(
-            DocumentRequirement(
-                document_type_id=doc.id,
-                label=entry["label"],
-                detail=entry["detail"],
-                is_required=entry["is_required"],
-                sort_order=i,
-            )
-        )
+    version = catalog.published_of(db, doc)
+    if version is None:
+        return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
+    return {"success": True, "data": published_json(doc, version, with_schema=True)}
 
 
 async def _json_body(request: Request) -> dict:
@@ -109,46 +127,53 @@ async def _json_body(request: Request) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _content_error(errors: dict, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"success": False, "message": message, "errors": errors},
+        status_code=422,
+    )
+
+
 @router.post("")
 async def create_type(
     request: Request,
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("catalog.edit")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only: add a document type with optional requirements."""
+    """Add a document type (plus its first draft) to the caller's barangay."""
+    user, _role = current
+    tenant = tenant_of(user)
     data = await _json_body(request)
     name = (data.get("name") or "").strip()
     if not name:
-        return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
-    if db.query(DocumentType).filter_by(name=name).first():
+        return _content_error({"name": "Name is required."}, "Name is required.")
+    if db.query(DocumentType).filter_by(barangay_id=tenant, name=name).first():
         return JSONResponse(
             {"success": False, "message": "Document type already exists."},
             status_code=409,
         )
-    reqs, err = _parse_requirements(data.get("requirements"))
-    if err:
-        return JSONResponse({"success": False, "message": err}, status_code=422)
 
     doc = DocumentType(
+        barangay_id=tenant,
         name=name,
-        description=(data.get("description") or "").strip() or None,
-        fee_note=(data.get("fee_note") or "").strip() or "To be confirmed",
-        processing_time_note=(data.get("processing_time_note") or "").strip()
-        or "To be confirmed",
-        pickup_note=(data.get("pickup_note") or "").strip() or None,
         is_active=bool(data.get("is_active", True)),
     )
     db.add(doc)
     db.flush()
-    if reqs is not None:
-        _replace_requirements(db, doc, reqs)
+    # Every type starts as a draft: residents see nothing until it publishes.
+    payload = dict(data)
+    payload.setdefault("name", name)
+    draft, errors, message = catalog.save_draft(db, doc, payload, user)
+    if errors:
+        db.rollback()
+        return _content_error(errors, message or "The schema is invalid.")
     db.commit()
     db.refresh(doc)
     return JSONResponse(
         {
             "success": True,
-            "message": "Document type created.",
-            "data": _type_json(db, doc, True),
+            "message": "Document type created as a draft.",
+            "data": _admin_json(db, doc),
         },
         status_code=201,
     )
@@ -158,11 +183,15 @@ async def create_type(
 async def update_type(
     doc_id: int,
     request: Request,
-    _current: tuple = Depends(require_roles("admin")),
+    current: tuple = Depends(require_permission("catalog.edit")),
     db: Session = Depends(get_db),
 ):
-    """Admin-only: edit notes, toggle active, or replace requirements."""
-    doc = db.get(DocumentType, doc_id)
+    """Edit the caller's type: the stable label, active flag, and draft content.
+
+    Content changes always land in a draft — a published version is immutable.
+    """
+    user, _role = current
+    doc = _visible(db, doc_id, user)
     if doc is None:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     data = await _json_body(request)
@@ -170,32 +199,69 @@ async def update_type(
     if "name" in data:
         name = (data.get("name") or "").strip()
         if not name:
-            return JSONResponse({"success": False, "message": "Name is required."}, status_code=422)
-        clash = db.query(DocumentType).filter_by(name=name).first()
+            return _content_error({"name": "Name is required."}, "Name is required.")
+        clash = db.query(DocumentType).filter_by(
+            barangay_id=doc.barangay_id, name=name
+        ).first()
         if clash is not None and clash.id != doc.id:
             return JSONResponse(
                 {"success": False, "message": "Document type already exists."},
                 status_code=409,
             )
         doc.name = name
-    for field in ("description", "pickup_note"):
-        if field in data:
-            setattr(doc, field, (data.get(field) or "").strip() or None)
-    for field in ("fee_note", "processing_time_note"):
-        if field in data:
-            value = (data.get(field) or "").strip()
-            setattr(doc, field, value or "To be confirmed")
     if "is_active" in data:
         doc.is_active = bool(data.get("is_active"))
-    if "requirements" in data:
-        reqs, err = _parse_requirements(data.get("requirements"))
-        if err:
-            return JSONResponse({"success": False, "message": err}, status_code=422)
-        _replace_requirements(db, doc, reqs or [])
+
+    content_keys = set(catalog.CONTENT_FIELDS) | {"name"}
+    if content_keys & set(data):
+        draft, errors, message = catalog.save_draft(db, doc, data, user)
+        if errors:
+            db.rollback()
+            return _content_error(errors, message or "The schema is invalid.")
+        db.commit()
+        db.refresh(doc)
+        return {
+            "success": True,
+            "message": "Draft saved. Publish it to show it to residents.",
+            "data": _admin_json(db, doc),
+        }
+
     db.commit()
     db.refresh(doc)
     return {
         "success": True,
         "message": "Document type updated.",
-        "data": _type_json(db, doc, True),
+        "data": _admin_json(db, doc),
     }
+
+
+def _admin_json(db: Session, doc: DocumentType) -> dict:
+    """Admin view: the stable label plus draft/published summaries."""
+    draft = catalog.draft_of(db, doc)
+    published = catalog.published_of(db, doc)
+    data = {
+        "id": doc.id,
+        "name": doc.name,
+        "is_active": bool(doc.is_active),
+        "published_version_id": doc.published_version_id,
+        "published": (
+            catalog.version_json(published, with_schema=True)
+            if published is not None
+            else None
+        ),
+        "draft": (
+            catalog.version_json(draft, with_schema=True) if draft is not None else None
+        ),
+        "updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+    }
+    # Flat resident-facing keys, so older staff screens keep rendering a row.
+    data["description"] = published.description if published is not None else None
+    data["fee_note"] = published.fee_note if published is not None else None
+    data["processing_time_note"] = (
+        published.processing_time_note if published is not None else None
+    )
+    data["pickup_note"] = published.pickup_note if published is not None else None
+    return data
+
+
+__all__ = ["router", "published_json", "published_catalog", "_admin_json"]

@@ -4,39 +4,16 @@ Isolated temp DB, fictional data only. Every test re-asserts the core
 rule: residents can never reach staff/admin routes (403/404, never data).
 """
 
-from models import AuditLog, DocumentType, ResidentProfile, Role, User
-from services.auth import hash_password
-
-
-def _seed_roles(db):
-    roles = {}
-    for name in ("resident", "staff", "admin"):
-        role = db.query(Role).filter_by(name=name).first()
-        if role is None:
-            role = Role(name=name, description="test")
-            db.add(role)
-            db.flush()
-        roles[name] = role
-    return roles
+from models import AuditLog, DocumentType, User
+from tests.factories import make_document_type, make_resident, make_user
 
 
 def _user(db, email, password, role_name):
-    roles = _seed_roles(db)
-    user = User(
-        email=email, password_hash=hash_password(password), role_id=roles[role_name].id
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name)
 
 
 def _resident(db, email, password, full_name, address="1 Test St."):
-    user = _user(db, email, password, "resident")
-    db.add(
-        ResidentProfile(user_id=user.id, full_name=full_name, address=address)
-    )
-    db.commit()
-    return user
+    return make_resident(db, email, password, full_name, address=address)
 
 
 def _login(client, email, password):
@@ -54,9 +31,7 @@ def _setup(client, db):
     _resident(db, "paolo@example.com", "Password123", "Paolo Reyes")
     _user(db, "staff@example.com", "Staff123!", "staff")
     _user(db, "admin@example.com", "Admin123!", "admin")
-    doc = DocumentType(name="Barangay Clearance")
-    db.add(doc)
-    db.commit()
+    doc = make_document_type(db, "Barangay Clearance")
     return (
         client,
         _auth(client, "maria@example.com", "Password123"),
@@ -154,11 +129,29 @@ def test_audit_logs_admin_only(client, db):
 
 
 def test_doc_type_admin_crud(client, db):
+    """Creating and editing a type writes a draft; publishing makes it live.
+
+    Phase B replaced v0.1's free-text ``requirements`` with a validated schema
+    of attachment slots (plan sections 5.3 and 6.1), so this test now drives
+    the draft/publish lifecycle instead of a direct requirements replace.
+    """
     client, maria, staff, admin, _ = _setup(client, db)
     payload = {
         "name": "Certificate of Residency",
         "description": "Certifies residency.",
-        "requirements": [{"label": "Valid ID", "detail": "Photo copy"}],
+        "schema": {
+            "version": 1,
+            "fields": [],
+            "attachments": [
+                {
+                    "key": "valid_id",
+                    "label": "Valid ID",
+                    "required": True,
+                    "max_mb": 5,
+                    "accept": ["jpg", "png", "pdf"],
+                }
+            ],
+        },
     }
     # Residents and staff cannot manage catalog types.
     assert client.post("/api/document-types", json=payload).status_code == 401
@@ -169,7 +162,8 @@ def test_doc_type_admin_crud(client, db):
     assert created.status_code == 201, created.json()
     data = created.json()["data"]
     assert data["name"] == "Certificate of Residency"
-    assert len(data["requirements"]) == 1
+    assert data["draft"]["schema"]["attachments"][0]["key"] == "valid_id"
+    assert data["published"] is None  # a draft is not resident-visible yet
     doc_id = data["id"]
     # Duplicate names rejected.
     assert (
@@ -188,28 +182,56 @@ def test_doc_type_admin_crud(client, db):
     )
     upd = client.patch(
         f"/api/document-types/{doc_id}",
-        json={"fee_note": "Free", "is_active": False},
+        json={"fee_note": "Free"},
         headers=admin,
     )
     assert upd.status_code == 200, upd.json()
-    assert upd.json()["data"]["fee_note"] == "Free"
+    assert upd.json()["data"]["draft"]["fee_note"] == "Free"
+
+    # Publish it, then residents see it.
+    pub = client.post(f"/api/admin/document-types/{doc_id}/publish", headers=admin)
+    assert pub.status_code == 200, pub.json()
+    assert pub.json()["data"]["published"]["version_number"] == 1
 
     # Deactivated types disappear from the public catalog but stay editable.
+    assert (
+        client.patch(
+            f"/api/document-types/{doc_id}", json={"is_active": False}, headers=admin
+        ).status_code
+        == 200
+    )
     catalog = client.get("/api/document-types", headers=maria).json()["data"]
     assert all(d["name"] != "Certificate of Residency" for d in catalog)
     assert client.get(f"/api/document-types/{doc_id}", headers=maria).status_code == 404
 
-    # Reactivate + replace requirements.
-    upd = client.patch(
-        f"/api/document-types/{doc_id}",
-        json={
-            "is_active": True,
-            "requirements": [{"label": "Valid ID"}, {"label": "Proof of stay"}],
-        },
+    # Reactivate and change the schema (a new draft, then publish).
+    assert (
+        client.patch(
+            f"/api/document-types/{doc_id}", json={"is_active": True}, headers=admin
+        ).status_code
+        == 200
+    )
+    new_schema = {
+        "version": 1,
+        "fields": [],
+        "attachments": [
+            {"key": "valid_id", "label": "Valid ID", "required": True,
+             "max_mb": 5, "accept": ["jpg", "png"]},
+            {"key": "proof_of_stay", "label": "Proof of stay", "required": True,
+             "max_mb": 5, "accept": ["jpg", "png", "pdf"]},
+        ],
+    }
+    draft = client.put(
+        f"/api/admin/document-types/{doc_id}/draft",
+        json={"schema": new_schema},
         headers=admin,
     )
-    assert upd.status_code == 200
-    assert len(upd.json()["data"]["requirements"]) == 2
+    assert draft.status_code == 200, draft.json()
+    assert len(draft.json()["data"]["draft"]["schema"]["attachments"]) == 2
+    pub2 = client.post(f"/api/admin/document-types/{doc_id}/publish", headers=admin)
+    assert pub2.status_code == 200, pub2.json()
+    assert len(pub2.json()["data"]["published"]["schema"]["attachments"]) == 2
+
     assert (
         client.patch(
             "/api/document-types/9999", json={"fee_note": "x"}, headers=admin

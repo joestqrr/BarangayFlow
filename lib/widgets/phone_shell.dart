@@ -5,6 +5,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 import 'common.dart';
 
@@ -23,7 +24,7 @@ class PhoneShell extends StatelessWidget {
     // Here we only enforce the bottom inset for the home-indicator /
     // navigation bar to avoid double status-bar padding.
     return Scaffold(
-      backgroundColor: AppTokens.phoneBg,
+      backgroundColor: AppColors.of(context).canvas,
       body: SafeArea(
         top: false,
         child: Align(
@@ -60,12 +61,16 @@ class MobileHeader extends StatelessWidget {
     // the logo / bell *below* it (inner padding). Without this the logo
     // sits under "7:21" and the bell sits under the battery icon.
     final topInset = MediaQuery.paddingOf(context).top;
+    final c = AppColors.of(context);
     Widget right() {
       if (onNotifications != null) {
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            _IconBtn(icon: Icons.notifications_outlined, onTap: onNotifications),
+            _IconBtn(
+                icon: Icons.notifications_outlined,
+                semanticLabel: 'Notifications',
+                onTap: onNotifications),
             if (hasUnread)
               Positioned(
                 top: 8,
@@ -74,16 +79,16 @@ class MobileHeader extends StatelessWidget {
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(
-                    color: AppTokens.accent,
+                    color: c.accent,
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
+                    border: Border.all(color: c.surface, width: 2),
                   ),
                 ),
               ),
           ],
         );
       }
-      return const SizedBox(width: 40);
+      return const SizedBox(width: 44);
     }
 
     // Home header (no title, no back): logo gets all the room it needs,
@@ -94,7 +99,7 @@ class MobileHeader extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: Container(
             padding: EdgeInsets.only(top: topInset),
-            color: const Color(0xE6FBFAF8),
+            color: c.headerTint,
             child: Container(
               height: 64,
               padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
@@ -119,18 +124,21 @@ class MobileHeader extends StatelessWidget {
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
           padding: EdgeInsets.only(top: topInset),
-          color: const Color(0xE6FBFAF8),
+          color: c.headerTint,
           child: Container(
             height: 64,
             padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
             child: Row(
               children: [
                 SizedBox(
-                  width: 40,
+                  width: 44,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: back
-                        ? _IconBtn(icon: Icons.arrow_back, onTap: onBack)
+                        ? _IconBtn(
+                            icon: Icons.arrow_back,
+                            semanticLabel: 'Back',
+                            onTap: onBack)
                         : const FlowLogo(compact: true),
                   ),
                 ),
@@ -141,11 +149,11 @@ class MobileHeader extends StatelessWidget {
                           title!,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTokens.ink),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.ink),
                         ),
                 ),
                 SizedBox(
-                  width: 40,
+                  width: 44,
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: right(),
@@ -172,6 +180,7 @@ class FloatingBackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     return Padding(
       padding: EdgeInsets.fromLTRB(18, topInset + 10, 18, 8),
@@ -179,9 +188,10 @@ class FloatingBackHeader extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: _IconBtn(
           icon: Icons.arrow_back,
+          semanticLabel: 'Back',
           onTap: onBack,
-          background: AppTokens.primarySoft,
-          foreground: AppTokens.primary,
+          background: c.primarySoft,
+          foreground: c.primary,
         ),
       ),
     );
@@ -191,11 +201,16 @@ class FloatingBackHeader extends StatelessWidget {
 class _IconBtn extends StatefulWidget {
   const _IconBtn({
     required this.icon,
+    required this.semanticLabel,
     this.onTap,
     this.background,
     this.foreground,
   });
   final IconData icon;
+
+  /// Spoken by screen readers — an icon-only button is invisible to
+  /// non-sighted users without it.
+  final String semanticLabel;
   final VoidCallback? onTap;
   final Color? background;
   final Color? foreground;
@@ -208,10 +223,11 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
   bool _down = false;
   @override
   Widget build(BuildContext context) {
-    final bg = widget.background ?? AppTokens.iconBtnBg;
-    final fg = widget.foreground ?? AppTokens.iconBtnFg;
-    final restBg = _hover && widget.background == null ? AppTokens.primarySoft : bg;
-    final restFg = _hover && widget.foreground == null ? AppTokens.primary : fg;
+    final c = AppColors.of(context);
+    final bg = widget.background ?? c.iconBtnBg;
+    final fg = widget.foreground ?? c.iconBtnFg;
+    final restBg = _hover && widget.background == null ? c.primarySoft : bg;
+    final restFg = _hover && widget.foreground == null ? c.primary : fg;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -223,11 +239,17 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
         }),
         onTapUp: (_) => pressEnds(() => setState(() => _down = false)),
         onTapCancel: () => pressEnds(() => setState(() => _down = false)),
-        child: AnimatedContainer(
+        child: Semantics(
+          // One semantic unit: a named button, not a bare 22px glyph.
+          button: true,
+          label: widget.semanticLabel,
+          child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
-          width: 40,
-          height: 40,
+          // 44×44 is the smallest comfortable finger target (Apple HIG /
+          // Material) — the icon stays 22 so the visual weight is unchanged.
+          width: 44,
+          height: 44,
           // Press scale only — no hover shift (flickers under cursor).
           transform: Matrix4.identity()..scale(_down ? 0.94 : 1.0),
           decoration: BoxDecoration(
@@ -235,6 +257,7 @@ class _IconBtnState extends State<_IconBtn> with QuickTapPulse {
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(widget.icon, size: 22, color: restFg),
+          ),
         ),
       ),
     );
@@ -250,6 +273,7 @@ class ResidentBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final tabIndex = _tabKeys.contains(active) ? _tabKeys.indexOf(active) : 0;
 
     Widget item(
@@ -260,7 +284,11 @@ class ResidentBottomNav extends StatelessWidget {
     ) {
       final isActive = active == _tabKeys[index];
       final Color target =
-          isActive ? AppTokens.primary : const Color(0xFF94A3B8);
+          // WCAG AA pass: #94A3B8 was 2.56:1 on the white nav bar — below
+          // even the 3:1 graphics floor for the 11px labels. c.muted holds
+          // 4.76:1 in light and 7.4:1 in dark while still reading as
+          // "inactive" next to primary.
+          isActive ? c.primary : c.muted;
       return Expanded(
         child: GestureDetector(
           onTap: () {
@@ -269,7 +297,11 @@ class ResidentBottomNav extends StatelessWidget {
             onNavigate(_tabKeys[index]);
           },
           behavior: HitTestBehavior.opaque,
-          child: Column(
+          child: Semantics(
+            // Spoken as "Home, tab, 1 of 3, selected" rather than bare text.
+            button: true,
+            selected: isActive,
+            child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // Icon color lerps instead of snapping on tab change.
@@ -289,14 +321,15 @@ class ResidentBottomNav extends StatelessWidget {
                 curve: AppTokens.ease,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: AppTokens.fsMeta,
                   color: target,
                   fontWeight:
                       isActive ? FontWeight.w800 : FontWeight.w400,
                 ),
                 child: Text(label),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -308,7 +341,7 @@ class ResidentBottomNav extends StatelessWidget {
         child: Container(
           height: 72,
           padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
-          color: Colors.white.withValues(alpha: 0.94),
+          color: c.navTint,
           child: ClipRect(
             child: SizedBox(
               width: double.infinity,
@@ -331,7 +364,7 @@ class ResidentBottomNav extends StatelessWidget {
                       bottom: 0,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: AppTokens.primarySoft,
+                          color: c.primarySoft,
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),

@@ -2,6 +2,7 @@
 import 'package:barangay_flow/api/api_client.dart';
 import 'package:barangay_flow/api/fetch_cache.dart';
 import 'package:barangay_flow/screens/staff/staff_pages.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,7 +110,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No requests match this filter.'), findsOneWidget);
+    expect(find.text(EmptyCopy.noMatch), findsOneWidget);
   });
 
   testWidgets('completed chip exists and filters the queue', (tester) async {
@@ -125,7 +126,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No requests match this filter.'), findsOneWidget);
+    expect(find.text(EmptyCopy.noMatch), findsOneWidget);
   });
 
   testWidgets('all document types resets the type filter', (tester) async {
@@ -176,7 +177,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No requests match this filter.'), findsOneWidget);
+    expect(find.text(EmptyCopy.noMatch), findsOneWidget);
   });
 
   testWidgets('needs correction chip exists and filters the queue',
@@ -193,7 +194,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No requests match this filter.'), findsOneWidget);
+    expect(find.text(EmptyCopy.noMatch), findsOneWidget);
   });
 
   testWidgets('rejected chip exists and filters the queue', (tester) async {
@@ -209,6 +210,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('No requests match this filter.'), findsOneWidget);
+    expect(find.text(EmptyCopy.noMatch), findsOneWidget);
   });
 }

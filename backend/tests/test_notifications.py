@@ -1,21 +1,11 @@
 """Notification list/read tests — own notifications only."""
 
-from models import Notification, Role, User
-from services.auth import hash_password
+from models import Notification
+from tests.factories import default_barangay, make_user
 
 
 def _user(db, email, password, role_name):
-    role = db.query(Role).filter_by(name=role_name).first()
-    if role is None:
-        role = Role(name=role_name, description="test")
-        db.add(role)
-        db.flush()
-    user = User(
-        email=email, password_hash=hash_password(password), role_id=role.id
-    )
-    db.add(user)
-    db.commit()
-    return user
+    return make_user(db, email, password, role_name)
 
 
 def _login(client, email, password):
@@ -27,13 +17,26 @@ def _login(client, email, password):
 def test_notifications_own_list_and_read(client, db):
     alice = _user(db, "alice@example.com", "Password123", "resident")
     bob = _user(db, "bob@example.com", "Password123", "resident")
+    tenant = default_barangay(db)
     db.add(
-        Notification(user_id=alice.id, title="T1", body="B1")
+        Notification(
+            barangay_id=tenant.id, user_id=alice.id, title="T1", body="B1"
+        )
     )
     db.add(
-        Notification(user_id=alice.id, title="T2", body="B2", is_read=True)
+        Notification(
+            barangay_id=tenant.id,
+            user_id=alice.id,
+            title="T2",
+            body="B2",
+            is_read=True,
+        )
     )
-    db.add(Notification(user_id=bob.id, title="Other", body="X"))
+    db.add(
+        Notification(
+            barangay_id=tenant.id, user_id=bob.id, title="Other", body="X"
+        )
+    )
     db.commit()
 
     alice_h = _login(client, "alice@example.com", "Password123")

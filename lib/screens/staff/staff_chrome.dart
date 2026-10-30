@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../api/workflow.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -17,7 +19,7 @@ double staffGutter(BuildContext context) {
   return 38;
 }
 
-class StaffSidebar extends StatelessWidget {
+class StaffSidebar extends StatefulWidget {
   const StaffSidebar(
       {super.key,
       required this.active,
@@ -35,6 +37,17 @@ class StaffSidebar extends StatelessWidget {
   /// never a hardcoded number.
   final Future<int>? queueTotal;
 
+  @override
+  State<StaffSidebar> createState() => _StaffSidebarState();
+}
+
+class _StaffSidebarState extends State<StaffSidebar> {
+  /// The ONE hovered row. Hover used to live in each row's own State, which
+  /// let a fast pointer sweep leave several rows fading in/out at once — two
+  /// rows could look hovered simultaneously. One owner makes that impossible,
+  /// and it also survives a missed onExit from the row being left.
+  String? _hoverKey;
+
   /// Sidebar item keys in exact display order — the sliding highlight pill
   /// positions itself from this index.
   static const _sidebarKeys = [
@@ -48,8 +61,21 @@ class StaffSidebar extends StatelessWidget {
     'settings',
   ];
 
+  void _setHover(String key, bool on) {
+    if (on) {
+      if (_hoverKey == key) return;
+      setState(() => _hoverKey = key);
+      return;
+    }
+    // A late exit from the row we already left must not clear the row the
+    // pointer is actually on now.
+    if (_hoverKey != key) return;
+    setState(() => _hoverKey = null);
+  }
+
   String? _activeKey() {
     // Sub-views keep their owning sidebar item lit (see _item's isActive).
+    final active = widget.active;
     if (active == 'review') return 'requests';
     if (active == 'resident-detail') return 'residents';
     if (_sidebarKeys.contains(active)) return active;
@@ -72,16 +98,17 @@ class StaffSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Material ancestor required: without one, Flutter falls back to the
     // WidgetsApp default text style (yellow underline under every Text).
     // The sidebar sits beside — not inside — the content Scaffold.
     return Material(
-      color: Colors.white,
+      color: c.surface,
       child: Container(
         width: 240,
         padding: const EdgeInsets.fromLTRB(17, 26, 17, 17),
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: c.surface,
           boxShadow: [
             BoxShadow(
               color: Color(0x381E293B),
@@ -123,7 +150,7 @@ class StaffSidebar extends StatelessWidget {
                             opacity: idx < 0 ? 0.0 : 1.0,
                             child: Container(
                               decoration: BoxDecoration(
-                                color: AppTokens.primarySoft,
+                                color: c.primarySoft,
                                 borderRadius: BorderRadius.circular(15),
                               ),
                             ),
@@ -136,7 +163,7 @@ class StaffSidebar extends StatelessWidget {
                             const SizedBox(height: 0),
                             _item('overview', Icons.space_dashboard_outlined, Icons.space_dashboard, 'Overview', null),
                             _item('requests', Icons.description_outlined, Icons.description, 'Requests',
-                                QueueCountBadge(future: queueTotal)),
+                                QueueCountBadge(future: widget.queueTotal)),
                             _item('residents', Icons.groups_outlined, Icons.groups, 'Residents', null),
                             _item('documents', Icons.folder_open_outlined, Icons.folder_open, 'Document Types', null),
                             _item('reports', Icons.bar_chart_outlined, Icons.bar_chart, 'Reports', null),
@@ -155,8 +182,8 @@ class StaffSidebar extends StatelessWidget {
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: AppTokens.border)),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.border)),
               ),
               child: Row(
                 children: [
@@ -164,33 +191,33 @@ class StaffSidebar extends StatelessWidget {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(
-                      color: AppTokens.primarySoft,
+                      color: c.primarySoft,
                       borderRadius: BorderRadius.circular(15),
                     ),
                     alignment: Alignment.center,
-                    child: Text(_initials(displayName),
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                    child: Text(_initials(widget.displayName),
+                        style: TextStyle(
+                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.primaryDark)),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(displayName,
+                        Text(widget.displayName,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
-                        Text(roleLabel, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                            style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                        Text(widget.roleLabel, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                       ],
                     ),
                   ),
                   PopupMenuButton<String>(
                     tooltip: 'Account',
-                    icon: const Icon(Icons.more_vert,
-                        size: 20, color: AppTokens.muted),
+                    icon: Icon(Icons.more_vert,
+                        size: 20, color: c.muted),
                     onSelected: (v) {
-                      if (v == 'settings') onNavigate('settings');
-                      if (v == 'signout') onSignOut();
+                      if (v == 'settings') widget.onNavigate('settings');
+                      if (v == 'signout') widget.onSignOut();
                     },
                     itemBuilder: (_) => const [
                       PopupMenuItem(
@@ -209,17 +236,20 @@ class StaffSidebar extends StatelessWidget {
   }
 
   Widget _item(String key, IconData outlined, IconData filled, String label, Widget? badge) {
+    final active = widget.active;
     final isActive = active == key ||
         (active == 'review' && key == 'requests') ||
         (active == 'resident-detail' && key == 'residents');
     return _SidebarItem(
       active: isActive,
+      hovered: _hoverKey == key,
       icon: isActive ? filled : outlined,
       label: label,
       badge: badge,
+      onHover: (on) => _setHover(key, on),
       onTap: () {
         HapticFeedback.selectionClick();
-        onNavigate(key);
+        widget.onNavigate(key);
       },
     );
   }
@@ -231,74 +261,102 @@ class StaffSidebar extends StatelessWidget {
   }
 }
 
-class _SidebarItem extends StatefulWidget {
-  const _SidebarItem({required this.active, required this.icon, required this.label, this.badge, required this.onTap});
+class _SidebarItem extends StatelessWidget {
+  const _SidebarItem({
+    required this.active,
+    required this.hovered,
+    required this.icon,
+    required this.label,
+    this.badge,
+    required this.onTap,
+    required this.onHover,
+  });
   final bool active;
+  final bool hovered;
   final IconData icon;
   final String label;
   final Widget? badge;
   final VoidCallback onTap;
-  @override
-  State<_SidebarItem> createState() => _SidebarItemState();
-}
+  final ValueChanged<bool> onHover;
 
-class _SidebarItemState extends State<_SidebarItem> {
-  bool _hover = false;
+  /// Hover has to keep up with the cursor: 250ms read as the tint lagging
+  /// behind the pointer (and let a fast sweep leave a trail of half-faded
+  /// rows). 120ms is still a fade, just one the eye reads as instant.
+  static const _fade = Duration(milliseconds: 120);
+
   @override
   Widget build(BuildContext context) {
-    final Color iconTarget = widget.active
-        ? AppTokens.primary
-        : (_hover ? AppTokens.primary : const Color(0xFF667085));
-    final Color labelTarget = widget.active
-        ? AppTokens.primary
-        : (_hover ? AppTokens.primary : const Color(0xFF667085));
+    final c = AppColors.of(context);
+    // Three states, three different looks — active (brand pill + brand text),
+    // hover (neutral tint + ink text), rest (nothing + muted text). Hover used
+    // to paint primarySoft/primary, i.e. the exact active colours, so hovering
+    // made a second row look selected.
+    final Color fg = active ? c.primary : (hovered ? c.navHoverFg : c.muted);
+    // Fade to the SAME colour at zero alpha, never to Colors.transparent.
+    // Colors.transparent is transparent *black*, so a lerp to/from it drags
+    // the RGB through dark grey — the row flashed a muddy band while the tint
+    // faded in or out, and a fast sweep left a trail of them behind the
+    // pointer. Alpha-only interpolation keeps the hue fixed.
+    final Color clear = c.navHover.withValues(alpha: 0);
+
     return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => onHover(true),
+      onExit: (_) => onHover(false),
+      // Opaque over the full 49px pitch (44px row + its 5px gap): otherwise
+      // the gap is a hole in the hover area and crossing it fires exit/enter,
+      // flashing the tint off for a frame.
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
-          widget.onTap();
+          onTap();
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          curve: AppTokens.ease,
-          height: 44,
-          margin: const EdgeInsets.only(bottom: 5),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          // The active light-blue pill now slides behind items (the Stack
-          // in StaffSidebar) — items only tint on hover.
-          decoration: BoxDecoration(
-            color: widget.active
-                ? Colors.transparent
-                : (_hover ? const Color(0xFFF7F6FF) : Colors.transparent),
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Row(
-            children: [
-              // Icon color lerps instead of snapping.
-              TweenAnimationBuilder<Color?>(
-                tween: ColorTween(end: iconTarget),
-                duration: const Duration(milliseconds: 250),
-                curve: AppTokens.ease,
-                builder: (_, color, __) =>
-                    Icon(widget.icon, size: 22, color: color),
+        child: Semantics(
+          button: true,
+          selected: active,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: AnimatedContainer(
+              duration: _fade,
+              curve: Curves.easeOut,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              // The active pill is drawn behind items (the Stack in
+              // StaffSidebar) — items only tint on hover, and that tint is
+              // neutral so it can never be mistaken for the active state.
+              decoration: BoxDecoration(
+                color: active
+                    ? clear
+                    : (hovered ? c.navHover : clear),
+                borderRadius: BorderRadius.circular(15),
               ),
-              const SizedBox(width: 11),
-              Expanded(
-                // Label color/weight eases instead of snapping.
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 250),
-                  curve: AppTokens.ease,
-                  style: TextStyle(
-                      fontSize: 11,
-                      color: labelTarget,
-                      fontWeight: widget.active ? FontWeight.w800 : FontWeight.w400),
-                  child: Text(widget.label),
-                ),
+              child: Row(
+                children: [
+                  // Icon color lerps instead of snapping.
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: fg),
+                    duration: _fade,
+                    curve: Curves.easeOut,
+                    builder: (_, color, __) => Icon(icon, size: 22, color: color),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    // Label color/weight eases instead of snapping.
+                    child: AnimatedDefaultTextStyle(
+                      duration: _fade,
+                      curve: Curves.easeOut,
+                      style: TextStyle(
+                          fontSize: AppTokens.fsSmall,
+                          color: fg,
+                          fontWeight: active ? FontWeight.w800 : FontWeight.w400),
+                      child: Text(label),
+                    ),
+                  ),
+                  if (badge != null) badge!,
+                ],
               ),
-              if (widget.badge != null) widget.badge!,
-            ],
+            ),
           ),
         ),
       ),
@@ -311,6 +369,7 @@ class _NavLabel extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Exactly 20px tall so the sliding highlight pill's vertical offsets
     // in StaffSidebar stay exact regardless of font metrics.
     return Padding(
@@ -318,8 +377,8 @@ class _NavLabel extends StatelessWidget {
       child: SizedBox(
         height: 10,
         child: Text(text.toUpperCase(),
-            style: const TextStyle(
-                fontSize: 8, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: Color(0xFFA0A6B0))),
+            style: TextStyle(
+                fontSize: AppTokens.fsEyebrow, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: c.thFg)),
       ),
     );
   }
@@ -332,6 +391,7 @@ class QueueCountBadge extends StatelessWidget {
   final Future<int>? future;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (future == null) return const SizedBox.shrink();
     return FutureBuilder<int>(
       future: future,
@@ -342,11 +402,11 @@ class QueueCountBadge extends StatelessWidget {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           decoration: BoxDecoration(
-            color: const Color(0xFFEFEEEB),
+            color: c.fieldBg,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text('${snap.data}',
-              style: const TextStyle(fontSize: 8, color: AppTokens.iconBtnFg)),
+              style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.iconBtnFg)),
         );
       },
     );
@@ -377,6 +437,7 @@ class StaffHeader extends StatelessWidget {
   final bool hasUnread;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
@@ -384,20 +445,27 @@ class StaffHeader extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 100),
           padding: EdgeInsets.symmetric(
               horizontal: staffGutter(context), vertical: 22),
-          color: const Color(0xDBF6F5F1),
+          color: c.scrim,
           child: Row(
             children: [
               if (onBack != null) ...[
-                GestureDetector(
-                  onTap: onBack,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppTokens.fieldBg,
-                      borderRadius: BorderRadius.circular(14),
+                Semantics(
+                  button: true,
+                  label: 'Back',
+                  child: GestureDetector(
+                    onTap: onBack,
+                    child: Container(
+                      // 44×44 — header has 56px of content height, so this
+                      // still fits comfortably inside the bar.
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: c.fieldBg,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(Icons.arrow_back,
+                          size: 22, color: c.iconBtnFg),
                     ),
-                    child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -417,7 +485,7 @@ class StaffHeader extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(subtitle,
-                          style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                     ),
                   ],
                 ),
@@ -439,34 +507,42 @@ class StaffHeader extends StatelessWidget {
                     : SystemMouseCursors.click,
                 child: GestureDetector(
                   onTap: onNotifications,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppTokens.iconBtnBg,
-                          borderRadius: BorderRadius.circular(14),
+                  // The unread dot is visual only — the label carries the
+                  // state so the bell announces "unread" when lit.
+                  child: Semantics(
+                    button: true,
+                    label: hasUnread
+                        ? 'Notifications, unread items'
+                        : 'Notifications',
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: c.iconBtnBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(Icons.notifications_outlined,
+                              size: 22, color: c.iconBtnFg),
                         ),
-                        child: const Icon(Icons.notifications_outlined,
-                            size: 22, color: AppTokens.iconBtnFg),
-                      ),
-                      if (hasUnread)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: AppTokens.accent,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
+                        if (hasUnread)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: c.accent,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: c.onBrand, width: 2),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -492,14 +568,15 @@ class _StaffTableState extends State<StaffTable> {
   int? _hoverRow;
   @override
   Widget build(BuildContext context) {
-    Widget cell(String text, {bool strong = false, Color color = const Color(0xFF596474)}) {
+    final c = AppColors.of(context);
+    Widget cell(String text, {bool strong = false, Color? color}) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
         child: Text(text,
             style: TextStyle(
                 fontSize: strong ? 9 : 10,
-                fontWeight: strong ? FontWeight.w800 : FontWeight.w400,
-                color: strong ? AppTokens.primaryDark : color)),
+                fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
+                color: strong ? c.primaryDark : (color ?? c.inkSoft))),
       );
     }
 
@@ -507,8 +584,8 @@ class _StaffTableState extends State<StaffTable> {
     // scroller gets an infinite-width constraint and blows up layout
     // (blank table area). Measure the viewport first, then fix the width.
     return LayoutBuilder(
-      builder: (context, c) {
-        final viewport = c.maxWidth.isFinite ? c.maxWidth : 640.0;
+      builder: (context, box) {
+        final viewport = box.maxWidth.isFinite ? box.maxWidth : 640.0;
         const minTable = 640.0;
         final tableWidth = viewport < minTable ? minTable : viewport;
         return SingleChildScrollView(
@@ -520,7 +597,7 @@ class _StaffTableState extends State<StaffTable> {
               children: [
             // thead
             Container(
-              color: AppTokens.thBg,
+              color: c.thBg,
               padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
               child: const Row(
                 children: [
@@ -543,8 +620,8 @@ class _StaffTableState extends State<StaffTable> {
                     duration: const Duration(milliseconds: 200),
                     curve: AppTokens.ease,
                     decoration: BoxDecoration(
-                      color: _hoverRow == i ? const Color(0xFFFAF9FF) : Colors.white,
-                      border: const Border(top: BorderSide(color: AppTokens.border)),
+                      color: _hoverRow == i ? c.surfaceSoft : c.surface,
+                      border: Border(top: BorderSide(color: c.border)),
                     ),
                     child: Row(
                       children: [
@@ -561,24 +638,24 @@ class _StaffTableState extends State<StaffTable> {
                                   width: 29,
                                   height: 29,
                                   decoration: BoxDecoration(
-                                    color: AppTokens.miniAvatarBg,
+                                    color: c.miniAvatarBg,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(_initials(_residentName(widget.rows[i])),
-                                      style: const TextStyle(
-                                          fontSize: 8,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFF596474))),
+                                      style: TextStyle(
+                                          fontSize: AppTokens.fsEyebrow,
+                                          fontWeight: FontWeight.w700,
+                                          color: c.inkSoft)),
                                 ),
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(_residentName(widget.rows[i]),
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 10,
+                                      style: TextStyle(
+                                          fontSize: AppTokens.fsSmall,
                                           fontWeight: FontWeight.w700,
-                                          color: AppTokens.ink)),
+                                          color: c.ink)),
                                 ),
                               ],
                             ),
@@ -590,21 +667,22 @@ class _StaffTableState extends State<StaffTable> {
                               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
                               child: Text('${widget.rows[i]['document_type'] ?? '-'}',
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 10, color: Color(0xFF596474))),
+                                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.inkSoft)),
                             )),
                         Expanded(
                           flex: 3,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                            child: ApiStatusChip('${widget.rows[i]['status']}'),
+                            child: ApiStatusChip('${widget.rows[i]['status']}',
+                                label: statusLabelOf(widget.rows[i])),
                           ),
                         ),
                         Expanded(
                             flex: 3,
                             child: cell(_shortDate('${widget.rows[i]['updated_at'] ?? ''}'))),
-                        const SizedBox(
+                        SizedBox(
                           width: 40,
-                          child: Icon(Icons.chevron_right, color: Color(0xFF9AA2AD), size: 20),
+                          child: Icon(Icons.chevron_right, color: c.muted, size: 20),
                         ),
                       ],
                     ),
@@ -653,13 +731,14 @@ class _Th extends StatelessWidget {
   final int flex;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Expanded(
       flex: flex,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
         child: Text(text.toUpperCase(),
-            style: const TextStyle(
-                fontSize: 8, color: AppTokens.thFg, letterSpacing: 0.56, fontWeight: FontWeight.w700)),
+            style: TextStyle(
+                fontSize: AppTokens.fsEyebrow, color: c.thFg, letterSpacing: 0.56, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -673,10 +752,11 @@ class Panel extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final sub = subtitle;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusLg),
         boxShadow: AppTokens.shadowSm,
       ),
@@ -687,8 +767,8 @@ class Panel extends StatelessWidget {
           Container(
             constraints: const BoxConstraints(minHeight: 72),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppTokens.border)),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.border)),
             ),
             child: Row(
               children: [
@@ -704,7 +784,7 @@ class Panel extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
                           child: Text(sub,
-                              style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                         ),
                     ],
                   ),

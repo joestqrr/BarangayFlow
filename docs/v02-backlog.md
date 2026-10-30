@@ -7,6 +7,10 @@ Rule: a v0.2 item starts only with owner approval + its own phase plan.
 
 - Appointment scheduling, online payments, SMS notifications, multi-barangay
   deployment, advanced analytics.
+- Multi-barangay + per-barangay requirements + resident ID verification:
+  proposed plan in `docs/multi-barangay-and-verification-plan.md`
+  (awaiting approval; not part of v0.1). Pilot scope: Cabadbaran City,
+  Agusan del Norte — 3–5 barangays.
 - Push/email providers beyond the `register_provider` seam (requires
   cost/privacy review — no paid service without it).
 - Per-account export + delete (retention purge procedure; history/audit must

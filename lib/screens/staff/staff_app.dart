@@ -6,12 +6,16 @@ import 'package:flutter/material.dart';
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
 import '../../api/fetch_cache.dart';
+import '../../api/workflow.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
+import 'staff_catalog.dart';
 import 'staff_chrome.dart';
 import 'staff_manage.dart';
+import 'staff_verifications.dart';
 import 'staff_pages.dart';
 
 /// Entry point used by main.dart for staff/admin sessions.
@@ -103,7 +107,30 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
   /// fade-through — sliding between sibling sections felt like the whole
   /// dashboard was scrolling sideways.
   bool get _isSubView =>
-      view == 'review' || view == 'resident-detail' || view == 'notifications';
+      view == 'review' ||
+      view == 'resident-detail' ||
+      view == 'notifications' ||
+      view == 'verifications';
+
+  /// Where the system back gesture goes from [view]. Null for the sidebar
+  /// sections, which are top-level — back there leaves the dashboard.
+  ///
+  /// Every `go()` is a `setState` view switch on one Navigator route, so
+  /// without this the browser/Android back button dropped the staff member out
+  /// of the dashboard from a request review or a resident profile.
+  String? get _backTarget {
+    switch (view) {
+      case 'review':
+        return 'requests';
+      case 'resident-detail':
+        return 'residents';
+      case 'notifications':
+        return _notifReturn;
+      case 'verifications':
+        return 'settings';
+    }
+    return null;
+  }
 
   void _goAndCloseDrawer(String v) {
     go(v);
@@ -130,6 +157,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Audit Logs';
       case 'settings':
         return 'Settings';
+      case 'verifications':
+        return 'Identity checks';
       case 'notifications':
         return 'Notifications';
       default:
@@ -164,6 +193,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Staff decisions and admin changes (admin only).';
       case 'settings':
         return 'Your signed-in account.';
+      case 'verifications':
+        return 'Identity submissions waiting for a decision.';
       case 'notifications':
         return 'Updates for your staff account.';
       default:
@@ -196,7 +227,14 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
             api: api, residentId: residentId ?? 0, onNavigate: go);
         break;
       case 'documents':
-        body = DocumentsPage(api: api, isAdmin: isAdmin);
+        // Phase B: the catalog is gated by the two server-granted permissions,
+        // not by the role name — an admin without catalog.publish can still
+        // read, but the Publish button never renders.
+        body = CatalogPage(
+          api: api,
+          canEdit: widget.session.can('catalog.edit'),
+          canPublish: widget.session.can('catalog.publish'),
+        );
         break;
       case 'reports':
         body = ReportsPage(api: api);
@@ -211,7 +249,10 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         body = AuditPage(api: api, isAdmin: isAdmin);
         break;
       case 'settings':
-        body = StaffSettings(session: widget.session);
+        body = StaffSettings(session: widget.session, onNavigate: go);
+        break;
+      case 'verifications':
+        body = VerificationQueuePage(api: api);
         break;
       case 'notifications':
         body = StaffNotificationsPage(
@@ -241,7 +282,7 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
           child: KeyedSubtree(
             key: ValueKey('header-$view-${view == 'review' ? requestId : ''}'),
             child: view == 'review'
-                ? _ReviewHeader(
+                ? ReviewHeader(
                     api: api,
                     requestId: requestId ?? 0,
                     refreshTick: _reviewTick,
@@ -279,13 +320,17 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         ),
       ],
     );
-    return Row(
+    final shell = Row(
       children: [
         if (wide) sidebar(onNavigate: (v) => go(v)),
         Expanded(
           child: Scaffold(
             key: _scaffoldKey,
-            backgroundColor: Colors.transparent,
+            // Painted, not transparent: a transparent Scaffold lets the
+            // browser's white canvas show through wherever the body is
+            // shorter than the window — invisible in light mode, glaring
+            // in dark.
+            backgroundColor: AppColors.of(context).canvas,
             drawer: wide
                 ? null
                 : Drawer(
@@ -295,6 +340,23 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
           ),
         ),
       ],
+    );
+
+    return PopScope(
+      canPop: _backTarget == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        // The drawer is a modal layer above the page, so back closes it first
+        // (it also carries its own local history entry, but a blocking
+        // PopScope short-circuits that, so it is handled explicitly).
+        if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          _scaffoldKey.currentState?.closeDrawer();
+          return;
+        }
+        final target = _backTarget;
+        if (target != null) go(target);
+      },
+      child: shell,
     );
   }
 
@@ -322,8 +384,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
   }
 }
 
-class _ReviewHeader extends StatefulWidget {
-  const _ReviewHeader({
+class ReviewHeader extends StatefulWidget {
+  const ReviewHeader({
     required this.api,
     required this.requestId,
     required this.onBack,
@@ -339,27 +401,19 @@ class _ReviewHeader extends StatefulWidget {
   final VoidCallback? onChanged;
 
   @override
-  State<_ReviewHeader> createState() => _ReviewHeaderState();
+  State<ReviewHeader> createState() => ReviewHeaderState();
 }
 
-/// Same transition map as the API (backend VALID_TRANSITIONS).
-/// Single source of truth for staff actions — the body shows no buttons.
-const _headerNextSteps = {
-  'Submitted': ['Under Review', 'Cancelled'],
-  'Under Review': ['Needs Correction', 'Processing', 'Rejected'],
-  'Needs Correction': ['Under Review', 'Cancelled'],
-  'Processing': ['Ready for Pickup', 'Needs Correction'],
-  'Ready for Pickup': ['Completed', 'Needs Correction'],
-  'Completed': <String>[],
-  'Rejected': <String>[],
-  'Cancelled': <String>[],
-};
-const _headerRemarksRequired = {'Needs Correction', 'Rejected'};
-
-class _ReviewHeaderState extends State<_ReviewHeader> {
+/// Phase C: the review actions come from the request payload's
+/// `allowed_transitions`, which the server computes from the barangay's own
+/// workflow configuration. The client keeps no copy of the transition map —
+/// a disabled transition simply has no entry, so it has no button.
+class ReviewHeaderState extends State<ReviewHeader> {
   String ref = '';
   String doc = '';
   String status = '';
+  String statusLabel = '';
+  List<WorkflowTransition> _allowed = const [];
   bool _approving = false;
 
   @override
@@ -369,7 +423,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
   }
 
   @override
-  void didUpdateWidget(covariant _ReviewHeader old) {
+  void didUpdateWidget(covariant ReviewHeader old) {
     super.didUpdateWidget(old);
     // Same widget reused for another request, or the body changed the
     // status via its own dialog — reload so the chip + button never go stale.
@@ -388,41 +442,51 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
           ref = '${data['reference_number']}';
           doc = '${data['document_type']}';
           status = '${data['status']}';
+          statusLabel = statusLabelOf(data);
+          _allowed = [
+            for (final raw in (data['allowed_transitions'] as List? ?? const []))
+              if (WorkflowTransition.fromJson(raw) != null)
+                WorkflowTransition.fromJson(raw)!,
+          ];
         });
       }
     } catch (_) {}
   }
 
-  List<String> get _next => _headerNextSteps[status] ?? const <String>[];
-
-  /// Primary happy-path button. Secondary / destructive steps live in More.
-  String? get _primaryTarget {
-    if (status == 'Submitted' || status == 'Needs Correction') {
-      return 'Under Review';
+  /// Primary happy-path button: the furthest forward step the server allows.
+  /// Secondary / destructive steps live in More.
+  WorkflowTransition? get _primary {
+    for (final target in const [
+      'Under Review',
+      'Processing',
+      'Ready for Pickup',
+      'Completed',
+    ]) {
+      for (final t in _allowed) {
+        if (t.status == target) return t;
+      }
     }
-    if (status == 'Under Review') return 'Processing';
-    if (status == 'Processing') return 'Ready for Pickup';
-    if (status == 'Ready for Pickup') return 'Completed';
     return null;
   }
 
   String get _primaryLabel {
-    switch (_primaryTarget) {
+    final target = _primary;
+    if (target == null) return 'Approve';
+    switch (target.status) {
       case 'Under Review':
         return status == 'Submitted' ? 'Start review' : 'Accept resubmission';
       case 'Processing':
         return 'Approve for processing';
       case 'Ready for Pickup':
-        return 'Mark ready for pickup';
       case 'Completed':
-        return 'Mark completed';
+        return 'Mark ${target.label.toLowerCase()}';
       default:
-        return 'Approve';
+        return 'Move to ${target.label}';
     }
   }
 
   IconData get _primaryIcon {
-    switch (_primaryTarget) {
+    switch (_primary?.status) {
       case 'Under Review':
         return Icons.play_arrow;
       case 'Processing':
@@ -437,24 +501,24 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
   }
 
   /// Secondary steps for the More overflow menu.
-  List<String> get _moreTargets =>
-      _next.where((s) => s != _primaryTarget).toList();
+  List<WorkflowTransition> get _moreTargets =>
+      _allowed.where((t) => t.status != _primary?.status).toList();
 
   /// Full review action with the same dialogs the body used to have:
-  /// remarks required for Needs Correction / Rejected, pickup
-  /// instructions required for Ready for Pickup.
-  Future<void> _act(String target) async {
+  /// remarks when the server says the move needs them, pickup instructions
+  /// for Ready for Pickup.
+  Future<void> _act(WorkflowTransition target) async {
     final remarksCtl = TextEditingController();
     final pickupCtl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) {
-        final needsRemarks = _headerRemarksRequired.contains(target);
-        final needsPickup = target == 'Ready for Pickup';
+        final needsRemarks = target.requiresRemarks;
+        final needsPickup = target.status == 'Ready for Pickup';
         String? error;
         return StatefulBuilder(
           builder: (ctx, setDlg) => AlertDialog(
-            title: Text('Move to $target?'),
+            title: Text('Move to ${target.label}?'),
             content: SizedBox(
               width: 380,
               child: Column(
@@ -469,9 +533,9 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                           : 'Remarks (optional)',
                       errorText:
                           error != null && needsRemarks ? 'Remarks are required.' : null,
-                      hintText: target == 'Needs Correction'
+                      hintText: target.status == 'Needs Correction'
                           ? 'What must the resident fix?'
-                          : target == 'Rejected'
+                          : target.status == 'Rejected'
                               ? 'Reason for rejection'
                               : 'Optional note for the record',
                     ),
@@ -509,7 +573,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                   }
                   Navigator.pop(ctx, true);
                 },
-                child: Text('Move to $target'),
+                child: Text('Move to ${target.label}'),
               ),
             ],
           ),
@@ -523,17 +587,19 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
       });
     }
     try {
-      final payload = <String, dynamic>{'status': target};
+      final payload = <String, dynamic>{'status': target.status};
       if (remarksCtl.text.trim().isNotEmpty) {
         payload['remarks'] = remarksCtl.text.trim();
       }
-      if (target == 'Ready for Pickup') {
+      if (target.status == 'Ready for Pickup') {
         payload['pickup_instructions'] = pickupCtl.text.trim();
       }
       await widget.api.patch('/api/requests/${widget.requestId}/status', payload);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Request moved to ${target.toLowerCase()}')),
+          SnackBar(
+              content:
+                  Text('Request moved to ${target.label.toLowerCase()}')),
         );
         // Status changed, so every cached queue count, list, and detail
         // for requests is stale — including this page's own entries.
@@ -560,24 +626,29 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // .staff-header.review-header — min-height 92, back-heading + actions.
     return Container(
       constraints: const BoxConstraints(minHeight: 92),
       padding: EdgeInsets.symmetric(
           horizontal: staffGutter(context), vertical: 22),
-      color: const Color(0xDBF6F5F1),
+      color: c.scrim,
       child: Row(
         children: [
-          GestureDetector(
-            onTap: widget.onBack,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppTokens.fieldBg,
-                borderRadius: BorderRadius.circular(14),
+          Semantics(
+            button: true,
+            label: 'Back',
+            child: GestureDetector(
+              onTap: widget.onBack,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: c.fieldBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(Icons.arrow_back, size: 22, color: c.iconBtnFg),
               ),
-              child: const Icon(Icons.arrow_back, size: 22, color: AppTokens.iconBtnFg),
             ),
           ),
           const SizedBox(width: 12),
@@ -590,13 +661,13 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('REQUEST ${ref.isEmpty ? '…' : ref}'.toUpperCase(),
-                          style: const TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w800,
-                              color: AppTokens.primary,
+                          style: TextStyle(
+                              fontSize: AppTokens.fsEyebrow,
+                              fontWeight: FontWeight.w700,
+                              color: c.primary,
                               letterSpacing: 0.96)),
                       Padding(
-                        padding: const EdgeInsets.only(top: 3),
+                        padding: EdgeInsets.only(top: 3),
                         child: Text(doc.isEmpty ? 'Loading…' : doc,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -607,51 +678,51 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                 ),
                 if (status.isNotEmpty) ...[
                   const SizedBox(width: 6),
-                  ApiStatusChip(status),
+                  ApiStatusChip(status, label: statusLabel),
                 ],
               ],
             ),
           ),
           const SizedBox(width: 12),
           if (_moreTargets.isNotEmpty)
-            PopupMenuButton<String>(
+            PopupMenuButton<WorkflowTransition>(
               tooltip: 'More review actions',
               offset: const Offset(0, 48),
               onSelected: _act,
               itemBuilder: (_) => [
                 for (final t in _moreTargets)
-                  PopupMenuItem<String>(
+                  PopupMenuItem<WorkflowTransition>(
                     value: t,
                     child: Row(
                       children: [
                         Icon(
-                          t == 'Needs Correction'
+                          t.status == 'Needs Correction'
                               ? Icons.rate_review_outlined
-                              : t == 'Rejected'
+                              : t.status == 'Rejected'
                                   ? Icons.block_outlined
-                                  : t == 'Cancelled'
+                                  : t.status == 'Cancelled'
                                       ? Icons.cancel_outlined
                                       : Icons.arrow_forward,
                           size: 18,
-                          color: t == 'Rejected'
-                              ? AppTokens.red
-                              : AppTokens.primary,
+                          color: t.status == 'Rejected'
+                              ? c.red
+                              : c.primary,
                         ),
                         const SizedBox(width: 10),
                         Text(
-                          t == 'Needs Correction'
+                          t.status == 'Needs Correction'
                               ? 'Request correction'
-                              : t == 'Rejected'
+                              : t.status == 'Rejected'
                                   ? 'Reject request'
-                                  : t == 'Cancelled'
+                                  : t.status == 'Cancelled'
                                       ? 'Cancel request'
-                                      : t,
+                                      : t.label,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w600,
-                            color: t == 'Rejected'
-                                ? AppTokens.red
-                                : AppTokens.ink,
+                            color: t.status == 'Rejected'
+                                ? c.red
+                                : c.ink,
                           ),
                         ),
                       ],
@@ -663,30 +734,30 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius:
                       BorderRadius.circular(AppTokens.radiusBtn),
-                  border: Border.all(color: AppTokens.border),
+                  border: Border.all(color: c.border),
                   boxShadow: AppTokens.shadowSm,
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.more_horiz,
-                        size: 18, color: AppTokens.iconBtnFg),
+                        size: 18, color: c.iconBtnFg),
                     SizedBox(width: 7),
                     Text('More',
                         style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppTokens.iconBtnFg,
+                          fontSize: AppTokens.fsSmall,
+                          fontWeight: FontWeight.w700,
+                          color: c.iconBtnFg,
                           height: 1.2,
                         )),
                   ],
                 ),
               ),
             ),
-          if (_primaryTarget != null) ...[
+          if (_primary != null) ...[
             const SizedBox(width: 8),
             _approving
                 ? const SizedBox(
@@ -697,7 +768,7 @@ class _ReviewHeaderState extends State<_ReviewHeader> {
                 : FlowButton(
                     label: _primaryLabel,
                     icon: _primaryIcon,
-                    onTap: () => _act(_primaryTarget!),
+                    onTap: () => _act(_primary!),
                   ),
           ],
         ],

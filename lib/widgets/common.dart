@@ -8,6 +8,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../api/api_client.dart';
 import '../api/fetch_cache.dart';
+import '../theme/app_colors.dart';
 import '../theme/app_tokens.dart';
 
 /// Parse a backend timestamp into true local wall-clock time.
@@ -33,12 +34,13 @@ class Eyebrow extends StatelessWidget {
   final bool light;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Text(
       text.toUpperCase(),
       style: TextStyle(
-        color: light ? AppTokens.welcomeEyebrow : AppTokens.primary,
-        fontSize: 10,
-        fontWeight: FontWeight.w800,
+        color: light ? AppTokens.welcomeEyebrow : c.primary,
+        fontSize: AppTokens.fsSmall,
+        fontWeight: FontWeight.w700,
         letterSpacing: 1.2,
         height: 1.2,
       ),
@@ -108,6 +110,9 @@ class _PressableState extends State<Pressable> with QuickTapPulse {
     return MouseRegion(
       cursor: widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       child: GestureDetector(
+        // Opaque so the whole pressable box is tappable, not just the painted
+        // glyphs inside it (a row's empty middle is still the row).
+        behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         onTapDown: (_) => setState(() {
           pressBegins();
@@ -157,29 +162,38 @@ class _FlowButtonState extends State<FlowButton> with QuickTapPulse {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     Color bg;
     Color fg;
     BorderSide? side;
     List<BoxShadow>? shadow;
     if (widget.ghost) {
       bg = Colors.transparent;
-      fg = AppTokens.primary;
+      fg = c.primary;
       shadow = null;
     } else if (widget.danger) {
-      bg = AppTokens.redSoft;
-      fg = AppTokens.red;
+      bg = c.redSoft;
+      fg = c.red;
       shadow = null;
     } else if (widget.secondary) {
-      bg = Colors.white;
-      fg = AppTokens.iconBtnFg;
-      side = const BorderSide(color: AppTokens.border);
+      bg = c.surface;
+      fg = c.iconBtnFg;
+      side = BorderSide(color: c.border);
       shadow = AppTokens.shadowSm;
     } else {
-      bg = _hover ? AppTokens.primaryDark : AppTokens.primary;
-      fg = Colors.white;
+      // Hover dims the fill in both modes. Dark mode cannot lighten it:
+      // the label is white, and 14% toward white already costs the pair
+      // two thirds of its contrast (6.4:1 -> 2.2:1). 18% toward black
+      // still separates the button from the near-black canvas.
+      bg = !_hover
+          ? c.primaryFill
+          : c.brightness == Brightness.dark
+              ? Color.lerp(c.primaryFill, Colors.black, 0.18)!
+              : AppTokens.primaryDark;
+      fg = c.onBrand;
       shadow = [
         BoxShadow(
-          color: AppTokens.primary.withValues(alpha: _hover ? 0.9 : 0.85),
+          color: c.primaryFill.withValues(alpha: _hover ? 0.9 : 0.85),
           blurRadius: _hover ? 26 : 22,
           offset: const Offset(0, 12),
           spreadRadius: -12,
@@ -203,7 +217,9 @@ class _FlowButtonState extends State<FlowButton> with QuickTapPulse {
           duration: const Duration(milliseconds: 280),
           curve: AppTokens.ease,
           transform: Matrix4.identity()..scale(_down ? 0.96 : 1.0),
-          constraints: const BoxConstraints(minHeight: 42),
+          // 44 is the touch floor, not a look: the 42px this used to be was
+          // under it on every primary action in the app.
+          constraints: const BoxConstraints(minHeight: AppTokens.minTapTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           decoration: BoxDecoration(
             color: bg,
@@ -225,7 +241,7 @@ class _FlowButtonState extends State<FlowButton> with QuickTapPulse {
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w800,
                     color: fg,
                     height: 1.2,
@@ -254,18 +270,19 @@ class FlowField extends StatelessWidget {
   final String? initial;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155)),
+          style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.inkSoft),
         ),
         const SizedBox(height: 7),
         TextFormField(
           initialValue: initial,
           maxLines: multiline ? 4 : 1,
-          style: const TextStyle(fontSize: 12, color: AppTokens.ink),
+          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.ink),
           decoration: InputDecoration(hintText: hint),
         ),
       ],
@@ -274,11 +291,27 @@ class FlowField extends StatelessWidget {
 }
 
 /// Search field — `.search-field`: h42, bg fieldBg, radius 15, focus white.
+///
+/// Carries its own clear (✕) button whenever there is text, because every
+/// caller applies the query on submit: without it, a search that matched
+/// nothing could only be undone by pressing Enter on an empty box — the exact
+/// dead end a filtered list otherwise leaves the resident in.
 class FigmaSearchField extends StatefulWidget {
-  const FigmaSearchField({super.key, this.controller, this.hint = 'Search', this.onSubmitted, this.minWidth = 260});
+  const FigmaSearchField({
+    super.key,
+    this.controller,
+    this.hint = 'Search',
+    this.onSubmitted,
+    this.onChanged,
+    this.minWidth = 260,
+  });
   final TextEditingController? controller;
   final String hint;
   final ValueChanged<String>? onSubmitted;
+
+  /// Fires on every keystroke. Callers use it to drop an applied query the
+  /// moment the box is emptied by backspacing, not just via the ✕ button.
+  final ValueChanged<String>? onChanged;
   final double minWidth;
   @override
   State<FigmaSearchField> createState() => _FigmaSearchFieldState();
@@ -286,8 +319,44 @@ class FigmaSearchField extends StatefulWidget {
 
 class _FigmaSearchFieldState extends State<FigmaSearchField> {
   bool _focus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The ✕ button's visibility follows the text, and the controller is owned
+    // by the caller, so the field listens to it rather than tracking a copy.
+    widget.controller?.addListener(_onText);
+  }
+
+  @override
+  void didUpdateWidget(FigmaSearchField old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller?.removeListener(_onText);
+      widget.controller?.addListener(_onText);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller?.removeListener(_onText);
+    super.dispose();
+  }
+
+  void _onText() {
+    if (mounted) setState(() {});
+  }
+
+  /// Empty the box and tell the caller to drop the search it applied.
+  void _clear() {
+    widget.controller?.clear();
+    widget.onChanged?.call('');
+    widget.onSubmitted?.call('');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return FocusScope(
       child: Focus(
         onFocusChange: (v) => setState(() => _focus = v),
@@ -295,18 +364,22 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
           constraints: BoxConstraints(minWidth: widget.minWidth),
-          height: 42,
+          // The ✕ inside is only a real target if the field can hold one: 46
+          // = the 44px target plus the 1px border on each side (Container
+          // subtracts the border from the content box). The prototyped 42
+          // gave the ✕ a 42×42 hit area, under the touch floor.
+          height: AppTokens.minTapTarget + 2,
           padding: const EdgeInsets.symmetric(horizontal: 13),
           decoration: BoxDecoration(
-            color: _focus ? Colors.white : AppTokens.fieldBg,
+            color: _focus ? c.surface : c.fieldBg,
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
-              color: _focus ? AppTokens.focusRingSoft : Colors.transparent,
+              color: _focus ? c.focusRingSoft : Colors.transparent,
             ),
             boxShadow: _focus
                 ? [
                     BoxShadow(
-                      color: AppTokens.primarySoft,
+                      color: c.primarySoft,
                       blurRadius: 0,
                       spreadRadius: 4,
                     ),
@@ -315,24 +388,47 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.search, size: 20, color: Color(0xFF7C8797)),
+              Icon(Icons.search, size: 20, color: c.muted),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
                   controller: widget.controller,
                   onSubmitted: widget.onSubmitted,
-                  style: const TextStyle(fontSize: 11, color: AppTokens.ink),
+                  onChanged: widget.onChanged,
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.ink),
                   decoration: InputDecoration(
                     hintText: widget.hint,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     filled: false,
+                    isDense: true,
                     contentPadding: EdgeInsets.zero,
-                    hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF7C8797)),
+                    hintStyle: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        color: c.muted),
                   ),
                 ),
               ),
+              if ((widget.controller?.text ?? '').isNotEmpty)
+                GestureDetector(
+                  onTap: _clear,
+                  behavior: HitTestBehavior.opaque,
+                  child: Semantics(
+                    button: true,
+                    label: 'Clear search',
+                    child: SizedBox(
+                      // 44×44 inside the field: a real target rather than the
+                      // 18px glyph it draws.
+                      width: AppTokens.minTapTarget,
+                      height: AppTokens.minTapTarget,
+                      child: Center(
+                        child: Icon(Icons.close, size: 18, color: c.muted),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -352,6 +448,12 @@ class FlowLogoMark extends StatelessWidget {
   const FlowLogoMark({super.key, this.size = 34, this.shadow = false});
   static const String asset =
       'assets/branding/barangayflow_logo_markWHITE.svg';
+
+  /// The tile's drop shadow, sampled from the brand file's own gradient end
+  /// stop (#3B33B8) — brand artwork ink, not a UI palette role, so it does not
+  /// live in [AppColors] and does not change with the theme. The mark itself is
+  /// the SVG, colours and all.
+  static const _tileShadow = Color(0xFF3B33B8);
   final double size;
   final bool shadow;
   @override
@@ -371,7 +473,7 @@ class FlowLogoMark extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 34 / 104),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF3B33B8).withValues(alpha: 0.55),
+            color: _tileShadow.withValues(alpha: 0.55),
             blurRadius: 18,
             offset: const Offset(0, 8),
             spreadRadius: -8,
@@ -388,20 +490,21 @@ class FlowLogo extends StatelessWidget {
   final bool compact;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         const FlowLogoMark(size: 34, shadow: true),
         if (!compact) ...[
           const SizedBox(width: 9),
-          const Flexible(
+          Flexible(
             child: Text(
               'BarangayFlow',
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 15,
-                color: AppTokens.primaryDark,
+                color: c.primaryDark,
                 letterSpacing: -0.6,
               ),
             ),
@@ -418,6 +521,7 @@ class PersonaSwitch extends StatelessWidget {
   final ValueChanged<String> onChange;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     Widget tab(String key, IconData icon, String label) {
       final active = persona == key;
       return GestureDetector(
@@ -425,14 +529,14 @@ class PersonaSwitch extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 300),
           curve: AppTokens.ease,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: active ? AppTokens.primary : Colors.transparent,
+            color: active ? c.primaryFill : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
             boxShadow: active
                 ? [
                     BoxShadow(
-                      color: AppTokens.primary.withValues(alpha: 0.7),
+                      color: c.primaryFill.withValues(alpha: 0.7),
                       blurRadius: 18,
                       offset: const Offset(0, 8),
                       spreadRadius: -8,
@@ -443,14 +547,14 @@ class PersonaSwitch extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 18, color: active ? Colors.white : AppTokens.muted),
+              Icon(icon, size: 18, color: active ? c.onBrand : c.muted),
               const SizedBox(width: 7),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
-                  color: active ? Colors.white : AppTokens.muted,
+                  color: active ? c.onBrand : c.muted,
                 ),
               ),
             ],
@@ -466,9 +570,9 @@ class PersonaSwitch extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.86),
+            color: c.surface.withValues(alpha: 0.86),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.9)),
+            border: Border.all(color: c.border.withValues(alpha: 0.9)),
             boxShadow: AppTokens.shadow,
           ),
           child: Row(
@@ -584,6 +688,7 @@ class SectionHeading extends StatelessWidget {
   final Widget? action;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
       child: Row(
@@ -602,7 +707,7 @@ class SectionHeading extends StatelessWidget {
                   Text(subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppTokens.muted, height: 1.5)),
+                      style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5)),
               ],
             ),
           ),
@@ -619,10 +724,28 @@ class FigmaTextButton extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return GestureDetector(
       onTap: onTap,
-      child: Text(label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+      // Text links are still pressables — hold the hit area at the 44px touch
+      // floor and make the whole box tappable, not just the glyphs. (The
+      // padding alone landed at 42–43.)
+      behavior: HitTestBehavior.opaque,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppTokens.minTapTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.primary)),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -791,6 +914,7 @@ class ResponsiveAuthCard extends StatelessWidget {
   final double maxWidth;
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth <= 640) {
@@ -807,11 +931,12 @@ class ResponsiveAuthCard extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(32),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: c.border),
                   boxShadow: [
                     BoxShadow(
-                      color: AppTokens.primaryDark.withValues(alpha: 0.08),
+                      color: c.primaryDark.withValues(alpha: 0.08),
                       blurRadius: 40,
                       offset: const Offset(0, 16),
                     ),
@@ -823,6 +948,115 @@ class ResponsiveAuthCard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Segmented pill row: one lit segment, press-scale on tap.
+///
+/// Shared by the resident Settings page and the staff Settings panel so the
+/// two controls read as the same widget — only what the index *means*
+/// differs (a text-size step vs. a ThemeMode).
+class SegmentedControl extends StatelessWidget {
+  const SegmentedControl({
+    super.key,
+    required this.labels,
+    required this.selected,
+    this.onSelect,
+    this.onSelectAt,
+    required this.semanticsPrefix,
+  }) : assert(onSelect != null || onSelectAt != null,
+            'SegmentedControl needs onSelect or onSelectAt');
+
+  final List<String> labels;
+  final int selected;
+
+  /// Fires with the picked index. Ignored when [onSelectAt] is given.
+  final ValueChanged<int>? onSelect;
+
+  /// Like [onSelect], plus the picked segment's centre in global (window)
+  /// coordinates — the seed point for the appearance wipe. A tap near a
+  /// pill's edge would start the wave lopsided, so the pill's centre is used
+  /// rather than the finger.
+  final void Function(int index, Offset globalOrigin)? onSelectAt;
+
+  final String semanticsPrefix;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: c.fieldBg,
+        borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(child: _segment(context, i, c)),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(BuildContext context, int index, AppColors c) {
+    final active = selected == index;
+    return Builder(
+      builder: (segmentContext) => Pressable(
+        onTap: () {
+          final onSelectAt = this.onSelectAt;
+          if (onSelectAt == null) {
+            onSelect?.call(index);
+            return;
+          }
+          // The Builder's render object is the whole segment, unaffected by
+          // Pressable's press-scale transform on the child below it.
+          final box = segmentContext.findRenderObject();
+          final origin =
+              box is RenderBox ? box.localToGlobal(box.size.center(Offset.zero)) : Offset.zero;
+          onSelectAt(index, origin);
+        },
+        child: Semantics(
+          button: true,
+          selected: active,
+          // "Large text size, selected" — the pill alone reads as a stray
+          // word to a screen reader.
+          label: '${labels[index]} $semanticsPrefix',
+          child: AnimatedContainer(
+            duration: AppTokens.pressDur,
+            curve: AppTokens.ease,
+            // 40px: the pill row is a secondary control, but still clears
+            // the comfortable-target floor once the 4px inset is counted.
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? c.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                            alpha: c.brightness == Brightness.dark ? 0.32 : 0.07),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Text(
+              labels[index],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTokens.fsMeta,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                color: active ? c.ink : c.muted,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

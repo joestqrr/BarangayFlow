@@ -6,15 +6,20 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/contact_number.dart';
+import '../../api/document_schema.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
+import '../../api/workflow.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import '../../widgets/figma_motion.dart';
 import '../../widgets/phone_shell.dart';
+import '../../widgets/pull_refresh.dart';
 import '../../widgets/status_timeline.dart';
 import 'resident_app.dart';
 
@@ -39,6 +44,10 @@ class _RequestListScreenState extends State<RequestListScreen>
   String filter = 'All';
   String search = '';
   int page = 1;
+
+  /// Labels learned from the rows on screen (Phase C). Filter chips print
+  /// these; the values sent to the API stay canonical keys.
+  StatusLabels labels = StatusLabels();
 
   /// Fixed page size: enough cards to fill a phone without forcing a long
   /// scroll, and few enough that the pager stays one thumb-tap away.
@@ -92,21 +101,47 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Future<_Page> _load() async {
+    final requested = page;
     final query = <String, String>{
       'per_page': '$_perPage',
-      'page': '$page',
+      'page': '$requested',
     };
     if (filter != 'All') query['status'] = filter;
     if (search.isNotEmpty) query['search'] = search;
     final res = await fetch(_cacheKey(), () => widget.api.get('/api/requests', query: query));
     final data = Map<String, dynamic>.from(res['data'] as Map);
     final items = List<Map<String, dynamic>>.from(data['items'] as List);
+    final pages = data['pages'] as int? ?? 1;
+    final serverPage = data['page'] as int? ?? requested;
+    // The page we asked for can stop existing (its only row left the queue):
+    // the server answers "page 2 of 1" with no items and the pager — which only
+    // draws when pages > 1 — disappears, stranding the resident on an empty
+    // screen that tells them to go back a page. Ask for page one instead.
+    if (items.isEmpty && requested > 1 && serverPage > pages) {
+      page = 1;
+      return _load();
+    }
+    // Phase C: labels come from the rows themselves; a status that has not
+    // appeared yet keeps its canonical name.
+    labels = labels.mergedWith(StatusLabels.fromItems(items));
     return _Page(
       items,
       data['total'] as int? ?? items.length,
-      data['pages'] as int? ?? 1,
-      data['page'] as int? ?? page,
+      pages,
+      serverPage,
     );
+  }
+
+  /// One tap out of any filtered/searched miss — every narrowing input at once,
+  /// so the resident never has to work out which chip or query emptied the list.
+  void _clearFilters() {
+    searchCtl.clear();
+    setState(() {
+      filter = 'All';
+      search = '';
+      page = 1;
+    });
+    _reload();
   }
 
   void _reload() => setState(() {
@@ -153,6 +188,7 @@ class _RequestListScreenState extends State<RequestListScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       children: [
         MobileHeader(
@@ -160,11 +196,27 @@ class _RequestListScreenState extends State<RequestListScreen>
             onNotifications: () => widget.onNavigate('notifications'),
             hasUnread: hasUnread),
         Expanded(
-          child: SingleChildScrollView(
-            controller: scrollCtl,
-            // 14 matches the Home hero's top spacing; the 6px saved is fed
-            // back below the filter chips so only search + chips move.
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
+          // Pull-to-refresh fires the LOUD reload (skeleton + entrance
+          // replay), never the quiet live-poll — an explicit pull should
+          // feel explicit. Awaiting the new future keeps the spinner up
+          // until the data actually lands.
+          child: BrandRefreshIndicator(
+            onRefresh: () async {
+              // Explicit pull = ask the server again; _reload alone would be
+              // answered from the page cache and the indicator would flash
+              // for a single frame.
+              invalidateApiCache('/api/requests');
+              _reload();
+              await _future;
+            },
+            child: SingleChildScrollView(
+              // Always scrollable so a short list still overscrolls and
+              // can trigger the pull gesture.
+              physics: const AlwaysScrollableScrollPhysics(),
+              controller: scrollCtl,
+              // 14 matches the Home hero's top spacing; the 6px saved is fed
+              // back below the filter chips so only search + chips move.
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
             child: Column(
               children: [
                 FigmaSearchField(
@@ -172,8 +224,21 @@ class _RequestListScreenState extends State<RequestListScreen>
                   hint: 'Search reference number',
                   minWidth: 0,
                   onSubmitted: (v) {
-                    search = v.trim();
-                    page = 1;
+                    setState(() {
+                      search = v.trim();
+                      page = 1;
+                    });
+                    _reload();
+                  },
+                  // Backspacing to empty drops the applied query too: the
+                  // field only *applies* on submit, so without this an emptied
+                  // box would keep showing the old search's results.
+                  onChanged: (v) {
+                    if (v.isNotEmpty || search.isEmpty) return;
+                    setState(() {
+                      search = '';
+                      page = 1;
+                    });
                     _reload();
                   },
                 ),
@@ -197,15 +262,24 @@ class _RequestListScreenState extends State<RequestListScreen>
                             duration: const Duration(milliseconds: 250),
                             curve: AppTokens.ease,
                             margin: const EdgeInsets.only(right: 7),
-                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                            // Filter pills are tap targets too — keep the
+                            // pill itself at least 44px tall.
+                            constraints:
+                                const BoxConstraints(minHeight: 44),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 13, vertical: 8),
                             decoration: BoxDecoration(
-                              color: filter == f ? AppTokens.primary : AppTokens.chipBg,
+                              // primaryFill: the lit pill carries white text,
+                              // and dark mode's primary is too light for it.
+                              color: filter == f ? c.primaryFill : c.chipBg,
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: Text(f,
+                            child: Text(
+                                f == 'All' ? 'All' : labels.label(f),
                                 style: TextStyle(
-                                    fontSize: 9,
-                                    color: filter == f ? Colors.white : AppTokens.muted,
+                                    fontSize: AppTokens.fsMeta,
+                                    color: filter == f ? c.onBrand : c.muted,
                                     fontWeight: FontWeight.w700)),
                           ),
                         ),
@@ -247,9 +321,23 @@ class _RequestListScreenState extends State<RequestListScreen>
                         icon: _hasActiveFilters
                             ? Icons.search_off_outlined
                             : Icons.description_outlined,
+                        // Same two sentences the staff queue uses for the same
+                        // two situations (see [EmptyCopy]).
                         text: _hasActiveFilters
-                            ? 'No requests match this filter.'
-                            : 'No requests yet. Start one from Home.',
+                            ? EmptyCopy.noMatch
+                            : EmptyCopy.nothingYet,
+                        // A filtered miss offers the way OUT of the filter, not
+                        // a CTA that would ignore it — and never nothing at all,
+                        // which left the resident with a dead end.
+                        action: _hasActiveFilters
+                            ? FigmaTextButton(
+                                label: EmptyCopy.clearSearchAndFilters,
+                                onTap: _clearFilters,
+                              )
+                            : FigmaTextButton(
+                                label: 'Request your first document',
+                                onTap: () => widget.onNavigate('home'),
+                              ),
                       );
                     }
                     return Column(
@@ -257,7 +345,16 @@ class _RequestListScreenState extends State<RequestListScreen>
                         if (items.isEmpty)
                           EmptyState(
                             icon: Icons.inbox_outlined,
-                            text: 'Nothing on this page. Go back a page.',
+                            text: EmptyCopy.emptyPage,
+                            // Belt and braces alongside the page healing in
+                            // [_load]: never print "go back a page" without
+                            // giving them one.
+                            action: data.pages > 1
+                                ? FigmaTextButton(
+                                    label: 'Back to first page',
+                                    onTap: () => _goTo(1),
+                                  )
+                                : null,
                           )
                         else
                           for (int i = 0; i < items.length; i++)
@@ -271,13 +368,15 @@ class _RequestListScreenState extends State<RequestListScreen>
                 ),
               ],
             ),
-          ),
+          ), // SingleChildScrollView
+          ), // RefreshIndicator
         ),
       ],
     );
   }
 
   Widget _card(Map<String, dynamic> r) {
+    final c = AppColors.of(context);
     return Pressable(
       scale: 0.98,
       onTap: () => widget.onNavigate('detail', requestId: r['id'] as int),
@@ -285,7 +384,7 @@ class _RequestListScreenState extends State<RequestListScreen>
         margin: const EdgeInsets.only(bottom: 11),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           boxShadow: AppTokens.shadowSm,
         ),
@@ -300,30 +399,30 @@ class _RequestListScreenState extends State<RequestListScreen>
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: AppTokens.primarySoft,
+                    color: c.primarySoft,
                     borderRadius: BorderRadius.circular(13),
                   ),
-                  child: const Icon(Icons.description_outlined, color: AppTokens.primary, size: 20),
+                  child: Icon(Icons.description_outlined, color: c.primary, size: 20),
                 ),
-                ApiStatusChip('${r['status']}'),
+                ApiStatusChip('${r['status']}', label: statusLabelOf(r)),
               ],
             ),
             const SizedBox(height: 10),
             Text('${r['document_type']}',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.ink)),
             const SizedBox(height: 3),
             Text('${r['reference_number']}',
-                style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 11),
             Container(
-              padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppTokens.border))),
+              padding: EdgeInsets.only(top: 10),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: c.border))),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text('Updated ${_short('${r['updated_at'] ?? ''}')}',
-                      style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
-                  const Icon(Icons.chevron_right, size: 18, color: AppTokens.muted),
+                      style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  Icon(Icons.chevron_right, size: 18, color: c.muted),
                 ],
               ),
             ),
@@ -334,21 +433,22 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _pager(_Page data) {
+    final c = AppColors.of(context);
     final canBack = data.page > 1;
     final canNext = data.page < data.pages;
     return Container(
       margin: const EdgeInsets.only(top: 3),
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text('Page ${data.page} of ${data.pages} · ${data.total} total',
-              style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           Row(
             children: [
               _pageButton(Icons.chevron_left, 'Previous page',
@@ -364,26 +464,34 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _pageButton(IconData icon, String tooltip, VoidCallback? onTap) {
+    final c = AppColors.of(context);
     final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
-      child: GestureDetector(
+      // Tooltip exposes its message to screen readers, but the button trait
+      // is what makes TalkBack/VoiceOver announce it as actionable.
+      child: Semantics(
+        button: enabled,
+        label: tooltip,
+        child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          width: 32,
-          height: 32,
+          // 44×44 pager buttons — 32px squares were too small for thumbs.
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
-            color: enabled ? AppTokens.primarySoft : AppTokens.fieldBg,
+            color: enabled ? c.primarySoft : c.fieldBg,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(
             icon,
             size: 19,
             color: enabled
-                ? AppTokens.primary
-                : AppTokens.muted.withValues(alpha: 0.4),
+                ? c.primary
+                : c.muted.withValues(alpha: 0.4),
           ),
+        ),
         ),
       ),
     );
@@ -396,7 +504,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   bool get _showsDrafts => page == 1 && filter == 'All' && search.isEmpty;
 
   Widget _draftCards() {
-    if (!_showsDrafts) return const SizedBox.shrink();
+    if (!_showsDrafts) return SizedBox.shrink();
     final drafts = widget.sync.drafts;
     if (drafts.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -411,6 +519,7 @@ class _RequestListScreenState extends State<RequestListScreen>
   }
 
   Widget _draftCard(RequestDraft d) {
+    final c = AppColors.of(context);
     final failed = d.state == DraftState.failed;
     return Pressable(
       scale: 0.98,
@@ -419,10 +528,10 @@ class _RequestListScreenState extends State<RequestListScreen>
         margin: const EdgeInsets.only(bottom: 11),
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           border: Border.all(
-              color: failed ? const Color(0x66BE123C) : const Color(0x66C2410C)),
+              color: (failed ? c.red : c.orange).withValues(alpha: 0.40)),
           boxShadow: AppTokens.shadowSm,
         ),
         child: Column(
@@ -436,14 +545,14 @@ class _RequestListScreenState extends State<RequestListScreen>
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: failed ? AppTokens.redSoft : AppTokens.orangeSoft,
+                    color: failed ? c.redSoft : c.orangeSoft,
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: Icon(
                       failed
                           ? Icons.error_outline
                           : Icons.cloud_upload_outlined,
-                      color: failed ? AppTokens.red : AppTokens.orange,
+                      color: failed ? c.red : c.orange,
                       size: 20),
                 ),
                 ApiStatusChip(d.statusLabel),
@@ -451,23 +560,23 @@ class _RequestListScreenState extends State<RequestListScreen>
             ),
             const SizedBox(height: 10),
             Text(d.docName,
-                style: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w800, color: AppTokens.ink)),
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.ink)),
             const SizedBox(height: 3),
             Text(d.localRef,
-                style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             if (failed && (d.error ?? '').isNotEmpty) ...[
               const SizedBox(height: 7),
               Text('${d.error}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 9, color: AppTokens.red, height: 1.5)),
+                  style: TextStyle(fontSize: AppTokens.fsMeta, color: c.red, height: 1.5)),
             ],
             const SizedBox(height: 11),
             Container(
               padding: const EdgeInsets.only(top: 10),
-              decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: AppTokens.border))),
+              decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: c.border))),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -475,8 +584,8 @@ class _RequestListScreenState extends State<RequestListScreen>
                       failed
                           ? 'Saved ${_shortStamp(d.createdAt)} · needs attention'
                           : 'Saved ${_shortStamp(d.createdAt)} · not sent yet',
-                      style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
-                  const Icon(Icons.chevron_right, size: 18, color: AppTokens.muted),
+                      style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  Icon(Icons.chevron_right, size: 18, color: c.muted),
                 ],
               ),
             ),
@@ -530,20 +639,21 @@ class _OfflineNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppTokens.fieldBg,
+        color: c.fieldBg,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.cloud_off_outlined, size: 18, color: AppTokens.muted),
+          Icon(Icons.cloud_off_outlined, size: 18, color: c.muted),
           SizedBox(width: 9),
           Expanded(
             child: Text(
               'Couldn’t refresh sent requests. Your saved requests above are safe.',
-              style: TextStyle(fontSize: 10, color: AppTokens.muted, height: 1.5),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5),
             ),
           ),
         ],
@@ -577,6 +687,7 @@ class PendingRequestScreen extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
+    final c = AppColors.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -587,7 +698,7 @@ class PendingRequestScreen extends StatelessWidget {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete', style: TextStyle(color: AppTokens.red))),
+              child: Text('Delete', style: TextStyle(color: c.red))),
         ],
       ),
     );
@@ -598,22 +709,23 @@ class PendingRequestScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final draft = sync.draftById(draftId);
     return Column(
       children: [
         FloatingBackHeader(onBack: () => onNavigate('requests')),
         Expanded(
           child: draft == null
-              ? _sentElsewhere()
+              ? _sentElsewhere(c)
               : SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
                   child: Column(
                     children: [
-                      SoftRise(child: _summary(draft)),
+                      SoftRise(child: _summary(c, draft)),
                       const SizedBox(height: 12),
-                      SoftRise(delay: 80.ms, child: _status(draft)),
+                      SoftRise(delay: 80.ms, child: _status(c, draft)),
                       const SizedBox(height: 12),
-                      SoftRise(delay: 120.ms, child: _explainer()),
+                      SoftRise(delay: 120.ms, child: _explainer(c)),
                       const SizedBox(height: 14),
                       if (draft.state == DraftState.queued)
                         SoftRise(
@@ -663,13 +775,13 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _summary(RequestDraft d) {
+  Widget _summary(AppColors c, RequestDraft d) {
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
         boxShadow: AppTokens.shadowSm,
       ),
       child: Column(
@@ -697,49 +809,49 @@ class PendingRequestScreen extends StatelessWidget {
           ),
           Container(
               height: 1,
-              color: AppTokens.border,
-              margin: const EdgeInsets.symmetric(vertical: 7)),
-          const Text('Document', style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+              color: c.border,
+              margin: EdgeInsets.symmetric(vertical: 7)),
+          Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(d.docName,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 5),
-          const Text('Purpose', style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+          SizedBox(height: 5),
+          Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(d.purpose,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           if (d.requestType != null && d.requestType!.isNotEmpty) ...[
             const SizedBox(height: 5),
-            const Text('Request type',
-                style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+            Text('Request type',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
             const SizedBox(height: 5),
             Text(d.requestType!,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
           ],
           const SizedBox(height: 5),
-          const Text('Saved on this device',
-              style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+          Text('Saved on this device',
+              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
           const SizedBox(height: 5),
           Text(formatTimelineStamp(d.createdAt),
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
         ],
       ),
     );
   }
 
-  Widget _status(RequestDraft d) {
+  Widget _status(AppColors c, RequestDraft d) {
     final failed = d.state == DraftState.failed;
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: failed ? AppTokens.redSoft : AppTokens.orangeSoft,
+        color: failed ? c.redSoft : c.orangeSoft,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(failed ? Icons.error_outline : Icons.cloud_off_outlined,
-              size: 20, color: failed ? AppTokens.red : AppTokens.orange),
+              size: 20, color: failed ? c.red : c.orange),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -750,18 +862,18 @@ class PendingRequestScreen extends StatelessWidget {
                         ? 'The barangay office didn’t accept this request'
                         : 'Waiting for internet',
                     style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: failed ? AppTokens.red : AppTokens.bannerFg)),
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w700,
+                        color: failed ? c.red : c.bannerFg)),
                 const SizedBox(height: 3),
                 Text(
                     failed
                         ? '${d.error ?? 'It could not be submitted.'} You can try again, or delete it and start over.'
                         : 'Your request is saved on this device. It will be submitted automatically as soon as the barangay server is reachable.',
                     style: TextStyle(
-                        fontSize: 10,
+                        fontSize: AppTokens.fsSmall,
                         height: 1.6,
-                        color: failed ? AppTokens.red : AppTokens.bannerSub)),
+                        color: failed ? c.red : c.bannerSub)),
               ],
             ),
           ),
@@ -770,22 +882,22 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _explainer() {
+  Widget _explainer(AppColors c) {
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: AppTokens.primarySoft,
+        color: c.primarySoft,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: AppTokens.primaryDark, size: 20),
+          Icon(Icons.info_outline, color: c.primaryDark, size: 20),
           SizedBox(width: 9),
           Expanded(
             child: Text(
               'This hasn’t reached the barangay office yet, so it isn’t in the staff queue. You’ll get a BF- reference number once it is sent.',
-              style: TextStyle(fontSize: 10, color: Color(0xFF514F80), height: 1.6),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6),
             ),
           ),
         ],
@@ -793,7 +905,7 @@ class PendingRequestScreen extends StatelessWidget {
     );
   }
 
-  Widget _sentElsewhere() {
+  Widget _sentElsewhere(AppColors c) {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Center(
@@ -804,19 +916,19 @@ class PendingRequestScreen extends StatelessWidget {
               width: 62,
               height: 62,
               decoration: BoxDecoration(
-                  color: AppTokens.greenSoft,
+                  color: c.greenSoft,
                   borderRadius: BorderRadius.circular(16)),
-              child: const Icon(Icons.task_alt, size: 30, color: AppTokens.green),
+              child: Icon(Icons.task_alt, size: 30, color: c.green),
             ),
             const SizedBox(height: 12),
             const Text('This request is no longer saved here',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                style: TextStyle(fontSize: AppTokens.fsBody, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            const Text(
+            Text(
                 'It was either sent to the barangay office or deleted. Check My Requests for its current status.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: AppTokens.muted, height: 1.6)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6)),
             const SizedBox(height: 14),
             FlowButton(
                 label: 'Open My Requests',
@@ -900,6 +1012,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
   }
 
   Future<void> _cancel() async {
+    final c = AppColors.of(context);
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -909,7 +1022,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Cancel request', style: TextStyle(color: AppTokens.red))),
+              child: Text('Cancel request', style: TextStyle(color: c.red))),
         ],
       ),
     );
@@ -962,26 +1075,40 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
     }
   }
 
-  Future<void> _addFile() async {
+  Future<void> _addFile({DocSlot? slot}) async {
+    final extensions = slot?.pickerExtensions ?? const ['jpg', 'jpeg', 'png', 'pdf'];
     final file = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      allowedExtensions: extensions,
     );
     if (file == null || !mounted) return;
     final len = await file.length() ?? file.lengthSync() ?? 0;
     if (!mounted) return;
-    if (len > 5 * 1024 * 1024) {
+    // The slot's own cap wins when it is stricter than the global 5 MB.
+    final capMb =
+        (slot?.maxMb != null && slot!.maxMb! < 5) ? slot.maxMb! : 5;
+    if (len > capMb * 1024 * 1024) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('File exceeds the 5 MB limit.')));
+          .showSnackBar(SnackBar(content: Text('File exceeds the $capMb MB limit.')));
+      return;
+    }
+    final ext = file.name.toLowerCase().split('.').last;
+    if (slot != null && !extensions.contains(ext)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${slot.label} accepts ${slot.acceptLabel} only.')));
       return;
     }
     setState(() => _uploading = true);
     try {
+      final fields = <String, String>{
+        if (slot != null && slot.key.isNotEmpty) 'requirement_key': slot.key,
+      };
       if (file.path != null && !kIsWeb) {
         await widget.api.upload(
           '/api/requests/${widget.requestId}/attachments',
           file.path!,
           'file',
+          fields: fields,
         );
       } else {
         final bytes = await file.readAsBytes();
@@ -990,11 +1117,13 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           bytes,
           file.name,
           'file',
+          fields: fields,
         );
       }
       if (mounted) {
-        // The attachment list for this request just changed.
+        // The attachment list (and the checklist it drives) just changed.
         invalidateApiCache('/api/requests/${widget.requestId}');
+        invalidateApiCache('/api/requests');
         setState(() {
           _future = _load();
         });
@@ -1049,9 +1178,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
   }
 
   Widget _content(_Detail d) {
+    final c = AppColors.of(context);
     final req = d.detail;
     final history = d.history;
-    final nodes = buildTimelineNodes(req, history);
+    final nodes = buildTimelineNodes(req, history,
+        labels: StatusLabels.fromRequest(req));
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
       child: Column(
@@ -1062,9 +1193,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               padding: const EdgeInsets.all(17),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                border: Border.all(color: const Color(0xCCE8E7E2)),
+                border: Border.all(color: c.borderSoft),
                 boxShadow: AppTokens.shadowSm,
               ),
               child: Column(
@@ -1077,41 +1208,41 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Eyebrow('Reference number'),
-                            const SizedBox(height: 3),
+                            Eyebrow('Reference number'),
+                            SizedBox(height: 3),
                             Text('${req['reference_number']}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.36)),
                           ],
                         ),
                       ),
-                      ApiStatusChip('${req['status']}'),
+                      ApiStatusChip('${req['status']}', label: statusLabelOf(req)),
                     ],
                   ),
-                  Container(height: 1, color: AppTokens.border, margin: const EdgeInsets.symmetric(vertical: 7)),
-                  const Text('Document', style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+                  Container(height: 1, color: c.border, margin: EdgeInsets.symmetric(vertical: 7)),
+                  Text('Document', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                   const SizedBox(height: 5),
                   Text('${req['document_type']}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 5),
-                  const Text('Purpose', style: TextStyle(fontSize: 9, color: AppTokens.muted)),
+                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                  SizedBox(height: 5),
+                  Text('Purpose', style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                   const SizedBox(height: 5),
                   Text('${req['purpose']}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                   if ((req['staff_remarks'] ?? '') != '') ...[
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                          color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(12)),
+                          color: c.primarySoft, borderRadius: BorderRadius.circular(12)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Staff remarks',
+                          Text('Staff remarks',
                               style: TextStyle(
-                                  fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.primaryDark)),
                           Text('${req['staff_remarks']}',
-                              style: const TextStyle(fontSize: 12, color: AppTokens.primaryDark)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.primaryDark)),
                         ],
                       ),
                     ),
@@ -1121,15 +1252,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                          color: AppTokens.greenSoft, borderRadius: BorderRadius.circular(12)),
+                          color: c.greenSoft, borderRadius: BorderRadius.circular(12)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Pickup instructions',
+                          Text('Pickup instructions',
                               style: TextStyle(
-                                  fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.green)),
+                                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.green)),
                           Text('${req['pickup_instructions']}',
-                              style: const TextStyle(fontSize: 12, color: AppTokens.green)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.green)),
                         ],
                       ),
                     ),
@@ -1147,9 +1278,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               padding: const EdgeInsets.fromLTRB(17, 17, 17, 17),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                border: Border.all(color: const Color(0xCCE8E7E2)),
+                border: Border.all(color: c.borderSoft),
                 boxShadow: AppTokens.shadowSm,
               ),
               child: Column(
@@ -1158,7 +1289,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
                   const SectionHeading(title: 'Request timeline', subtitle: 'Track every status change'),
                   const SizedBox(height: 6),
                   if (nodes.isEmpty)
-                    const Text('No history yet.', style: TextStyle(fontSize: 11, color: AppTokens.muted))
+                    Text('No history yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted))
                   else
                     for (int i = 0; i < nodes.length; i++)
                       TimelineNodeRow(nodes[i], i == nodes.length - 1),
@@ -1166,28 +1297,32 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
               ),
             ),
           ),
-          // attachments
+          // answers-snapshot + attachments
+          SoftRise(delay: 100.ms, child: _answersCard(req)),
           SoftRise(delay: 120.ms, child: _attachments(req)),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-            child: const Row(
+            padding: EdgeInsets.all(13),
+            decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+            child: Row(
               children: [
-                Icon(Icons.notifications_active, color: AppTokens.primaryDark, size: 20),
+                Icon(Icons.notifications_active, color: c.primaryDark, size: 20),
                 SizedBox(width: 9),
                 Expanded(
                   child: Text('We’ll send you an alert here as soon as your request moves forward.',
-                      style: TextStyle(fontSize: 10, color: Color(0xFF514F80), height: 1.6)),
+                      style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6)),
                 ),
               ],
             ),
           ),
-          if (req['status'] == 'Needs Correction') ...[
+          if (req['status'] == 'Needs Correction' &&
+              allowsTransition(req, 'Under Review')) ...[
             const SizedBox(height: 12),
             FlowButton(label: 'Resubmit for review', full: true, onTap: () => _resubmit('${req['purpose']}')),
           ],
-          if (req['status'] == 'Submitted' || req['status'] == 'Needs Correction') ...[
+          // The server decides whether cancellation exists in this barangay;
+          // hiding the button here is UX, the API refuses it anyway.
+          if (allowsTransition(req, 'Cancelled')) ...[
             const SizedBox(height: 8),
             FlowButton(label: 'Cancel request', danger: true, full: true, onTap: _cancel),
           ],
@@ -1196,16 +1331,42 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
     );
   }
 
-
+  /// Attachments, grouped by the slots the request was submitted against.
+  ///
+  /// Phase B: the checklist comes from the request's own **terms snapshot**, so
+  /// a later publish never changes what this request still needs. Files with
+  /// no slot (Phase A uploads, staff extras) stay visible in a plain list.
   Widget _attachments(Map<String, dynamic> req) {
+    final c = AppColors.of(context);
     final atts = List<Map<String, dynamic>>.from((req['attachments'] as List?) ?? []);
+    final requirements = List<Map<String, dynamic>>.from(
+        (req['requirements'] as List?) ?? []);
     final canAdd = _uploadable.contains(req['status']);
+
+    Map<String, dynamic>? fileFor(String key) {
+      for (final a in atts) {
+        if ('${a['requirement_key'] ?? ''}' == key) return a;
+      }
+      return null;
+    }
+
+    final slotted = <int>{};
+    for (final r in requirements) {
+      final f = fileFor('${r['key']}');
+      if (f != null) slotted.add(f['id'] as int);
+    }
+    final extras = [
+      for (final a in atts)
+        if (!slotted.contains(a['id'])) a,
+    ];
+    final showAddAny = canAdd && (requirements.isEmpty || extras.isEmpty);
+
     return Container(
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
+        border: Border.all(color: c.borderSoft),
         boxShadow: AppTokens.shadowSm,
       ),
       child: Column(
@@ -1214,75 +1375,266 @@ class _RequestDetailScreenState extends State<RequestDetailScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Attachments (${atts.length})',
+              Text(
+                  requirements.isEmpty
+                      ? 'Attachments (${atts.length})'
+                      : 'Requirements (${requirements.where((r) => r['fulfilled'] == true).length}/${requirements.length})',
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-              if (canAdd)
+              if (showAddAny)
                 _uploading
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : GestureDetector(
-                        onTap: _addFile,
-                        child: const Row(
-                          children: [
-                            Icon(Icons.upload_file, size: 18, color: AppTokens.primary),
-                            SizedBox(width: 4),
-                            Text('Add file',
-                                style: TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w700, color: AppTokens.primary)),
-                          ],
+                        onTap: () => _addFile(),
+                        // Full-height hit area: this inline link is only
+                        // ~18px of ink, but fingers need 44px.
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 13),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.upload_file,
+                                  size: 18, color: c.primary),
+                              SizedBox(width: 4),
+                              Text('Add file',
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.primary)),
+                            ],
+                          ),
                         ),
                       ),
             ],
           ),
-          if (atts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('No files attached yet.', style: TextStyle(fontSize: 11, color: AppTokens.muted)),
-            )
-          else
-            for (final a in atts)
+          if (requirements.isEmpty && atts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('No files attached yet.', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
+            ),
+          for (final r in requirements)
+            _requirementRow(
+              c,
+              r,
+              fileFor('${r['key']}'),
+              canAdd: canAdd,
+            ),
+          if (extras.isNotEmpty) ...[
+            if (requirements.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                            ? AppTokens.redSoft
-                            : AppTokens.primarySoft,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                          '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                              ? Icons.picture_as_pdf_outlined
-                              : Icons.image_outlined,
-                          color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
-                              ? AppTokens.red
-                              : AppTokens.primary,
-                          size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${a['file_name']}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                          Text(
-                              '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
-                              style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Download',
-                      onPressed: () => _download(a),
-                      icon: const Icon(Icons.download_outlined, color: AppTokens.primary),
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsets.only(top: 14, bottom: 2),
+                child: Text('Other files',
+                    style: TextStyle(
+                        fontSize: AppTokens.fsMeta,
+                        fontWeight: FontWeight.w700,
+                        color: c.muted)),
               ),
+            for (final a in extras) _fileRow(c, a),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _requirementRow(AppColors c, Map<String, dynamic> r,
+      Map<String, dynamic>? file,
+      {required bool canAdd}) {
+    final key = '${r['key'] ?? ''}';
+    final label = '${r['label'] ?? key}';
+    final required = r['required'] == true;
+    final fulfilled = r['fulfilled'] == true || file != null;
+    final slot = DocSlot.tryParse({
+      'key': key,
+      'label': label,
+      'required': required,
+    });
+    return Padding(
+      padding: const EdgeInsets.only(top: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: fulfilled ? c.greenSoft : c.primarySoft,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(
+                fulfilled ? Icons.check : Icons.upload_file_outlined,
+                size: 17,
+                color: fulfilled ? c.green : c.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: const TextStyle(
+                        fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                Text(
+                    fulfilled
+                        ? (file == null ? 'Attached' : '${file['file_name']}')
+                        : (required ? 'Required — not attached yet' : 'Optional'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsMeta,
+                        color: fulfilled ? c.muted : (required ? c.orange : c.muted))),
+              ],
+            ),
+          ),
+          if (_uploading && canAdd)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox(
+                  width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else ...[
+            if (canAdd)
+              TextButton(
+                onPressed: () => _addFile(slot: slot),
+                child: Text(fulfilled ? 'Replace' : 'Attach',
+                    style: const TextStyle(fontSize: AppTokens.fsMeta)),
+              ),
+            if (file != null)
+              IconButton(
+                tooltip: 'Download',
+                onPressed: () => _download(file),
+                icon: Icon(Icons.download_outlined, color: c.primary, size: 20),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _fileRow(AppColors c, Map<String, dynamic> a) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                  ? c.redSoft
+                  : c.primarySoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+                '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                    ? Icons.picture_as_pdf_outlined
+                    : Icons.image_outlined,
+                color: '${a['file_name']}'.toLowerCase().endsWith('.pdf')
+                    ? c.red
+                    : c.primary,
+                size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${a['file_name']}',
+                    style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                Text(
+                    '${(((a['size_bytes'] ?? 0) as int) / 1024).toStringAsFixed(0)} KB',
+                    style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Download',
+            onPressed: () => _download(a),
+            icon: Icon(Icons.download_outlined, color: c.primary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The answers this request was submitted with, labelled by the snapshot's
+  /// own field labels — never the live catalog, which may have moved on.
+  Widget _answersCard(Map<String, dynamic> req) {
+    final c = AppColors.of(context);
+    final form = Map<String, dynamic>.from((req['form_data'] as Map?) ?? {});
+    final terms = Map<String, dynamic>.from((req['terms'] as Map?) ?? {});
+    final snapshot = DocumentSchema.fromJson(terms['schema']);
+    if (form.isEmpty) return const SizedBox.shrink();
+
+    final rows = <MapEntry<String, String>>[];
+    final seen = <String>{};
+    for (final f in snapshot.fields) {
+      if (!form.containsKey(f.key)) continue;
+      seen.add(f.key);
+      final value = form[f.key];
+      rows.add(MapEntry(f.label, f.isCheckbox ? (value == true ? 'Yes' : 'No') : '$value'));
+    }
+    // Keep an answer whose field was since removed from the schema visible.
+    for (final entry in form.entries) {
+      if (seen.contains(entry.key)) continue;
+      final value = entry.value;
+      rows.add(MapEntry(
+          entry.key.replaceAll('_', ' '),
+          value is bool ? (value ? 'Yes' : 'No') : '$value'));
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(17),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+        border: Border.all(color: c.borderSoft),
+        boxShadow: AppTokens.shadowSm,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('Your answers',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 8),
+              if (terms['version_number'] != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: c.primarySoft, borderRadius: BorderRadius.circular(6)),
+                  child: Text('v${terms['version_number']}',
+                      style: TextStyle(
+                          fontSize: AppTokens.fsEyebrow,
+                          fontWeight: FontWeight.w700,
+                          color: c.primaryDark)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(row.key,
+                        style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 3,
+                    child: Text(row.value,
+                        style: const TextStyle(
+                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -1387,12 +1739,35 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     if (rid != null && mounted) widget.onNavigate('detail', requestId: rid as int);
   }
 
+  /// Guards the double-tap: each press is a POST, and the row only flips after
+  /// the server answers.
+  bool _markingAll = false;
+
   Future<void> _markAll() async {
-    await widget.api.post('/api/notifications/read-all', {});
-    invalidateApiCache('/api/notifications');
-    // Quiet: the rows flip to read without the whole inbox blinking back
-    // into skeletons.
-    await _refreshQuiet();
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
+    try {
+      await widget.api.post('/api/notifications/read-all', {});
+      invalidateApiCache('/api/notifications');
+      // Quiet: the rows flip to read without the whole inbox blinking back
+      // into skeletons.
+      await _refreshQuiet();
+    } on ApiException catch (e) {
+      _markAllFailed(e.message);
+    } catch (_) {
+      // No try/catch at all before this: an offline tap threw an unhandled
+      // async error and the button looked inert.
+      _markAllFailed(null);
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
+    }
+  }
+
+  void _markAllFailed(String? message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(message ?? 'Could not reach the server. Nothing was marked read.'),
+    ));
   }
 
   @override
@@ -1432,7 +1807,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               final items = snap.data!.items;
               final unread = snap.data!.unread;
               if (items.isEmpty) {
-                return const EmptyState(icon: Icons.notifications_outlined, text: 'No notifications yet.');
+                return const EmptyState(
+                    icon: Icons.notifications_outlined,
+                    text: EmptyCopy.nothingYet);
               }
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
@@ -1443,7 +1820,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       children: [
                         Eyebrow(unread > 0 ? '$unread unread' : 'All caught up'),
                         if (unread > 0)
-                          FigmaTextButton(label: 'Mark all as read', onTap: _markAll)
+                          FigmaTextButton(
+                            label: 'Mark all as read',
+                            onTap: _markingAll ? null : _markAll,
+                          )
                         else
                           const SizedBox.shrink(),
                       ],
@@ -1462,6 +1842,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Widget _row(Map<String, dynamic> n) {
+    final c = AppColors.of(context);
     final unread = n['is_read'] != true;
     final completed = ('${n['title']}'.toLowerCase().contains('complet') ||
         '${n['body']}'.toLowerCase().contains('complet'));
@@ -1473,7 +1854,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           boxShadow: AppTokens.shadowSm,
         ),
@@ -1486,11 +1867,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: completed ? AppTokens.greenSoft : AppTokens.primarySoft,
+                    color: completed ? c.greenSoft : c.primarySoft,
                     borderRadius: BorderRadius.circular(15),
                   ),
                   child: Icon(completed ? Icons.task_alt : Icons.manage_search,
-                      color: completed ? AppTokens.green : AppTokens.primary, size: 22),
+                      color: completed ? c.green : c.primary, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1498,15 +1879,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${n['title']}',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                          style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                       Padding(
                         padding: const EdgeInsets.only(top: 3, bottom: 3, right: 10),
                         child: Text('${n['body']}',
-                            style: const TextStyle(fontSize: 10, color: AppTokens.muted, height: 1.5)),
+                            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5)),
                       ),
                       if (when.isNotEmpty)
                         Text(when,
-                            style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                            style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                     ],
                   ),
                 ),
@@ -1517,7 +1898,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 right: 0,
                 top: 2,
                 child: Container(
-                    width: 7, height: 7, decoration: const BoxDecoration(color: AppTokens.accent, shape: BoxShape.circle)),
+                    width: 7, height: 7, decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle)),
               ),
           ],
         ),
@@ -1544,83 +1925,9 @@ class ProfileScreen extends StatelessWidget {
   /// Edit the resident's own profile via PUT /api/auth/me. Email/role are
   /// not editable here (the API rejects them), so neither is offered.
   Future<void> _editProfile(BuildContext context) async {
-    final nameCtl =
-        TextEditingController(text: '${session.profile?['full_name'] ?? ''}');
-    final addrCtl =
-        TextEditingController(text: '${session.profile?['address'] ?? ''}');
-    final contactCtl = TextEditingController(
-        text: '${session.profile?['contact_number'] ?? ''}');
-    String? error;
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Edit profile'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                    controller: nameCtl,
-                    decoration: InputDecoration(
-                        labelText: 'Full name',
-                        errorText:
-                            error == 'Full name is required.' ? error : null)),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: addrCtl,
-                    decoration: InputDecoration(
-                        labelText: 'Address',
-                        errorText:
-                            error == 'Address is required.' ? error : null)),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: contactCtl,
-                    keyboardType: TextInputType.phone,
-                    decoration:
-                        const InputDecoration(labelText: 'Contact number')),
-                if (error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(error!,
-                      style:
-                          const TextStyle(fontSize: 12, color: AppTokens.red)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtl.text.trim().isEmpty) {
-                  setDlg(() => error = 'Full name is required.');
-                  return;
-                }
-                if (addrCtl.text.trim().isEmpty) {
-                  setDlg(() => error = 'Address is required.');
-                  return;
-                }
-                try {
-                  await session.updateProfile({
-                    'full_name': nameCtl.text.trim(),
-                    'address': addrCtl.text.trim(),
-                    'contact_number': contactCtl.text.trim(),
-                  });
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } on ApiException catch (e) {
-                  setDlg(() => error = e.message);
-                } catch (_) {
-                  setDlg(() => error = 'Could not reach the server.');
-                }
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _EditProfileDialog(session: session),
     );
     if (saved == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1636,6 +1943,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       children: [
         const MobileHeader(title: 'Profile'),
@@ -1654,14 +1962,14 @@ class ProfileScreen extends StatelessWidget {
                           width: 66,
                           height: 66,
                           decoration: BoxDecoration(
-                            color: AppTokens.primarySoft,
+                            color: c.primarySoft,
                             borderRadius: BorderRadius.circular(22),
                             boxShadow: AppTokens.shadowSm,
                           ),
                           alignment: Alignment.center,
                           child: Text(_initials(),
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w800, color: AppTokens.primaryDark)),
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800, color: c.primaryDark)),
                         ),
                         const SizedBox(height: 9),
                         Text(_name,
@@ -1670,7 +1978,7 @@ class ProfileScreen extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 2, bottom: 13),
                           child: Text(_email,
-                              style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                         ),
                         FlowButton(label: 'Edit profile', secondary: true, icon: Icons.edit, onTap: () => _editProfile(context)),
                       ],
@@ -1683,16 +1991,21 @@ class ProfileScreen extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 15),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                       boxShadow: AppTokens.shadowSm,
                     ),
                     child: Column(
                       children: [
-                        _infoRow(Icons.home_outlined, 'Address', '${session.profile?['address'] ?? '-'}'),
-                        Container(height: 1, color: AppTokens.border),
-                        _infoRow(Icons.phone_outlined, 'Contact number',
+                        _infoRow(c, Icons.home_outlined, 'Address', '${session.profile?['address'] ?? '-'}'),
+                        Container(height: 1, color: c.border),
+                        _infoRow(c, Icons.phone_outlined, 'Contact number',
                             '${session.profile?['contact_number'] ?? '-'}'),
+                        if ((session.profile?['purok'] as String?)?.isNotEmpty ?? false) ...[
+                          Container(height: 1, color: c.border),
+                          _infoRow(c, Icons.location_on_outlined, 'Purok',
+                              '${session.profile?['purok']}'),
+                        ],
                       ],
                     ),
                   ),
@@ -1704,13 +2017,19 @@ class ProfileScreen extends StatelessWidget {
                     margin: const EdgeInsets.only(top: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: c.surface,
                       borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                       boxShadow: AppTokens.shadowSm,
                     ),
                     child: Column(
                       children: [
-                        _settingRow(Icons.logout, 'Log out', danger: true,
+                        _settingRow(c, Icons.badge_outlined, 'Identity check',
+                            onTap: () => onNavigate('verification')),
+                        Container(height: 1, color: c.border),
+                        _settingRow(c, Icons.settings_outlined, 'Settings',
+                            onTap: () => onNavigate('settings')),
+                        Container(height: 1, color: c.border),
+                        _settingRow(c, Icons.logout, 'Log out', danger: true,
                             onTap: () => session.signOut()),
                       ],
                     ),
@@ -1724,19 +2043,19 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _infoRow(IconData icon, String small, String strong) => Padding(
+  Widget _infoRow(AppColors c, IconData icon, String small, String strong) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 13),
         child: Row(
           children: [
-            Icon(icon, color: AppTokens.primary, size: 22),
+            Icon(icon, color: c.primary, size: 22),
             const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(small, style: const TextStyle(fontSize: 8, color: AppTokens.muted)),
+                  Text(small, style: TextStyle(fontSize: AppTokens.fsEyebrow, color: c.muted)),
                   const SizedBox(height: 2),
-                  Text(strong, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                  Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -1744,23 +2063,198 @@ class ProfileScreen extends StatelessWidget {
         ),
       );
 
-  Widget _settingRow(IconData icon, String label, {bool danger = false, VoidCallback? onTap}) {
-    final color = danger ? AppTokens.red : AppTokens.iconBtnFg;
+  Widget _settingRow(AppColors c, IconData icon, String label, {bool danger = false, VoidCallback? onTap}) {
+    final color = danger ? c.red : c.iconBtnFg;
     return Pressable(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
-        child: Row(
+      child: SizedBox(
+        // Stretch to the card's full width so the empty space between the
+        // label and the chevron is part of the row's tap target.
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+          child: Row(
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(label, style: TextStyle(fontSize: AppTokens.fsSmall, color: color, fontWeight: FontWeight.w500)),
+              ),
+              Icon(Icons.chevron_right, color: danger ? c.red : c.muted, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The profile edit form, as its own widget so the five controllers have an
+/// owner that disposes them (they used to be built inside the calling method
+/// and never released).
+///
+/// `scrollable: true` is load-bearing, not decoration: five fields plus the
+/// keyboard inset do not fit a phone dialog, and without it the content Column
+/// overflowed by 36px at 390x844 with the keyboard up, clipping the last field
+/// and pushing the actions row out of reach.
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog({required this.session});
+  final AuthSession session;
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final _name = TextEditingController(
+      text: '${widget.session.profile?['full_name'] ?? ''}');
+  late final _address = TextEditingController(
+      text: '${widget.session.profile?['address'] ?? ''}');
+  late final _contact = TextEditingController(
+      text: '${widget.session.profile?['contact_number'] ?? ''}');
+  late final _purok =
+      TextEditingController(text: '${widget.session.profile?['purok'] ?? ''}');
+  late final _birthdate = TextEditingController(
+      text: '${widget.session.profile?['birthdate'] ?? ''}');
+
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _address.dispose();
+    _contact.dispose();
+    _purok.dispose();
+    _birthdate.dispose();
+    super.dispose();
+  }
+
+  /// Clears the banner as soon as the resident starts fixing things, so a stale
+  /// "required" message never sits there after the field was filled.
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Full name is required.');
+      return;
+    }
+    if (_address.text.trim().isEmpty) {
+      setState(() => _error = 'Address is required.');
+      return;
+    }
+    // Same rule as registration: an unusable number is caught here, in the
+    // dialog's own banner, instead of being saved verbatim.
+    final contactNumber = ContactNumber.normalize(_contact.text);
+    if (contactNumber == null) {
+      setState(() => _error = ContactNumber.error);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.session.updateProfile({
+        'full_name': _name.text.trim(),
+        'address': _address.text.trim(),
+        'contact_number': contactNumber,
+        // Phase D: both optional; the server range-checks the date.
+        'purok': _purok.text.trim(),
+        'birthdate': _birthdate.text.trim(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not reach the server.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Edit profile'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(label, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w500)),
+            TextField(
+              controller: _name,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(labelText: 'Full name'),
             ),
-            Icon(Icons.chevron_right, color: danger ? AppTokens.red : AppTokens.muted, size: 20),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _address,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(labelText: 'Address'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _contact,
+              keyboardType: TextInputType.phone,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(
+                labelText: 'Contact number (optional)',
+                hintText: ContactNumber.example,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _purok,
+              decoration: const InputDecoration(
+                  labelText: 'Purok / sitio (optional)'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _birthdate,
+              decoration: const InputDecoration(
+                  labelText: 'Birthdate (YYYY-MM-DD, optional)'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(_error!,
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall, color: c.red)),
+              ),
+            ],
           ],
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        if (_saving)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: SizedBox(
+                width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+          )
+        else
+          FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
     );
   }
 }

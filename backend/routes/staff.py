@@ -1,8 +1,9 @@
 """Staff-only routes: resident lookup with permitted fields only.
 
-Residents can never reach these — require_roles enforces it on the backend
-regardless of what the Flutter UI shows or what URL is typed. Only
-non-sensitive resident fields are returned (never password hashes).
+Residents can never reach these — ``require_permission`` enforces it on the
+backend regardless of what the Flutter UI shows or what URL is typed. Phase A
+scopes every lookup to the caller's barangay, so staff of Barangay A cannot
+enumerate or open Barangay B residents (404, never 403).
 """
 
 from fastapi import APIRouter, Depends, Request
@@ -11,11 +12,12 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models import DocumentRequest, ResidentProfile, Role, User
-from services.auth import require_roles
+from services.tenancy import require_permission, tenant_of
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
 
 STAFF_ROLES = ("staff", "admin")
+RESIDENT_LOOKUP = require_permission("requests.review")
 
 
 def _resident_json(user: User, profile: ResidentProfile | None) -> dict:
@@ -32,10 +34,12 @@ def _resident_json(user: User, profile: ResidentProfile | None) -> dict:
 @router.get("/residents")
 def list_residents(
     request: Request,
-    _current: tuple = Depends(require_roles(*STAFF_ROLES)),
+    current: tuple = Depends(RESIDENT_LOOKUP),
     db: Session = Depends(get_db),
 ):
-    """Searchable, paginated resident directory (permitted fields only)."""
+    """Searchable, paginated resident directory (own barangay only)."""
+    user, _role = current
+    tenant = tenant_of(user)
     q = request.query_params
     search = (q.get("search") or "").strip() or None
     try:
@@ -48,7 +52,7 @@ def list_residents(
         db.query(User, ResidentProfile)
         .join(Role, Role.id == User.role_id)
         .outerjoin(ResidentProfile, ResidentProfile.user_id == User.id)
-        .filter(Role.name == "resident")
+        .filter(Role.name == "resident", User.barangay_id == tenant)
     )
     if search:
         like = f"%{search}%"
@@ -77,17 +81,19 @@ def list_residents(
 @router.get("/residents/{user_id}")
 def get_resident(
     user_id: int,
-    _current: tuple = Depends(require_roles(*STAFF_ROLES)),
+    current: tuple = Depends(RESIDENT_LOOKUP),
     db: Session = Depends(get_db),
 ):
     """One resident (permitted fields) + their recent requests summary."""
+    actor, _role = current
+    tenant = tenant_of(actor)
     user = db.get(User, user_id)
-    if user is None or user.role.name != "resident":
+    if user is None or user.role.name != "resident" or user.barangay_id != tenant:
         return JSONResponse({"success": False, "message": "Not found."}, status_code=404)
     profile = user.resident_profile
     recent = (
         db.query(DocumentRequest)
-        .filter_by(resident_user_id=user.id)
+        .filter_by(resident_user_id=user.id, barangay_id=tenant)
         .order_by(DocumentRequest.updated_at.desc())
         .limit(10)
         .all()
@@ -104,6 +110,8 @@ def get_resident(
         for r in recent
     ]
     data["request_total"] = (
-        db.query(DocumentRequest).filter_by(resident_user_id=user.id).count()
+        db.query(DocumentRequest)
+        .filter_by(resident_user_id=user.id, barangay_id=tenant)
+        .count()
     )
     return {"success": True, "data": data}

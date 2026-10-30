@@ -49,6 +49,13 @@ class Config:
     UPLOAD_DIR = os.getenv("UPLOAD_DIR", "")
     MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "5"))
 
+    # Phase D: identity evidence is written outside the public tree
+    # (default ``backend/uploads/private``), and an ID number is only ever
+    # stored as a keyed HMAC — the secret must live outside the database
+    # (plan section 11.5). Unset means "store the last four digits only".
+    VERIFICATION_UPLOAD_DIR = os.getenv("VERIFICATION_UPLOAD_DIR", "")
+    VERIFICATION_HMAC_SECRET = os.getenv("VERIFICATION_HMAC_SECRET", "")
+
     # Hardening: cap every request body (uploads + 2 MB headroom so
     # multipart framing never masks the service's precise 413 message),
     # rate-limit public auth endpoints per minute (single-instance, in-memory;

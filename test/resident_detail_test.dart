@@ -82,12 +82,13 @@ Future<void> _pumpDetail(
 }
 
 void main() {
-  /// Timeline node labels render at 11px; the summary ApiStatusChip showing
-  /// the same status renders at 9px — this scopes assertions to the timeline.
+  /// Timeline node labels render at 12px (AppTokens.fsSmall); the summary
+  /// ApiStatusChip showing the same status renders at 11px (fsMeta) — this
+  /// scopes assertions to the timeline. Sizes from the type-scale pass.
   Finder node(String s) => find.byWidgetPredicate((w) =>
       w is Text &&
       w.data == s &&
-      (w.style?.fontSize ?? 0) == 11);
+      (w.style?.fontSize ?? 0) == 12);
 
   testWidgets('fresh request shows full pipeline with upcoming nodes',
       (tester) async {

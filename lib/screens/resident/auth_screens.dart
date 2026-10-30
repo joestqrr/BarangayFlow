@@ -1,11 +1,14 @@
 // Welcome + Login and Registration, drawn in the prototype's style.
-// No network calls happen until the user taps a button, so widget tests
-// and offline boots stay fast.
+// Login stays network-free until the user taps a button. The registration
+// screen loads the public barangay directory once when it opens (Phase A:
+// a resident must pick the barangay they are joining).
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/contact_number.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
@@ -85,6 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Section stagger mirrors the resident home's entrance (SoftRise 60ms
     // steps), so the splash handoff lands on a choreographed page instead
     // of a flat block. The error box plays its rise whenever it mounts.
@@ -97,14 +101,14 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 24),
           SoftRise(
             delay: 60.ms,
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Eyebrow('Welcome back'),
                 Text('Sign in', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('Track your barangay requests with ease.',
-                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
               ],
             ),
           ),
@@ -124,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _actions() {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -135,11 +140,11 @@ class _LoginScreenState extends State<LoginScreen> {
         Center(
           child: TextButton(
             onPressed: widget.onSwitch,
-            child: const Text("No account yet? Create one",
+            child: Text("No account yet? Create one",
                 style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w700,
-                    color: AppTokens.primary)),
+                    color: c.primary)),
           ),
         ),
         const ServerAddressLink(),
@@ -154,10 +159,10 @@ class _LoginScreenState extends State<LoginScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label,
-            style: const TextStyle(
-                fontSize: 12,
+            style: TextStyle(
+                fontSize: AppTokens.fsSmall,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF344255))),
+                color: AppColors.of(context).inkSoft)),
         const SizedBox(height: 7),
         input,
       ],
@@ -190,20 +195,21 @@ class _ErrorBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTokens.redSoft,
+        color: c.redSoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: AppTokens.red, size: 20),
+          Icon(Icons.error_outline, color: c.red, size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(message,
-                style: const TextStyle(fontSize: 12, color: AppTokens.red)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
           ),
         ],
       ),
@@ -227,8 +233,33 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final fullName = TextEditingController();
   final address = TextEditingController();
   final contact = TextEditingController();
+  final purok = TextEditingController();
+  final birthdate = TextEditingController();
   bool busy = false;
   String? error;
+  bool consent = false;
+
+  /// Shown under the contact field itself: the value is optional, so the
+  /// problem is local to one field and does not belong in the form banner.
+  String? contactError;
+
+  /// Phase D (plan §9): the exact consent text a resident agreed to is stamped
+  /// on the account, so a later privacy-notice change is auditable.
+  static const privacyConsentVersion = 'privacy-2026-01';
+
+  // Public barangay directory (Phase A). Only barangays that accept
+  // registrations are selectable; the rest are listed as unavailable.
+  List<Map<String, dynamic>> _openBarangays = const [];
+  int _closedCount = 0;
+  int? _barangayId;
+  bool loadingBarangays = true;
+  String? barangayError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBarangays();
+  }
 
   @override
   void dispose() {
@@ -237,13 +268,70 @@ class _RegisterScreenState extends State<RegisterScreen> {
     fullName.dispose();
     address.dispose();
     contact.dispose();
+    purok.dispose();
+    birthdate.dispose();
     super.dispose();
   }
 
+  Future<void> _loadBarangays() async {
+    setState(() {
+      loadingBarangays = true;
+      barangayError = null;
+    });
+    try {
+      final body = await widget.session.authed().get('/api/barangays');
+      final rows = (body['data'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final open = rows
+          .where((b) => b['accepting_registrations'] == true)
+          .toList()
+        ..sort((a, b) =>
+            (a['name'] as String).compareTo(b['name'] as String));
+      if (!mounted) return;
+      setState(() {
+        _openBarangays = open;
+        _closedCount = rows.length - open.length;
+        _barangayId = open.isEmpty ? null : open.first['id'] as int;
+        loadingBarangays = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        barangayError = e.message;
+        loadingBarangays = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        barangayError = 'Could not load the barangay list.';
+        loadingBarangays = false;
+      });
+    }
+  }
+
   Future<void> _register() async {
+    final barangayId = _barangayId;
+    if (barangayId == null) {
+      setState(() => error = 'Select your barangay.');
+      return;
+    }
+    if (!consent) {
+      setState(() => error = 'Please agree to the privacy notice.');
+      return;
+    }
+    // Sending an unusable number means the office cannot text the resident
+    // when the document is ready, so catch it here instead of storing it.
+    final contactNumber = ContactNumber.normalize(contact.text);
+    if (contactNumber == null) {
+      setState(() => contactError = ContactNumber.error);
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
+      contactError = null;
     });
     try {
       await widget.session.register(
@@ -251,7 +339,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: password.text,
         fullName: fullName.text.trim(),
         address: address.text.trim(),
-        contactNumber: contact.text.trim(),
+        barangayId: barangayId,
+        contactNumber: contactNumber,
+        purok: purok.text.trim(),
+        birthdate: birthdate.text.trim(),
+        consentVersion: privacyConsentVersion,
       );
     } on ApiException catch (e) {
       setState(() => error = e.message);
@@ -262,8 +354,81 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  /// Barangay picker: the one field the resident cannot fill in later.
+  Widget _barangayPicker() {
+    final c = AppColors.of(context);
+    if (loadingBarangays) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: Center(child: SizedBox(height: 18, width: 18,
+            child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+    if (barangayError != null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(barangayError!,
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
+            ),
+            TextButton(onPressed: _loadBarangays, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+    if (_openBarangays.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Text(
+          'No barangay is accepting registrations yet. Please check back soon.',
+          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Barangay',
+              style: TextStyle(
+                  fontSize: AppTokens.fsSmall,
+                  fontWeight: FontWeight.w700,
+                  color: c.inkSoft)),
+          const SizedBox(height: 7),
+          DropdownButtonFormField<int>(
+            initialValue: _barangayId,
+            isExpanded: true,
+            decoration: const InputDecoration(hintText: 'Select your barangay'),
+            items: [
+              for (final b in _openBarangays)
+                DropdownMenuItem<int>(
+                  value: b['id'] as int,
+                  child: Text(b['name'] as String,
+                      overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (value) => setState(() => _barangayId = value),
+          ),
+          if (_closedCount > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              _closedCount == 1
+                  ? '1 more barangay in Cabadbaran City is not open yet.'
+                  : '$_closedCount more barangays in Cabadbaran City are not open yet.',
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     // Same section stagger as the login form — both auth screens share the
     // resident home's entrance grammar.
     return ResponsiveAuthCard(
@@ -275,7 +440,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           const SizedBox(height: 20),
           SoftRise(
             delay: 60.ms,
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -284,7 +449,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     style: TextStyle(
                         fontSize: 25, fontWeight: FontWeight.w800)),
                 Text('One account for all your document requests.',
-                    style: TextStyle(fontSize: 13, color: AppTokens.muted)),
+                    style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
               ],
             ),
           ),
@@ -296,15 +461,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _field(fullName, 'Full name', 'Juan Dela Cruz'),
+                _barangayPicker(),
                 _field(email, 'Email', 'you@example.com',
                     keyboard: TextInputType.emailAddress),
                 _field(password, 'Password (min. 8 characters)', '••••••••',
                     obscure: true),
                 _field(address, 'Address', 'House no., street, barangay'),
-                _field(contact, 'Contact number (optional)', '09xx xxx xxxx',
-                    keyboard: TextInputType.phone),
+                _field(
+                    contact, 'Contact number (optional)', ContactNumber.example,
+                    keyboard: TextInputType.phone,
+                    errorText: contactError,
+                    onChanged: (_) {
+                      if (contactError != null) {
+                        setState(() => contactError = null);
+                      }
+                    }),
+                _field(purok, 'Purok / sitio (optional)', 'Purok 3'),
+                _field(birthdate, 'Birthdate (optional)', 'YYYY-MM-DD',
+                    keyboard: TextInputType.datetime),
               ],
             ),
+          ),
+          SoftRise(
+            delay: 150.ms,
+            child: _consentRow(),
           ),
           if (error != null) ...[
             const SizedBox(height: 4),
@@ -324,11 +504,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 Center(
                   child: TextButton(
                     onPressed: widget.onSwitch,
-                    child: const Text('Already have an account? Sign in',
+                    child: Text('Already have an account? Sign in',
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTokens.fsSmall,
                             fontWeight: FontWeight.w700,
-                            color: AppTokens.primary)),
+                            color: c.primary)),
                   ),
                 ),
               ],
@@ -339,24 +519,72 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  /// Consent is recorded, not assumed: the checkbox gates registration and the
+  /// version string travels to the server with it.
+  Widget _consentRow() {
+    final c = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => setState(() => consent = !consent),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: Checkbox(
+                  value: consent,
+                  onChanged: (v) => setState(() => consent = v ?? false),
+                  visualDensity: VisualDensity.compact,
+                  // The sentence beside the box is a separate semantics node,
+                  // so the box itself has to say what it agrees to — an
+                  // unnamed checkbox is a blind dead end at the one point in
+                  // the app where consent is legally recorded.
+                  semanticLabel: 'I agree to the privacy notice',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'I agree that this barangay may keep the details I send to '
+                  'process my requests, and that my identity may be checked. '
+                  'I can ask for my data to be deleted.',
+                  style: TextStyle(fontSize: 12, height: 1.45, color: c.muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _field(TextEditingController controller, String label, String hint,
-      {bool obscure = false, TextInputType? keyboard}) {
+      {bool obscure = false,
+      TextInputType? keyboard,
+      String? errorText,
+      ValueChanged<String>? onChanged}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
-              style: const TextStyle(
-                  fontSize: 12,
+              style: TextStyle(
+                  fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF344255))),
+                  color: AppColors.of(context).inkSoft)),
           const SizedBox(height: 7),
           TextField(
             controller: controller,
             obscureText: obscure,
             keyboardType: keyboard,
-            decoration: InputDecoration(hintText: hint),
+            onChanged: onChanged,
+            decoration: InputDecoration(hintText: hint, errorText: errorText),
           ),
         ],
       ),

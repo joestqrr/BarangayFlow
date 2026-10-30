@@ -7,10 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
+import '../../api/document_schema.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/offline_cache.dart';
 import '../../offline/offline_sync.dart';
 import '../../offline/request_draft.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
@@ -95,7 +97,20 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
   }
 
   Widget _content(Map<String, dynamic> doc) {
-    final reqs = List<Map<String, dynamic>>.from(doc['requirements'] as List? ?? []);
+    final c = AppColors.of(context);
+    final schema = DocumentSchema.fromDocumentType(doc);
+    // Slots come from the published version, so the checklist below is the
+    // same list the form will ask for — no second hardcoded copy to drift.
+    final slots = schema.slots.isNotEmpty
+        ? schema.slots
+        : [
+            for (final r in List<Map<String, dynamic>>.from(
+                doc['requirements'] as List? ?? []))
+              DocSlot.tryParse(r),
+          ].whereType<DocSlot>().toList();
+    final questions = schema.fields.length;
+    final eligibility = '${doc['eligibility_note'] ?? ''}'.trim();
+    final instructions = '${doc['instructions'] ?? ''}'.trim();
     return Stack(
       children: [
         SingleChildScrollView(
@@ -115,18 +130,18 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                         height: 66,
                         margin: const EdgeInsets.only(bottom: 17),
                         decoration: BoxDecoration(
-                          color: AppTokens.primarySoft,
+                          color: c.primarySoft,
                           borderRadius: BorderRadius.circular(22),
                           boxShadow: [
                             BoxShadow(
-                              color: AppTokens.primary.withValues(alpha: 0.55),
+                              color: c.primary.withValues(alpha: 0.55),
                               blurRadius: 24,
-                              offset: const Offset(0, 12),
+                              offset: Offset(0, 12),
                               spreadRadius: -14,
                             ),
                           ],
                         ),
-                        child: const Icon(Icons.verified_user_outlined, size: 34, color: AppTokens.primary),
+                        child: Icon(Icons.verified_user_outlined, size: 34, color: c.primary),
                       ),
                       const Eyebrow('Document request'),
                       const SizedBox(height: 5),
@@ -135,7 +150,7 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                               fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: -1.0, height: 1.2)),
                       const SizedBox(height: 7),
                       Text('${doc['description'] ?? ''}',
-                          style: const TextStyle(fontSize: 13, color: AppTokens.muted, height: 1.65)),
+                          style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted, height: 1.65)),
                     ],
                   ),
                 ),
@@ -147,9 +162,9 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                   padding: const EdgeInsets.all(17),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: c.surface,
                     borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                    border: Border.all(color: const Color(0xCCE8E7E2)),
+                    border: Border.all(color: c.borderSoft),
                     boxShadow: AppTokens.shadowSm,
                   ),
                   child: Column(
@@ -158,38 +173,72 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                       const Text('Before you start',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.32)),
                       const SizedBox(height: 4),
-                      const Text('Have these ready to complete your request.',
-                          style: TextStyle(fontSize: 11, color: AppTokens.muted)),
+                      Text(
+                          slots.isEmpty
+                              ? 'Nothing to prepare — this one is answered entirely on the form.'
+                              : 'Have these ready. You can attach them after filling in the form.',
+                          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                       const SizedBox(height: 16),
-                      for (final r in reqs.isEmpty
-                          ? [
-                              {'label': 'Valid government ID', 'detail': 'Photo or scanned copy'},
-                              {'label': 'Proof of residency', 'detail': 'Utility bill or barangay ID'},
-                              {'label': 'Purpose of request', 'detail': 'A short description is enough'},
-                            ]
-                          : reqs)
+                      for (final slot in slots)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 16),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.check_circle_outline, color: AppTokens.green, size: 22),
+                              Icon(
+                                  slot.required
+                                      ? Icons.check_circle_outline
+                                      : Icons.add_circle_outline,
+                                  color: slot.required ? c.green : c.muted,
+                                  size: 22),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('${r['label']}',
-                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                                    if ((r['detail'] ?? '') != '')
-                                      Text('${r['detail']}',
-                                          style: const TextStyle(fontSize: 10, color: AppTokens.muted)),
+                                    Text(slot.label,
+                                        style: const TextStyle(
+                                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                                    Text(
+                                        [
+                                          slot.required ? 'Required' : 'Optional',
+                                          slot.acceptLabel,
+                                          if (slot.maxMb != null) 'up to ${slot.maxMb} MB',
+                                        ].join(' \u00b7 '),
+                                        style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                                   ],
                                 ),
                               ),
                             ],
                           ),
                         ),
+                      if (questions > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.edit_note, color: c.primary, size: 22),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('$questions question${questions == 1 ? '' : 's'} to answer',
+                                        style: const TextStyle(
+                                            fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                                    Text('Asked by ${doc['name']} version ${schema.version}',
+                                        style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (eligibility.isNotEmpty)
+                        _note(c, 'Who can request this', eligibility),
+                      if (instructions.isNotEmpty)
+                        _note(c, 'How to claim it', instructions),
                     ],
                   ),
                 ),
@@ -214,20 +263,20 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                   padding: const EdgeInsets.all(13),
                   margin: const EdgeInsets.only(top: 0, bottom: 8),
                   decoration: BoxDecoration(
-                    color: AppTokens.primarySoft,
+                    color: c.primarySoft,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline, color: AppTokens.primaryDark, size: 20),
+                      Icon(Icons.info_outline, color: c.primaryDark, size: 20),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
                           (doc['pickup_note'] as String?)?.isNotEmpty == true
                               ? '${doc['pickup_note']}'
                               : 'You’ll receive a notification when your document is ready. Bring your original ID at pickup.',
-                          style: const TextStyle(fontSize: 10, color: Color(0xFF514F80), height: 1.6),
+                          style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.6),
                         ),
                       ),
                     ],
@@ -246,8 +295,12 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Container(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 17),
-                color: Colors.white.withValues(alpha: 0.95),
+                key: const ValueKey('sticky-action'),
+                padding: EdgeInsets.fromLTRB(18, 12, 18, 17),
+                // navTint is the theme-aware blurred-bar tint (white-ish in
+                // light, deep surface in dark). onBrand is white in both
+                // modes, which left a white slab under the buttons in dark.
+                color: c.navTint,
                 child: FlowButton(
                   label: 'Start request',
                   trailingIcon: Icons.arrow_forward,
@@ -262,35 +315,77 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
     );
   }
 
-  Widget _info(IconData icon, String small, String strong) => Container(
+  Widget _note(AppColors c, String title, String body) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: c.primary, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                Text(body,
+                    style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.5)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _info(IconData icon, String small, String strong) {
+    final c = AppColors.of(context);
+    return Container(
         padding: const EdgeInsets.all(14),
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(AppTokens.radiusMd),
           boxShadow: AppTokens.shadowSm,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: AppTokens.primary, size: 22),
+            Icon(icon, color: c.primary, size: 22),
             const SizedBox(width: 9),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(small, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                  Text(small, style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                   const SizedBox(height: 3),
-                  Text(strong, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                  Text(strong, style: const TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
           ],
         ),
       );
+  }
 }
 
 // ── Request form ──────────────────────────────────────────
+//
+// Phase B: the questions and the file slots come from the document type's
+// **published schema**, so two barangays can ask different things for the
+// same service without a new build. The backend validates every answer again
+// (`services/catalog.validate_form_data`); the checks here only save a round
+// trip.
+/// Keeps a value inside [lo]..[hi]. Used for the date picker, which asserts
+/// rather than clamps when handed an out-of-range initial date.
+DateTime _clampDate(DateTime d, DateTime lo, DateTime hi) {
+  if (d.isBefore(lo)) return lo;
+  if (d.isAfter(hi)) return hi;
+  return d;
+}
+
 class RequestFormScreen extends StatefulWidget {
   const RequestFormScreen({
     super.key,
@@ -309,9 +404,11 @@ class RequestFormScreen extends StatefulWidget {
 }
 
 class _RequestFormScreenState extends State<RequestFormScreen> {
+  /// Legacy free-text purpose. Only rendered when the published schema does
+  /// not already ask for `purpose` — the server copies that answer into the
+  /// same column, so the resident is never asked twice.
   final purpose = TextEditingController();
   String? requestType;
-  PlatformFile? picked;
   bool busy = false;
   String? error;
   bool _dragHover = false;
@@ -321,71 +418,204 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
   /// document-type the Requirements screen fetched, so the form header and
   /// review never hardcode a type the resident didn't pick.
   String docName = '';
+  String docDescription = '';
+  DocumentSchema schema = DocumentSchema.empty;
+  bool _schemaLoaded = false;
+
+  /// Answers by schema field key. Values are String, double or bool.
+  final Map<String, dynamic> answers = {};
+  final Map<String, TextEditingController> _controllers = {};
+
+  /// One picked file per attachment slot key.
+  final Map<String, PlatformFile> picked = {};
+
+  /// Field key → message, from the last local (UX) validation pass.
+  Map<String, String> fieldErrors = {};
+
+  /// Scroll targets, so a failed validation can bring the topmost problem into
+  /// view instead of only flagging it off-screen.
+  final Map<String, GlobalKey> _fieldKeys = {};
+  GlobalKey _keyFor(String fieldKey) =>
+      _fieldKeys.putIfAbsent(fieldKey, () => GlobalKey());
+
+  /// Drops one field's message, and the summary banner with it — the banner
+  /// reads "complete the highlighted fields", which stops being true the moment
+  /// the last highlight clears. Call inside setState.
+  void _clearFieldErrorInPlace(String fieldKey) {
+    fieldErrors.remove(fieldKey);
+    if (fieldErrors.isEmpty) error = null;
+  }
+
+  /// Same, for callers with no other reason to rebuild.
+  void _clearFieldError(String fieldKey) {
+    if (!fieldErrors.containsKey(fieldKey) && error == null) return;
+    setState(() => _clearFieldErrorInPlace(fieldKey));
+  }
+
+  /// Field keys in the order they appear, so "the first problem" is the one
+  /// nearest the top of the form.
+  Iterable<String> _errorOrder() sync* {
+    for (final f in schema.fields) {
+      if (fieldErrors.containsKey(f.key)) yield f.key;
+    }
+    // Only when it is the legacy free-text field, not a schema question that
+    // happens to be keyed `purpose`.
+    if (!schema.hasPurposeField && fieldErrors.containsKey('purpose')) {
+      yield 'purpose';
+    }
+    if (fieldErrors.containsKey('attachment:')) yield 'attachment:';
+    for (final slot in schema.slots) {
+      final key = 'attachment:${slot.key}';
+      if (fieldErrors.containsKey(key)) yield key;
+    }
+  }
+
+  void _scrollToFirstError() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final key in _errorOrder()) {
+        final target = _fieldKeys[key]?.currentContext;
+        if (target == null || !target.mounted) continue;
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 280),
+          curve: AppTokens.ease,
+          alignment: 0.08,
+        );
+        return;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadDocName();
+    _loadDoc();
   }
 
-  Future<void> _loadDocName() async {
+  Future<void> _loadDoc() async {
+    Map<String, dynamic>? doc;
     try {
       final res = await fetchPersisted(
           '/api/document-types/${widget.docId}',
           () => widget.api.get('/api/document-types/${widget.docId}'));
-      final name = '${(res['data'] as Map)['name'] ?? ''}'.trim();
-      if (mounted && name.isNotEmpty) setState(() => docName = name);
+      doc = Map<String, dynamic>.from(res['data'] as Map);
     } catch (_) {
-      // Offline: fall back to the cached catalog, then to the neutral label.
-      final cached = await cachedDocumentType(widget.docId);
-      final name = '${cached?['name'] ?? ''}'.trim();
-      if (mounted && name.isNotEmpty) setState(() => docName = name);
+      // Offline: fall back to the cached catalog entry (which carries the
+      // schema cached when the resident opened Requirements).
+      doc = await cachedDocumentType(widget.docId);
     }
+    if (!mounted) return;
+    final loaded = DocumentSchema.fromDocumentType(doc ?? const {});
+    setState(() {
+      docName = '${doc?['name'] ?? ''}'.trim();
+      docDescription = '${doc?['description'] ?? ''}'.trim();
+      schema = loaded;
+      _schemaLoaded = true;
+      for (final f in loaded.fields) {
+        if (f.isText) {
+          _controllers[f.key] ??= TextEditingController();
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
     purpose.dispose();
+    for (final ctl in _controllers.values) {
+      ctl.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _pickFile() async {
+  DocSlot? _firstMissingSlot() {
+    for (final slot in schema.slots) {
+      if (slot.required && !picked.containsKey(slot.key)) return slot;
+    }
+    return null;
+  }
+
+  int get _maxUploadMb {
+    // The global cap is 5 MB; a slot may ask for less.
+    return 5;
+  }
+
+  Future<void> _pickFile({DocSlot? slot}) async {
+    final extensions = slot?.pickerExtensions ?? const ['jpg', 'jpeg', 'png', 'pdf'];
     final file = await FilePicker.pickFile(
       type: FileType.custom,
-      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+      allowedExtensions: extensions,
     );
     if (file == null) return;
     final len = await file.length() ?? file.lengthSync() ?? 0;
-    if (len > 5 * 1024 * 1024) {
-      setState(() => error = 'File exceeds the 5 MB limit.');
+    final limitMb = slot?.maxMb ?? _maxUploadMb;
+    final cap = (slot?.maxMb != null && slot!.maxMb! < _maxUploadMb)
+        ? limitMb
+        : _maxUploadMb;
+    if (len > cap * 1024 * 1024) {
+      setState(() => error = '“${file.name}” exceeds the $cap MB limit.');
+      return;
+    }
+    final ext = file.name.toLowerCase().split('.').last;
+    final accepted = slot?.pickerExtensions ??
+        const ['jpg', 'jpeg', 'png', 'pdf'];
+    if (slot != null && !accepted.contains(ext)) {
+      setState(() => error =
+          '“${file.name}” is not accepted here. Use ${slot.acceptLabel}.');
       return;
     }
     setState(() {
-      picked = file;
+      picked[slot?.key ?? ''] = file;
       error = null;
+      if (slot != null) fieldErrors.remove('attachment:${slot.key}');
     });
   }
 
-  void _goToReview() {
-    if (purpose.text.trim().isEmpty) {
-      setState(() => error = 'Please tell us what the document is for.');
-      return;
+  /// Collected answers, blanks dropped — the same shape the server stores.
+  Map<String, dynamic> _cleanAnswers() =>
+      DocumentSchema.cleanAnswers(schema, answers);
+
+  /// The value the server will keep in the legacy `purpose` column.
+  String _purposeValue() {
+    final fromSchema = answers['purpose'];
+    if (fromSchema != null && '$fromSchema'.trim().isNotEmpty) {
+      return '$fromSchema'.trim();
+    }
+    return purpose.text.trim();
+  }
+
+  bool _validate() {
+    final errors = <String, String>{};
+    if (!schema.hasPurposeField && purpose.text.trim().isEmpty) {
+      errors['purpose'] = 'Please tell us what the document is for.';
+    }
+    errors.addAll(schema.validateAnswers(answers));
+    for (final slot in schema.slots) {
+      if (slot.required && !picked.containsKey(slot.key)) {
+        errors['attachment:${slot.key}'] = '${slot.label} is required.';
+      }
     }
     setState(() {
-      error = null;
-      step = 1;
+      fieldErrors = errors;
+      error = errors.isEmpty ? null : 'Please complete the highlighted fields.';
     });
+    if (errors.isNotEmpty) _scrollToFirstError();
+    return errors.isEmpty;
+  }
+
+  void _goToReview() {
+    if (!_validate()) return;
+    setState(() => step = 1);
   }
 
   Future<void> _submit() async {
     if (step != 1) return;
-    if (purpose.text.trim().isEmpty) {
-      setState(() {
-        step = 0;
-        error = 'Please tell us what the document is for.';
-      });
+    if (!_validate()) {
+      setState(() => step = 0);
       return;
     }
+    final formData = _cleanAnswers();
     setState(() {
       busy = true;
       error = null;
@@ -396,20 +626,22 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       final outcome = await widget.sync.submit(
         docId: widget.docId,
         docName: docName,
-        purpose: purpose.text.trim(),
+        purpose: _purposeValue(),
         requestType: requestType,
+        formData: formData,
       );
       // New request (or a draft about to become one), so cached lists are stale.
       invalidateApiCache('/api/requests');
 
       if (outcome.isQueued) {
         final draft = outcome.draft!;
-        if (picked != null && mounted) {
+        if (picked.isNotEmpty && mounted) {
           // Files are not queued offline: the attachment endpoint needs a
           // server-side request id that does not exist yet.
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(
-                'Saved offline. Add “${picked!.name}” from the request after it is submitted.'),
+                'Saved offline. Add the ${picked.length} file'
+                '${picked.length == 1 ? '' : 's'} from the request after it is submitted.'),
             duration: const Duration(seconds: 6),
           ));
         }
@@ -419,44 +651,78 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
       final data = outcome.request!;
       final int id = data['id'] as int;
-      if (picked != null) {
+      final failed = <String>[];
+      for (final entry in picked.entries) {
         try {
-          if (picked!.path != null && !kIsWeb) {
+          final fields = <String, String>{
+            if (entry.key.isNotEmpty) 'requirement_key': entry.key,
+          };
+          if (entry.value.path != null && !kIsWeb) {
             await widget.api.upload(
               '/api/requests/$id/attachments',
-              picked!.path!,
+              entry.value.path!,
               'file',
+              fields: fields,
             );
           } else {
-            final bytes = await picked!.readAsBytes();
+            final bytes = await entry.value.readAsBytes();
             await widget.api.uploadBytes(
               '/api/requests/$id/attachments',
               bytes,
-              picked!.name,
+              entry.value.name,
               'file',
+              fields: fields,
             );
           }
         } on ApiException catch (e) {
-          // Request was created; only the file failed. The form is about to
-          // be replaced by the Success screen, so a setState error here would
-          // never render — surface it as a SnackBar instead and let the
-          // resident attach the file from the request page.
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(
-                  'Request created, but the file failed: ${e.message}. '
-                  'Open the request to add it.'),
-              duration: const Duration(seconds: 6),
-            ));
-          }
-          widget.onNavigate('success',
-              requestId: id, refNo: data['reference_number'] as String);
-          return;
+          // The request itself was created; only a file failed. The form is
+          // about to be replaced by Success, so a setState error would never
+          // render — collect it and show a SnackBar instead.
+          failed.add('${entry.value.name}: ${e.message}');
         }
       }
-      widget.onNavigate('success', requestId: id, refNo: data['reference_number'] as String);
+      if (failed.isNotEmpty && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Request created, but ${failed.length} file'
+              '${failed.length == 1 ? '' : 's'} failed — ${failed.first}. '
+              'Open the request to add it.'),
+          duration: const Duration(seconds: 6),
+        ));
+      }
+      widget.onNavigate('success',
+          requestId: id, refNo: data['reference_number'] as String);
     } on ApiException catch (e) {
-      setState(() => error = e.message);
+      // Phase D: the identity gate refused this submission. Queuing it would
+      // only move the refusal to the next sync (it is a 403, not a network
+      // failure, so `OfflineSync` rethrows rather than parking it) — send the
+      // resident to the check instead.
+      if (e.code == 'verification_required') {
+        if (!mounted) return;
+        setState(() => busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.message),
+          duration: const Duration(seconds: 5),
+        ));
+        widget.onNavigate('verification');
+        return;
+      }
+      if (e.errors.isNotEmpty) {
+        // The server is the authority: put its field-level messages on the
+        // inputs that caused them and return to the questions so the resident
+        // can fix them.
+        setState(() {
+          fieldErrors = {
+            for (final entry in e.errors.entries)
+              if (!entry.key.startsWith('attachment:'))
+                entry.key: entry.value,
+          };
+          error = e.message;
+          step = 0;
+        });
+      } else {
+        setState(() => error = e.message);
+      }
     } catch (_) {
       setState(() => error = 'Could not reach the server.');
     } finally {
@@ -464,14 +730,65 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     }
   }
 
+  /// True once the resident has typed or attached anything worth keeping.
+  /// Drives the discard guard on every way out of the form.
+  bool get _hasUnsavedWork {
+    if (purpose.text.trim().isNotEmpty) return true;
+    if (requestType != null) return true;
+    if (picked.isNotEmpty) return true;
+    for (final v in answers.values) {
+      if (v is bool) {
+        if (v) return true;
+      } else if ('$v'.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The one way out of this screen, shared by the header back arrow, the
+  /// bottom Back button and the system back gesture.
+  ///
+  /// Everything typed into this form lives in `State`, so leaving without a
+  /// word destroyed the whole request. Step 1 just steps back to the
+  /// questions (nothing is lost there); step 0 asks first when there is
+  /// something to lose.
+  Future<void> _leave() async {
+    if (busy) return;
+    if (step == 1) {
+      setState(() => step = 0);
+      return;
+    }
+    if (_hasUnsavedWork) {
+      final c = AppColors.of(context);
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard this request?'),
+          content: const Text(
+              'The details you filled in have not been sent to the barangay '
+              'office and will be lost.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep editing')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text('Discard', style: TextStyle(color: c.red))),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    widget.onNavigate('requirements', docId: widget.docId);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final c = AppColors.of(context);
+    final content = Column(
       children: [
-        FloatingBackHeader(
-            onBack: () => step == 1
-                ? setState(() => step = 0)
-                : widget.onNavigate('requirements', docId: widget.docId)),
+        FloatingBackHeader(onBack: _leave),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
@@ -493,128 +810,101 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                       const SizedBox(height: 5),
                       Text(
                           step == 0
-                              ? 'Tell us what the document will be used for.'
+                              ? (docDescription.isEmpty
+                                  ? 'Answer the questions below.'
+                                  : docDescription)
                               : 'Check everything looks right before you send it.',
-                          style: const TextStyle(fontSize: 13, color: AppTokens.muted)),
+                          style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted)),
                     ],
                   ),
                 ),
                 if (step == 0) ...[
-                const SizedBox(height: 20),
-                SoftRise(
-                  delay: 80.ms,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Purpose of request',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
-                      const SizedBox(height: 7),
-                      TextField(
-                        controller: purpose,
-                        maxLines: 4,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: const InputDecoration(hintText: 'e.g. Employment requirement'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 17),
-                SoftRise(
-                  delay: 120.ms,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Request type',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
-                      const SizedBox(height: 7),
-                      DropdownButtonFormField<String>(
-                        initialValue: requestType,
-                        hint: const Text('Select a request type', style: TextStyle(fontSize: 12)),
-                        style: const TextStyle(fontSize: 12, color: AppTokens.ink),
-                        items: const ['Employment', 'Business permit', 'Personal records']
-                            .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                            .toList(),
-                        onChanged: (v) => setState(() => requestType = v),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 17),
-                SoftRise(
-                  delay: 160.ms,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Supporting documents',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF334155))),
-                      const SizedBox(height: 7),
-                      MouseRegion(
-                        onEnter: (_) => setState(() => _dragHover = true),
-                        onExit: (_) => setState(() => _dragHover = false),
-                        child: GestureDetector(
-                          onTap: _pickFile,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            curve: AppTokens.ease,
-                            constraints: const BoxConstraints(minHeight: 120),
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 18),
-                            // Color/border change only — no shift (flickers).
-                            decoration: BoxDecoration(
-                              color: _dragHover ? AppTokens.primarySoft : AppTokens.uploadBg,
-                              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                              border: Border.all(
-                                color: _dragHover ? AppTokens.primary : AppTokens.uploadBorder,
-                                width: 1.5,
-                                style: BorderStyle.solid,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 40,
-                                  height: 40,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    boxShadow: AppTokens.shadowSm,
-                                  ),
-                                  child: Icon(
-                                    picked == null ? Icons.upload_file : Icons.check_circle,
-                                    color: picked == null ? AppTokens.primary : AppTokens.green,
-                                    size: 22,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(picked == null ? 'Tap to upload files' : picked!.name,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                                const Text('JPG, PNG or PDF · Max 5 MB',
-                                    style: TextStyle(fontSize: 9, color: AppTokens.muted)),
-                              ],
-                            ),
-                          ),
+                  if (!_schemaLoaded) ...[
+                    const SizedBox(height: 20),
+                    const ShimmerCard(height: 180, radius: 20),
+                  ] else ...[
+                    const SizedBox(height: 20),
+                    // Schema fields first, in the order the barangay chose.
+                    for (int i = 0; i < schema.fields.length; i++)
+                      Padding(
+                        key: _keyFor(schema.fields[i].key),
+                        padding: const EdgeInsets.only(bottom: 17),
+                        child: SoftRise(
+                          delay: Duration(milliseconds: 60 + (i * 30).clamp(0, 200)),
+                          child: _fieldInput(schema.fields[i]),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.lock, size: 16, color: AppTokens.primaryDark),
-                      SizedBox(width: 9),
-                      Expanded(
-                        child: Text('Your information is securely handled by authorized barangay staff.',
-                            style: TextStyle(fontSize: 9, color: AppTokens.primaryDark, height: 1.5)),
+                    // No `purpose` in the schema: keep the v0.1 free-text ask.
+                    if (!schema.hasPurposeField) ...[
+                      SoftRise(
+                        key: _keyFor('purpose'),
+                        delay: 80.ms,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Purpose of request',
+                                style: TextStyle(
+                                    fontSize: AppTokens.fsSmall,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.inkSoft)),
+                            const SizedBox(height: 7),
+                            TextField(
+                              controller: purpose,
+                              maxLines: 4,
+                              style: const TextStyle(fontSize: AppTokens.fsSmall),
+                              onChanged: (_) => _clearFieldError('purpose'),
+                              decoration: InputDecoration(
+                                hintText: 'e.g. Employment requirement',
+                                errorText: fieldErrors['purpose'],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(height: 17),
                     ],
+                    SoftRise(
+                      delay: 120.ms,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Request type',
+                              style: TextStyle(
+                                  fontSize: AppTokens.fsSmall,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.inkSoft)),
+                          const SizedBox(height: 7),
+                          DropdownButtonFormField<String>(
+                            initialValue: requestType,
+                            hint: Text('Select a request type',
+                                style: TextStyle(fontSize: AppTokens.fsSmall)),
+                            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.ink),
+                            items: const ['Employment', 'Business permit', 'Personal records']
+                                .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                                .toList(),
+                            onChanged: (v) => setState(() => requestType = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 17),
+                    ..._attachmentSection(),
+                  ],
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: EdgeInsets.all(13),
+                    decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lock, size: 16, color: c.primaryDark),
+                        SizedBox(width: 9),
+                        Expanded(
+                          child: Text('Your information is securely handled by authorized barangay staff.',
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.primaryDark, height: 1.5)),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
                 ], // ── end step 0 fields ──
                 if (step == 1) ...[
                   const SizedBox(height: 20),
@@ -624,15 +914,15 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                   ),
                   const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.all(13),
-                    decoration: BoxDecoration(color: AppTokens.primarySoft, borderRadius: BorderRadius.circular(16)),
-                    child: const Row(
+                    padding: EdgeInsets.all(13),
+                    decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(16)),
+                    child: Row(
                       children: [
-                        Icon(Icons.lock, size: 16, color: AppTokens.primaryDark),
+                        Icon(Icons.lock, size: 16, color: c.primaryDark),
                         SizedBox(width: 9),
                         Expanded(
                           child: Text('Your information is securely handled by authorized barangay staff.',
-                              style: TextStyle(fontSize: 9, color: AppTokens.primaryDark, height: 1.5)),
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.primaryDark, height: 1.5)),
                         ),
                       ],
                     ),
@@ -641,9 +931,9 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                 if (error != null) ...[
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AppTokens.redSoft, borderRadius: BorderRadius.circular(12)),
-                    child: Text(error!, style: const TextStyle(fontSize: 12, color: AppTokens.red)),
+                    padding: EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: c.redSoft, borderRadius: BorderRadius.circular(12)),
+                    child: Text(error!, style: TextStyle(fontSize: AppTokens.fsSmall, color: c.red)),
                   ).animate().shake(duration: 350.ms).fadeIn(duration: 250.ms),
                 ],
               ],
@@ -654,17 +944,17 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 17),
-              color: Colors.white.withValues(alpha: 0.95),
+              key: const ValueKey('sticky-action'),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 17),
+              // Same theme-aware bar tint as the requirements footer.
+              color: c.navTint,
               child: Row(
                 children: [
                   Expanded(
                     child: FlowButton(
                       label: step == 1 ? 'Edit details' : 'Back',
                       secondary: true,
-                      onTap: () => step == 1
-                          ? setState(() => step = 0)
-                          : widget.onNavigate('requirements', docId: widget.docId),
+                      onTap: _leave,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -683,82 +973,494 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
         ),
       ],
     );
+
+    // The form owns the back gesture: ResidentApp skips 'form' in its own
+    // PopScope so exactly one guard runs (two blocking PopScopes on one route
+    // would both fire and navigate twice).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _leave();
+      },
+      child: content,
+    );
+  }
+
+  // ── one input per schema field ───────────────────────────
+  Widget _fieldInput(DocField f) {
+    final c = AppColors.of(context);
+    final label = f.required ? '${f.label} *' : f.label;
+    final hint = f.helpText;
+    final errorText = fieldErrors[f.key];
+
+    Widget labelBlock() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.inkSoft)),
+            if (hint != null) ...[
+              const SizedBox(height: 2),
+              Text(hint,
+                  style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            ],
+            const SizedBox(height: 7),
+          ],
+        );
+
+    if (f.isCheckbox) {
+      // Material (not a decorated Container): a ListTile paints its ink on the
+      // nearest Material ancestor, and a DecoratedBox in between trips Flutter's
+      // "ink splashes may be invisible" assertion.
+      return Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: errorText != null ? c.red : c.borderSoft),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: CheckboxListTile(
+          value: answers[f.key] == true,
+          onChanged: (v) => setState(() {
+            answers[f.key] = v == true;
+            _clearFieldErrorInPlace(f.key);
+          }),
+          controlAffinity: ListTileControlAffinity.leading,
+          dense: true,
+          title: Text(label,
+              style: const TextStyle(
+                  fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+          subtitle: errorText != null
+              ? Text(errorText, style: TextStyle(fontSize: AppTokens.fsMeta, color: c.red))
+              : (hint != null
+                  ? Text(hint, style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted))
+                  : null),
+        ),
+      );
+    }
+
+    if (f.isSelect) {
+      final current = answers[f.key];
+      final valid = f.options.contains('$current');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          labelBlock(),
+          DropdownButtonFormField<String>(
+            initialValue: valid ? '$current' : null,
+            isExpanded: true,
+            hint: Text('Choose one', style: TextStyle(fontSize: AppTokens.fsSmall)),
+            style: TextStyle(fontSize: AppTokens.fsSmall, color: c.ink),
+            decoration: InputDecoration(errorText: errorText),
+            items: f.options
+                .map((o) => DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis)))
+                .toList(),
+            onChanged: (v) => setState(() {
+              answers[f.key] = v;
+              _clearFieldErrorInPlace(f.key);
+            }),
+          ),
+        ],
+      );
+    }
+
+    final ctl = _controllers[f.key] ??= TextEditingController();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        labelBlock(),
+        TextField(
+          controller: ctl,
+          maxLines: f.isLongText ? 4 : 1,
+          keyboardType: f.isNumber
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : TextInputType.text,
+          style: const TextStyle(fontSize: AppTokens.fsSmall),
+          onChanged: (v) {
+            answers[f.key] = v;
+            _clearFieldError(f.key);
+          },
+          decoration: InputDecoration(
+            hintText: switch (f.type) {
+              'date' => 'YYYY-MM-DD',
+              'number' => '0',
+              _ => null,
+            },
+            errorText: errorText,
+            suffixIcon: f.isDate
+                ? IconButton(
+                    tooltip: 'Pick a date',
+                    icon: Icon(Icons.calendar_today_outlined, size: 18, color: c.primary),
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final firstDate = DateTime(1900);
+                      final lastDate = DateTime(now.year + 1, 12, 31);
+                      // A typed 1899-06-01 or 2099-01-01 parses fine but sits
+                      // outside the pickable range, and showDatePicker asserts
+                      // on that instead of opening.
+                      final initial = _clampDate(
+                        DateTime.tryParse(ctl.text.trim()) ??
+                            DateTime(now.year - 18, now.month, now.day),
+                        firstDate,
+                        lastDate,
+                      );
+                      final chosen = await showDatePicker(
+                        context: context,
+                        initialDate: initial,
+                        firstDate: firstDate,
+                        lastDate: lastDate,
+                      );
+                      if (chosen == null) return;
+                      final iso = chosen.toIso8601String().split('T').first;
+                      ctl.text = iso;
+                      setState(() {
+                        answers[f.key] = iso;
+                        _clearFieldErrorInPlace(f.key);
+                      });
+                    },
+                  )
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── attachment slots ─────────────────────────────────────
+  List<Widget> _attachmentSection() {
+    final c = AppColors.of(context);
+    if (schema.slots.isEmpty) {
+      // Phase A shape: a type with no slots still accepts one optional file.
+      return [
+        SoftRise(
+          key: _keyFor('attachment:'),
+          delay: 160.ms,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Supporting documents',
+                  style: TextStyle(
+                      fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.inkSoft)),
+              const SizedBox(height: 7),
+              _uploadCard(
+                label: 'Tap to upload a file',
+                caption: 'JPG, PNG or PDF · Max 5 MB',
+                file: picked[''],
+                hasError: false,
+                onTap: () => _pickFile(),
+                onClear: picked.containsKey('')
+                    ? () => setState(() => picked.remove(''))
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    return [
+      SoftRise(
+        delay: 160.ms,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Supporting documents',
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.inkSoft)),
+            const SizedBox(height: 4),
+            Text(
+                '${schema.slots.where((s) => s.required).length} required · '
+                '${schema.slots.where((s) => !s.required).length} optional',
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+            const SizedBox(height: 10),
+            for (final slot in schema.slots)
+              Padding(
+                key: _keyFor('attachment:${slot.key}'),
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                              slot.required ? '${slot.label} *' : slot.label,
+                              style: TextStyle(
+                                  fontSize: AppTokens.fsSmall,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.inkSoft)),
+                        ),
+                        if (!slot.required) ...[
+                          const SizedBox(width: 6),
+                          Text('optional',
+                              style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _uploadCard(
+                      label: 'Tap to upload',
+                      caption: [
+                        slot.acceptLabel,
+                        if (slot.maxMb != null) 'Max ${slot.maxMb} MB',
+                      ].join(' · '),
+                      file: picked[slot.key],
+                      hasError: fieldErrors.containsKey('attachment:${slot.key}'),
+                      errorText: fieldErrors['attachment:${slot.key}'],
+                      onTap: () => _pickFile(slot: slot),
+                      onClear: picked.containsKey(slot.key)
+                          ? () => setState(() => picked.remove(slot.key))
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _uploadCard({
+    required String label,
+    required String caption,
+    required PlatformFile? file,
+    required bool hasError,
+    required VoidCallback onTap,
+    String? errorText,
+    VoidCallback? onClear,
+  }) {
+    final c = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MouseRegion(
+          onEnter: (_) => setState(() => _dragHover = true),
+          onExit: (_) => setState(() => _dragHover = false),
+          child: GestureDetector(
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              curve: AppTokens.ease,
+              constraints: const BoxConstraints(minHeight: 110),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+              // Color/border change only — no shift (flickers).
+              decoration: BoxDecoration(
+                color: _dragHover ? c.primarySoft : c.uploadBg,
+                borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                border: Border.all(
+                  color: hasError
+                      ? c.red
+                      : (_dragHover ? c.primary : c.uploadBorder),
+                  width: 1.5,
+                  style: BorderStyle.solid,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: AppTokens.shadowSm,
+                    ),
+                    child: Icon(
+                      file == null ? Icons.upload_file : Icons.check_circle,
+                      color: file == null ? c.primary : c.green,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(file == null ? label : file.name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
+                  Text(caption,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
+                  if (onClear != null)
+                    GestureDetector(
+                      onTap: onClear,
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                        child: Text('Remove',
+                            style: TextStyle(
+                                fontSize: AppTokens.fsMeta,
+                                fontWeight: FontWeight.w700,
+                                color: c.red)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5, left: 4),
+            child: Text(errorText,
+                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.red)),
+          ),
+      ],
+    );
+  }
+
+  Widget _missingSlotBanner(AppColors c, DocSlot slot) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration:
+          BoxDecoration(color: c.orangeSoft, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          Icon(Icons.attach_file, size: 18, color: c.orange),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Attach ${slot.label} before submitting.',
+                style: TextStyle(fontSize: AppTokens.fsSmall, color: c.orange)),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Step 2 summary — every row can be edited without losing input.
   Widget _reviewCard() {
-    final purposeText =
-        purpose.text.trim().isEmpty ? '—' : purpose.text.trim();
-    return Container(
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        border: Border.all(color: const Color(0xCCE8E7E2)),
-        boxShadow: AppTokens.shadowSm,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final c = AppColors.of(context);
+    final missing = _firstMissingSlot();
+    final answered = <DocField, String>{};
+    for (final f in schema.fields) {
+      final value = answers[f.key];
+      if (f.isCheckbox) {
+        answered[f] = value == true ? 'Yes' : 'No';
+        continue;
+      }
+      final text = value == null ? '' : '$value'.trim();
+      if (text.isNotEmpty) answered[f] = text;
+    }
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(17),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+            border: Border.all(color: c.borderSoft),
+            boxShadow: AppTokens.shadowSm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Your request',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.32)),
-              GestureDetector(
-                onTap: () => setState(() => step = 0),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.edit_outlined, size: 16, color: AppTokens.primary),
-                    SizedBox(width: 4),
-                    Text('Edit',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTokens.primary)),
-                  ],
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Your request',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.32)),
+                  GestureDetector(
+                    onTap: () => setState(() => step = 0),
+                    // Inline "Edit" is a pressable — 44px hit area, opaque so
+                    // the whole padded box responds, not just the glyphs.
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit_outlined, size: 16, color: c.primary),
+                          SizedBox(width: 4),
+                          Text('Edit',
+                              style: TextStyle(
+                                  fontSize: AppTokens.fsSmall,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.primary)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 4),
+              Text('Confirm the details below, then submit.',
+                  style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
+              const SizedBox(height: 14),
+              _reviewRow(
+                icon: Icons.description_outlined,
+                label: 'Document',
+                value: docName.isEmpty ? '—' : docName,
+                placeholder: docName.isEmpty,
+              ),
+              // No per-row Edit here: every answer lives on the same form
+              // step, so an inline link could only repeat the step-0 jump the
+              // header "Edit" and the footer "Edit details" already offer.
+              for (final entry in answered.entries)
+                _reviewRow(
+                  icon: entry.key.isCheckbox ? Icons.verified_outlined : Icons.notes_outlined,
+                  label: entry.key.label,
+                  value: entry.value,
+                ),
+              if (!schema.hasPurposeField)
+                _reviewRow(
+                  icon: Icons.notes_outlined,
+                  label: 'Purpose of request',
+                  value: purpose.text.trim().isEmpty ? '—' : purpose.text.trim(),
+                  placeholder: purpose.text.trim().isEmpty,
+                ),
+              _reviewRow(
+                icon: Icons.category_outlined,
+                label: 'Request type',
+                value: requestType ?? 'Not specified',
+                placeholder: requestType == null,
+              ),
+              for (final slot in schema.slots)
+                _reviewRow(
+                  icon: picked.containsKey(slot.key)
+                      ? Icons.check_circle
+                      : Icons.upload_file,
+                  iconColor: picked.containsKey(slot.key) ? c.green : c.primary,
+                  label: slot.label,
+                  value: picked[slot.key]?.name ??
+                      (slot.required ? 'Required — not attached' : 'None attached'),
+                  placeholder: picked[slot.key] == null,
+                  actionLabel: picked.containsKey(slot.key) ? 'Change' : 'Add',
+                  onAction: () async {
+                    await _pickFile(slot: slot);
+                  },
+                  onClear: picked.containsKey(slot.key)
+                      ? () => setState(() => picked.remove(slot.key))
+                      : null,
+                ),
+              if (schema.slots.isEmpty)
+                _reviewRow(
+                  icon: picked.containsKey('') ? Icons.check_circle : Icons.upload_file,
+                  iconColor: picked.containsKey('') ? c.green : c.primary,
+                  label: 'Supporting document',
+                  value: picked['']?.name ?? 'None attached',
+                  // The file row keeps an inline action: attaching a file here
+                  // is real work done in place, not a jump the header/footer
+                  // buttons could do for the resident.
+                  placeholder: !picked.containsKey(''),
+                  actionLabel: picked.containsKey('') ? 'Change' : 'Add',
+                  onAction: () async {
+                    await _pickFile();
+                  },
+                  onClear: picked.containsKey('')
+                      ? () => setState(() => picked.remove(''))
+                      : null,
+                ),
             ],
           ),
-          const SizedBox(height: 4),
-          const Text('Confirm the details below, then submit.',
-              style: TextStyle(fontSize: 11, color: AppTokens.muted)),
-          const SizedBox(height: 14),
-          _reviewRow(
-            icon: Icons.description_outlined,
-            label: 'Document',
-            value: docName.isEmpty ? '—' : docName,
-          ),
-          _reviewRow(
-            icon: Icons.notes_outlined,
-            label: 'Purpose of request',
-            value: purposeText,
-            actionLabel: 'Edit',
-            onAction: () => setState(() => step = 0),
-          ),
-          _reviewRow(
-            icon: Icons.category_outlined,
-            label: 'Request type',
-            value: requestType ?? 'Not specified',
-            actionLabel: 'Edit',
-            onAction: () => setState(() => step = 0),
-          ),
-          _reviewRow(
-            icon: picked == null ? Icons.upload_file : Icons.check_circle,
-            iconColor: picked == null ? AppTokens.primary : AppTokens.green,
-            label: 'Supporting document',
-            value: picked?.name ?? 'None attached',
-            actionLabel: picked == null ? 'Add' : 'Change',
-            onAction: () async {
-              await _pickFile();
-            },
-            onClear: picked == null
-                ? null
-                : () => setState(() {
-                      picked = null;
-                    }),
-          ),
+        ),
+        if (missing != null) ...[
+          const SizedBox(height: 10),
+          _missingSlotBanner(c, missing),
         ],
-      ),
+      ],
     );
   }
 
@@ -766,15 +1468,19 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     required IconData icon,
     required String label,
     required String value,
-    Color iconColor = AppTokens.primary,
+    Color? iconColor,
+    bool placeholder = false,
     String? actionLabel,
     VoidCallback? onAction,
     VoidCallback? onClear,
   }) {
+    // A const default can't read the palette, so "brand" is resolved here.
+    final c = AppColors.of(context);
+    final iconTint = iconColor ?? c.primary;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 11),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppTokens.border)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: c.border)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -783,20 +1489,27 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppTokens.primarySoft,
+              color: c.primarySoft,
               borderRadius: BorderRadius.circular(13),
             ),
-            child: Icon(icon, color: iconColor, size: 20),
+            child: Icon(icon, color: iconTint, size: 20),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                Text(label, style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                 const SizedBox(height: 3),
+                // Filled fields read bold + ink; placeholders ('—', 'Not
+                // specified', 'None attached') read muted + regular so a
+                // quick scan separates what the resident provided from
+                // what is still empty.
                 Text(value,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTokens.ink)),
+                    style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: placeholder ? FontWeight.w500 : FontWeight.w700,
+                        color: placeholder ? c.muted : c.ink)),
                 if (onAction != null || onClear != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -805,18 +1518,33 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                         if (onAction != null)
                           GestureDetector(
                             onTap: onAction,
-                            child: Text(actionLabel ?? 'Edit',
-                                style: const TextStyle(
-                                    fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 12),
+                              child: Text(actionLabel ?? 'Edit',
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.primary)),
+                            ),
                           ),
                         if (onAction != null && onClear != null) ...[
-                          const Text('  ·  ', style: TextStyle(fontSize: 10, color: AppTokens.muted)),
+                          Text('  ·  ', style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted)),
                         ],
                         if (onClear != null)
                           GestureDetector(
                             onTap: onClear,
-                            child: const Text('Remove',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.red)),
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 12),
+                              child: Text('Remove',
+                                  style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.red)),
+                            ),
                           ),
                       ],
                     ),
@@ -881,6 +1609,7 @@ class SuccessScreen extends StatelessWidget {
   }
 
   Widget _body(BuildContext context) {
+    final c = AppColors.of(context);
     final outbox = sync;
     final id = draftId;
     final draft =
@@ -920,12 +1649,16 @@ class SuccessScreen extends StatelessWidget {
                 : 'Your request was sent to the barangay office for review. We’ll notify you when its status changes.';
 
     return Container(
-      decoration: const BoxDecoration(
+      key: const ValueKey('success-halo'),
+      decoration: BoxDecoration(
+        // Fade into the page background, never into `onBrand`: onBrand is
+        // white in both modes, so the old dark-mode gradient washed the whole
+        // screen white and buried the muted copy in it.
         gradient: RadialGradient(
-          center: Alignment(0, -0.68),
+          center: const Alignment(0, -0.68),
           radius: 0.9,
-          colors: [AppTokens.successHalo, Colors.white],
-          stops: [0.0, 0.66],
+          colors: [c.successHalo, c.canvas],
+          stops: const [0.0, 0.66],
         ),
       ),
       child: SingleChildScrollView(
@@ -942,7 +1675,7 @@ class SuccessScreen extends StatelessWidget {
             Text(
               copy,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: AppTokens.muted, height: 1.65),
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted, height: 1.65),
             ),
             const SizedBox(height: 22),
             // reference-card
@@ -953,7 +1686,7 @@ class SuccessScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(15),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: AppTokens.primarySoft,
+                    color: c.primarySoft,
                     borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                   ),
                   child: Row(
@@ -963,10 +1696,10 @@ class SuccessScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(waiting ? 'Draft reference' : 'Reference number',
-                                style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                                style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
                             Text(shownRef,
-                                style: const TextStyle(
-                                    color: AppTokens.primaryDark,
+                                style: TextStyle(
+                                    color: c.primaryDark,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.8,
                                     fontSize: 14)),
@@ -980,7 +1713,17 @@ class SuccessScreen extends StatelessWidget {
                             const SnackBar(content: Text('Reference number copied')),
                           );
                         },
-                        child: const Icon(Icons.content_copy, size: 18, color: AppTokens.primary),
+                        // Copy glyph alone is 18px — pad to a 44px target.
+                        behavior: HitTestBehavior.opaque,
+                        child: Semantics(
+                          button: true,
+                          label: 'Copy reference number',
+                          child: Padding(
+                            padding: EdgeInsets.all(13),
+                            child: Icon(Icons.content_copy,
+                                size: 18, color: c.primary),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -993,7 +1736,7 @@ class SuccessScreen extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 18),
                 padding: const EdgeInsets.all(17),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                   boxShadow: AppTokens.shadowSm,
                 ),
@@ -1001,20 +1744,20 @@ class SuccessScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('What happens next?',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 13),
                     if (failed) ...[
-                      _step('1', 'Saved on this device', 'Nothing was lost'),
-                      _step('2', 'Not accepted yet', 'Check the message above'),
-                      _step('3', 'Try again or delete', 'Your draft is in My Requests', last: true),
+                      _step(c, '1', 'Saved on this device', 'Nothing was lost'),
+                      _step(c, '2', 'Not accepted yet', 'Check the message above'),
+                      _step(c, '3', 'Try again or delete', 'Your draft is in My Requests', last: true),
                     ] else if (waiting) ...[
-                      _step('1', 'Waiting for internet', 'Saved until your connection returns'),
-                      _step('2', 'Automatic submission', 'We’ll send it and assign a BF- reference'),
-                      _step('3', 'Staff review', 'Then the barangay office takes over', last: true),
+                      _step(c, '1', 'Waiting for internet', 'Saved until your connection returns'),
+                      _step(c, '2', 'Automatic submission', 'We’ll send it and assign a BF- reference'),
+                      _step(c, '3', 'Staff review', 'Then the barangay office takes over', last: true),
                     ] else ...[
-                      _step('1', 'Staff review', 'Your details and attachments are checked'),
-                      _step('2', 'Processing', 'The document is prepared and approved'),
-                      _step('3', 'Pickup', 'You’ll be notified when it’s ready', last: true),
+                      _step(c, '1', 'Staff review', 'Your details and attachments are checked'),
+                      _step(c, '2', 'Processing', 'The document is prepared and approved'),
+                      _step(c, '3', 'Pickup', 'You’ll be notified when it’s ready', last: true),
                     ],
                   ],
                 ),
@@ -1052,7 +1795,8 @@ class SuccessScreen extends StatelessWidget {
     );
   }
 
-  Widget _step(String n, String title, String sub, {bool last = false}) {
+  Widget _step(AppColors c, String n, String title, String sub,
+      {bool last = false}) {
     return Padding(
       padding: EdgeInsets.only(bottom: last ? 0 : 12),
       child: Row(
@@ -1062,20 +1806,20 @@ class SuccessScreen extends StatelessWidget {
             width: 27,
             height: 27,
             decoration: BoxDecoration(
-              color: AppTokens.primarySoft,
+              color: c.primarySoft,
               borderRadius: BorderRadius.circular(10),
             ),
             alignment: Alignment.center,
             child: Text(n,
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppTokens.primary)),
+                style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.primary)),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTokens.ink)),
-                Text(sub, style: const TextStyle(fontSize: 9, color: AppTokens.muted)),
+                Text(title, style: TextStyle(fontSize: AppTokens.fsSmall, fontWeight: FontWeight.w700, color: c.ink)),
+                Text(sub, style: TextStyle(fontSize: AppTokens.fsMeta, color: c.muted)),
               ],
             ),
           ),
