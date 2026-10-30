@@ -7,6 +7,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/contact_number.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/common.dart';
@@ -238,6 +239,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? error;
   bool consent = false;
 
+  /// Shown under the contact field itself: the value is optional, so the
+  /// problem is local to one field and does not belong in the form banner.
+  String? contactError;
+
   /// Phase D (plan §9): the exact consent text a resident agreed to is stamped
   /// on the account, so a later privacy-notice change is auditable.
   static const privacyConsentVersion = 'privacy-2026-01';
@@ -316,9 +321,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => error = 'Please agree to the privacy notice.');
       return;
     }
+    // Sending an unusable number means the office cannot text the resident
+    // when the document is ready, so catch it here instead of storing it.
+    final contactNumber = ContactNumber.normalize(contact.text);
+    if (contactNumber == null) {
+      setState(() => contactError = ContactNumber.error);
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
+      contactError = null;
     });
     try {
       await widget.session.register(
@@ -327,7 +340,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         fullName: fullName.text.trim(),
         address: address.text.trim(),
         barangayId: barangayId,
-        contactNumber: contact.text.trim(),
+        contactNumber: contactNumber,
         purok: purok.text.trim(),
         birthdate: birthdate.text.trim(),
         consentVersion: privacyConsentVersion,
@@ -454,8 +467,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 _field(password, 'Password (min. 8 characters)', '••••••••',
                     obscure: true),
                 _field(address, 'Address', 'House no., street, barangay'),
-                _field(contact, 'Contact number (optional)', '09xx xxx xxxx',
-                    keyboard: TextInputType.phone),
+                _field(
+                    contact, 'Contact number (optional)', ContactNumber.example,
+                    keyboard: TextInputType.phone,
+                    errorText: contactError,
+                    onChanged: (_) {
+                      if (contactError != null) {
+                        setState(() => contactError = null);
+                      }
+                    }),
                 _field(purok, 'Purok / sitio (optional)', 'Purok 3'),
                 _field(birthdate, 'Birthdate (optional)', 'YYYY-MM-DD',
                     keyboard: TextInputType.datetime),
@@ -539,7 +559,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _field(TextEditingController controller, String label, String hint,
-      {bool obscure = false, TextInputType? keyboard}) {
+      {bool obscure = false,
+      TextInputType? keyboard,
+      String? errorText,
+      ValueChanged<String>? onChanged}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: Column(
@@ -555,7 +578,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             controller: controller,
             obscureText: obscure,
             keyboardType: keyboard,
-            decoration: InputDecoration(hintText: hint),
+            onChanged: onChanged,
+            decoration: InputDecoration(hintText: hint, errorText: errorText),
           ),
         ],
       ),

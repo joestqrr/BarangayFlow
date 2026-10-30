@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
+import '../../api/contact_number.dart';
 import '../../api/document_schema.dart';
 import '../../api/fetch_cache.dart';
 import '../../api/file_download.dart';
@@ -2141,6 +2142,13 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
       setState(() => _error = 'Address is required.');
       return;
     }
+    // Same rule as registration: an unusable number is caught here, in the
+    // dialog's own banner, instead of being saved verbatim.
+    final contactNumber = ContactNumber.normalize(_contact.text);
+    if (contactNumber == null) {
+      setState(() => _error = ContactNumber.error);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -2149,7 +2157,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
       await widget.session.updateProfile({
         'full_name': _name.text.trim(),
         'address': _address.text.trim(),
-        'contact_number': _contact.text.trim(),
+        'contact_number': contactNumber,
         // Phase D: both optional; the server range-checks the date.
         'purok': _purok.text.trim(),
         'birthdate': _birthdate.text.trim(),
@@ -2198,7 +2206,11 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
             TextField(
               controller: _contact,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Contact number'),
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(
+                labelText: 'Contact number (optional)',
+                hintText: ContactNumber.example,
+              ),
             ),
             const SizedBox(height: 8),
             TextField(
