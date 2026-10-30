@@ -1883,3 +1883,105 @@ consent wording), each written as a question with the trade-off stated and a
 blank decision line, plus a seven-step "before going live" checklist. It exists
 so the provisional seeded policies can be replaced by an actual decision rather
 than by a developer's guess.
+
+## 24. Phase E Implementation Record
+
+Phase E was validation, not features. No route, model, migration, or Flutter
+screen changed. Two configured barangays were driven end to end, the §15
+isolation matrix was executed, the backend suite ran on PostgreSQL, and
+backup/restore plus the retention tool were rehearsed. The evidence, findings,
+and verdicts are in `docs/pilot-validation-report.md`; operating procedures are
+in `docs/pilot-operations.md`. This section is the short record.
+
+### 24.1 What exists now
+
+**`tools/pilot_walkthrough.py`.** Creates a throwaway seeded SQLite database
+and drives the shipped FastAPI app through the two pilot configurations:
+Poblacion 9 (`all`, proof of residency, renamed statuses, cancellation on) and
+La Union (`none`, different fields/slots, cancellation off, remarks required on
+Processing). 88 checks, transcript in `docs/pilot-walkthrough-transcript.txt`.
+It re-implements no business rule; every answer comes from a route.
+
+**`backend/tests/test_pilot_validation.py`.** Eight tests over the real seeded
+configuration: data-only divergence, both lifecycles, mandatory remarks,
+snapshot immutability across publish, evidence permission/tenant/audit/
+minimisation, a PII/token/path scan of notifications, audit, errors and logs,
+the public catalog's field set, and a guard that the per-phase PostgreSQL
+scripts stay pinned to their own revision.
+
+**`backend/tests/conftest.py`.** `TEST_DATABASE_URL` (deliberately not
+`DATABASE_URL`) selects PostgreSQL; a throwaway schema is rebuilt per run and
+truncated between tests. Unset means the unchanged SQLite path.
+
+**`docs/pilot-operations.md`.** Retention schedule, purge scheduling and
+verification, backup/restore, deletion propagation to backups, incident
+runbook, and the seven-step go-live checklist.
+
+**`docs/pilot-feedback-templates.md`.** Resident, staff, and document-type
+scripts. Templates only: no feedback session has been run and no answer is
+claimed.
+
+### 24.2 Deviations and decisions
+
+- **The suite's PostgreSQL switch is a separate variable.** Reusing
+  `DATABASE_URL` would let a test run truncate a developer's database; the gap
+  was real (§22.4) but the obvious fix was unsafe.
+- **The walkthroughs are scripted.** Repeatable, real-app, and leaves a
+  transcript. Judging whether a label confuses a person is left to the feedback
+  scripts, which have not been run.
+- **No Flutter test was added**, because no client code changed and the
+  behaviours in scope already have tests.
+- **Phase A and B PostgreSQL checks pinned their revisions.** They asserted
+  their own phase while upgrading to `head`; valid when written, wrong once
+  head moved to Phase D. The Phase C script marks its fixture resident
+  `verified` so the Phase D identity gate does not mask what it tests. Both are
+  tooling fixes with a regression test; the gate itself is untouched.
+- **The purge tool stays at `tools/`** and is run from the repository root; the
+  phase prompt's `cd backend` is wrong for this layout.
+- **The seeded policies remain provisional.** No real policy was published and
+  no real evidence was collected.
+
+### 24.3 Verification performed
+
+| Check | Result |
+|---|---|
+| Backend suite, SQLite | **171 passed** (163 before Phase E) |
+| Backend suite, PostgreSQL 18.6 | **171 passed**, 0 skipped |
+| Flutter suite / analyze | **168 passed** / **10 info lints, 0 errors** |
+| Walkthrough | **88 checks, 0 failed** |
+| PostgreSQL phase checks | **123 checks, 0 failed** (A 33, B 40, C 21, D 29) |
+| Alembic round trip + seed twice | clean; identical counts |
+| `alembic check` (PostgreSQL) | no new upgrade operations |
+| Backup → restore | seed counts, request `POB9-2026-000001`, form data, 17-key terms snapshot, verification record, `d7b4e2c91a38` all intact |
+| Purge: dry run → apply → rerun | 1 submission due; row kept with decision; one `evidence_purged` audit row; rerun 0 |
+
+The record's 157 backend tests became 163 before Phase E (six retention-tool
+tests from §23.6), then 171 with the eight new tests. No test was removed or
+skipped. Head remains `d7b4e2c91a38`; no migration was edited.
+
+### 24.4 Known gaps at the end of Phase E
+
+Ranked, with closers, in `docs/pilot-validation-report.md` §7. The blocking
+ones, all governance or operations rather than application code: unsigned §17
+decisions; no scheduled/observed purge job; `VERIFICATION_HMAC_SECRET` unset;
+no named reviewer holding `verifications.review`; no staging restore and an
+open evidence-backup decision; weak dev JWT secret. Deferred findings include
+the client-side consent constant, manual-only address matching, no evidence
+viewer, no per-permission editor (granting `verifications.review` needs an API
+call, not a checkbox), PostgreSQL coverage not in CI, no platform view, no
+email/SMS, and a manual DSAR process. OCR is assessed and recommended against
+for this pilot (report §6); no OCR code or dependency was added.
+
+### 24.5 Go/no-go
+
+- **Mock-data pilot: go.** Two configurations, isolation, audit, permissions,
+  privacy, and PostgreSQL all passed. Fictional documents only; no real policy
+  published.
+- **Real identity verification: no-go today.** The application path is
+  exercised; the seven go-live steps are not done. All seven, plus an agreed
+  access/correction process, flip this verdict. No code change is needed for
+  most of them; a consent-wording change may need a release.
+- **City-wide expansion: no-go.** No 90-day pilot evidence, no measured
+  metrics, two configurations rather than thirty-one, no platform oversight,
+  and unsigned retention/backup numbers. Expansion follows the pilot, not this
+  phase.

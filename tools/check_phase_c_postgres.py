@@ -137,6 +137,13 @@ def main() -> int:
         db.commit()
         request_id = request.id
 
+        # Phase D's identity gate sits beside the Phase B requirements gate in
+        # `transition`. This script tests the Phase C transition authority, so
+        # the fixture resident is marked verified instead of weakening the
+        # gate it does not test.
+        resident.verification_status = "verified"
+        db.commit()
+
         def snapshot():
             db.expire_all()
             row = db.get(DocumentRequest, request_id)

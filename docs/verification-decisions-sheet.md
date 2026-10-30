@@ -68,9 +68,12 @@ Decision: ______________________
 Say how many people and who covers absences: ______________________
 
 **Why it matters:** today only `admin` accounts hold `verifications.review`, so
-staff see nothing. Granting it is one checkbox per account — but the reviewer
-sees identity documents, and every view is written to the audit log under their
-name. Choose deliberately, not by accident.
+staff see nothing. Granting it means adding the permission to that account's
+explicit list through the API — the app's **Staff & roles** screen can only
+promote someone to admin, which grants everything (the exact call is in
+`docs/pilot-operations.md` §5.0). The reviewer sees identity documents, and
+every view is written to the audit log under their name. Choose deliberately,
+not by accident.
 
 Decision: ______________________
 

@@ -28,6 +28,9 @@ if str(BACKEND) not in sys.path:
 from config import database_uri  # noqa: E402
 
 PHASE_A = "c3f1a7b90d24"
+# Pinned to the Phase B revision: the checks below assert that Phase D
+# columns are absent, so "head" stopped meaning "Phase B" after Phase D.
+PHASE_B = "b4e7c1a90f26"
 URL = database_uri()
 assert URL.startswith("postgresql://"), URL.split("@")[-1]
 
@@ -160,7 +163,7 @@ exec_sql(
 )
 
 # 2. upgrade to Phase B ------------------------------------------------------
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_B)
 names = tables()
 check("document_type_versions created", "document_type_versions" in names)
 req_cols = columns("document_requests")
@@ -282,7 +285,7 @@ check(
     "requirement_key" not in columns("request_attachments"),
 )
 
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_B)
 check("rows survive re-upgrade", scalar("select count(*) from document_requests") == 1)
 check(
     "exactly one version after re-upgrade",
@@ -290,6 +293,10 @@ check(
 )
 
 # 5. seed is idempotent on PostgreSQL too -----------------------------------
+# The seed exercises every phase, including Phase D's verification columns, so
+# this step runs at the current head rather than at the Phase B revision.
+command.upgrade(cfg(), "head")
+
 import seed as seed_module  # noqa: E402
 
 from database import SessionLocal  # noqa: E402

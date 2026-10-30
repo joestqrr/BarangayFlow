@@ -1,17 +1,73 @@
-"""Shared pytest fixtures — isolated temp SQLite DB per test, FastAPI TestClient."""
+"""Shared pytest fixtures — isolated temp SQLite DB per test, FastAPI TestClient.
+
+Phase E adds an explicit PostgreSQL mode for the staging rehearsal. Set
+``TEST_DATABASE_URL`` (not ``DATABASE_URL``) to opt in; the suite then runs in
+one throwaway schema, truncating between tests. The separate name is
+deliberate: ``DATABASE_URL`` may point at a development or production database,
+and a test run must never be able to wipe it by accident. Everything below the
+fixture is unchanged, and an unset variable keeps the SQLite path exactly as it
+was.
+"""
+
+import os
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+
+#: Opt-in PostgreSQL mode for the Phase E staging rehearsal.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "").strip()
+#: One schema per run; created before the first test, dropped after the last.
+PG_TEST_SCHEMA = "bf_pytest"
 
 from app import create_app
 from database import Base, get_db
 from services.rate_limit import reset_limiter
 
 
+@pytest.fixture(scope="session")
+def _pg_engine():
+    """The PostgreSQL engine for the rehearsal run, or ``None`` on SQLite."""
+    if not TEST_DATABASE_URL.startswith("postgresql"):
+        yield None
+        return
+    engine = create_engine(
+        TEST_DATABASE_URL,
+        pool_pre_ping=True,
+        connect_args={"options": f"-csearch_path={PG_TEST_SCHEMA}"},
+    )
+    with engine.begin() as conn:
+        conn.execute(text(f'DROP SCHEMA IF EXISTS "{PG_TEST_SCHEMA}" CASCADE'))
+        conn.execute(text(f'CREATE SCHEMA "{PG_TEST_SCHEMA}"'))
+    Base.metadata.create_all(bind=engine)
+    try:
+        yield engine
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{PG_TEST_SCHEMA}" CASCADE'))
+        engine.dispose()
+
+
+def _truncate(engine) -> None:
+    """Empty every table, resetting sequences so ids stay predictable."""
+    names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+
+
 @pytest.fixture()
-def _test_session(tmp_path):
+def _test_session(tmp_path, _pg_engine):
+    if _pg_engine is not None:
+        _truncate(_pg_engine)
+        TestingSession = sessionmaker(
+            bind=_pg_engine, autoflush=False, expire_on_commit=False
+        )
+        session = TestingSession()
+        yield session
+        session.close()
+        return
+
     url = f"sqlite:///{tmp_path}/test.db"
     engine = create_engine(
         url, connect_args={"check_same_thread": False}, pool_pre_ping=True

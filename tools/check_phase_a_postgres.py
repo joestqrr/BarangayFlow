@@ -29,6 +29,11 @@ if str(BACKEND) not in sys.path:
 from config import database_uri  # noqa: E402
 
 PRE_PHASE_A = "d91c4f2a7b10"
+# Pinned to the Phase A revision on purpose: this script proves the *Phase A*
+# migration round-trip. Using "head" made it validate whatever phase landed
+# last, so it started failing the moment Phase B added a table it asserts is
+# absent.
+PHASE_A = "c3f1a7b90d24"
 URL = database_uri()
 assert URL.startswith("postgresql://"), URL.split("@")[-1]
 
@@ -98,7 +103,7 @@ def check(label, ok, detail=""):
 print("PostgreSQL:", scalar("select version()").split(",")[0])
 
 # 1. fresh upgrade -----------------------------------------------------------
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_A)
 names = tables()
 check("barangays table created", "barangays" in names)
 for t in ("users", "document_types", "document_requests", "notifications", "audit_logs"):
@@ -129,7 +134,7 @@ uc = unique_cols("document_types")
 check("legacy unique(name) restored", ("name",) in uc, str(uc))
 
 # 3. legacy backfill ---------------------------------------------------------
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_A)
 command.downgrade(cfg(), PRE_PHASE_A)
 
 now = datetime.now(timezone.utc)
@@ -184,7 +189,7 @@ exec_sql(
     c=now,
 )
 
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_A)
 
 default_id = scalar(
     "select id from barangays where slug = 'poblacion-9-cabadbaran'"
@@ -220,7 +225,7 @@ check(
     scalar("select reference_number from document_requests") == "BF-2026-000001",
 )
 check("barangays dropped again", "barangays" not in tables())
-command.upgrade(cfg(), "head")
+command.upgrade(cfg(), PHASE_A)
 check(
     "rows survive re-upgrade",
     scalar("select count(*) from document_requests") == 1,
