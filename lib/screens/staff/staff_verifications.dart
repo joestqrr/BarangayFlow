@@ -165,17 +165,24 @@ class _FilterChip extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       child: Container(
+        // 44px target, like every other chip in the app (this screen missed
+        // the touch-target pass: it was 33px tall).
+        constraints: const BoxConstraints(minHeight: 44),
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
-          color: active ? c.primary : c.filterBg,
+          // primaryFill, not primary: the lit pill carries onBrand text, and
+          // dark mode's primary is the light pastel meant for *text* — white on
+          // #9B95FF was 2.6:1.
+          color: active ? c.primaryFill : c.filterBg,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: AppTokens.fsSmall,
             fontWeight: FontWeight.w700,
-            color: active ? Colors.white : c.muted,
+            color: active ? c.onBrand : c.muted,
           ),
         ),
       ),

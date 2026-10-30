@@ -118,7 +118,7 @@ class _StaffOverviewState extends State<StaffOverview> {
       (Icons.manage_search_outlined, 'Under review', '${data.counts[1]}', 'active now',
           c.orangeSoft, c.orange),
       (Icons.pending_actions_outlined, 'Processing', '${data.counts[2]}', 'on schedule',
-          c.purpleSoft, Color(0xFF7C3AED)),
+          c.purpleSoft, c.purple),
       (Icons.inventory_2_outlined, 'Ready for pickup', '${data.counts[3]}', 'awaiting pickup',
           c.greenSoft, c.green),
     ];

@@ -65,6 +65,7 @@ class AppColors {
     required this.bannerFg,
     required this.bannerSub,
     required this.purpleSoft,
+    required this.purple,
     required this.docBackBg,
     required this.docBackFg,
     required this.docFrontBg,
@@ -170,6 +171,11 @@ class AppColors {
   final Color bannerFg;
   final Color bannerSub;
   final Color purpleSoft;
+
+  /// Purple *ink* for glyphs drawn on [purpleSoft] — the Processing metric
+  /// tile. The old raw `#7C3AED` was picked against the light lavender only and
+  /// collapsed to 2.58:1 on dark purpleSoft.
+  final Color purple;
   final Color successHalo;
 
   // ── Illustration / hero ────────────────────────────────
@@ -253,6 +259,7 @@ class AppColors {
     bannerFg: Color(0xFF9A3412),
     bannerSub: Color(0xFFB45309),
     purpleSoft: Color(0xFFF2EDFF),
+    purple: Color(0xFF7C3AED), // 4.9:1 on purpleSoft
     docBackBg: Color(0xFFD9D5FF),
     docBackFg: Color(0xFF7367E8),
     docFrontBg: Color(0xFFFFFFFF),
@@ -322,6 +329,7 @@ class AppColors {
     bannerFg: Color(0xFFFDBA74),
     bannerSub: Color(0xFFF59E0B),
     purpleSoft: Color(0xFF2A2440),
+    purple: Color(0xFFC4B5FD), // 8.0:1 on purpleSoft
     docBackBg: Color(0xFF2E2A55),
     docBackFg: Color(0xFFA9A2FF),
     // One step lighter than the back sheet: both are dark now, so the front

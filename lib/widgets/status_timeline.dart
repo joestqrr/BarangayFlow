@@ -229,8 +229,13 @@ class TimelineNodeRow extends StatelessWidget {
         labelColor = c.mutedSoft;
         break;
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // IntrinsicHeight + stretch: the connector is sized to whatever the row
+    // actually needs, not to a guess. It used to be a fixed 30px, which left a
+    // visible gap (measured 60px) whenever a node carried a wrapped
+    // `staff_remarks` and the row grew to 116px.
+    return IntrinsicHeight(
+      child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           width: 27,
@@ -256,13 +261,16 @@ class TimelineNodeRow extends StatelessWidget {
                 ),
                 child: Icon(icon, size: 14, color: iconColor),
               ),
+              // Fills whatever height the row needs, so the line always lands
+              // on the next dot. The Column centers it across the 27px gutter.
               if (!isLast)
-                Container(
-                  width: 2,
-                  height: 30,
-                  color: node.state == TimelineState.done
-                      ? c.primary.withValues(alpha: 0.45)
-                      : c.timelineLine,
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    color: node.state == TimelineState.done
+                        ? c.primary.withValues(alpha: 0.45)
+                        : c.timelineLine,
+                  ),
                 ),
             ],
           ),
@@ -298,6 +306,7 @@ class TimelineNodeRow extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }
