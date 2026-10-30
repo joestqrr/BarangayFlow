@@ -1301,16 +1301,35 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
     }
   }
 
+  bool _markingAll = false;
+
   Future<void> _markAll() async {
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
     try {
       await widget.api.post('/api/notifications/read-all', {});
-    } catch (_) {}
-    invalidateApiCache('/api/notifications');
-    if (mounted) {
-      setState(() {
-        _future = _load();
-      });
+      invalidateApiCache('/api/notifications');
+      if (mounted) {
+        setState(() {
+          _future = _load();
+        });
+      }
+    } on ApiException catch (e) {
+      _markAllFailed(e.message);
+    } catch (_) {
+      // A silent catch made a failed mark-all look exactly like a successful
+      // one that happened to leave the rows unread.
+      _markAllFailed(null);
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
     }
+  }
+
+  void _markAllFailed(String? message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(message ?? 'Could not reach the server. Nothing was marked read.'),
+    ));
   }
 
   @override
@@ -1352,7 +1371,8 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
                 : (unread > 0 ? '$unread unread' : 'All caught up'),
             action: unread > 0
                 ? FigmaTextButton(
-                    label: 'Mark all as read', onTap: _markAll)
+                    label: 'Mark all as read',
+                    onTap: _markingAll ? null : _markAll)
                 : null,
             child: items.isEmpty
                 ? const Padding(

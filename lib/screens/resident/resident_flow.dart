@@ -378,6 +378,14 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
 // same service without a new build. The backend validates every answer again
 // (`services/catalog.validate_form_data`); the checks here only save a round
 // trip.
+/// Keeps a value inside [lo]..[hi]. Used for the date picker, which asserts
+/// rather than clamps when handed an out-of-range initial date.
+DateTime _clampDate(DateTime d, DateTime lo, DateTime hi) {
+  if (d.isBefore(lo)) return lo;
+  if (d.isAfter(hi)) return hi;
+  return d;
+}
+
 class RequestFormScreen extends StatefulWidget {
   const RequestFormScreen({
     super.key,
@@ -423,6 +431,61 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
 
   /// Field key → message, from the last local (UX) validation pass.
   Map<String, String> fieldErrors = {};
+
+  /// Scroll targets, so a failed validation can bring the topmost problem into
+  /// view instead of only flagging it off-screen.
+  final Map<String, GlobalKey> _fieldKeys = {};
+  GlobalKey _keyFor(String fieldKey) =>
+      _fieldKeys.putIfAbsent(fieldKey, () => GlobalKey());
+
+  /// Drops one field's message, and the summary banner with it — the banner
+  /// reads "complete the highlighted fields", which stops being true the moment
+  /// the last highlight clears. Call inside setState.
+  void _clearFieldErrorInPlace(String fieldKey) {
+    fieldErrors.remove(fieldKey);
+    if (fieldErrors.isEmpty) error = null;
+  }
+
+  /// Same, for callers with no other reason to rebuild.
+  void _clearFieldError(String fieldKey) {
+    if (!fieldErrors.containsKey(fieldKey) && error == null) return;
+    setState(() => _clearFieldErrorInPlace(fieldKey));
+  }
+
+  /// Field keys in the order they appear, so "the first problem" is the one
+  /// nearest the top of the form.
+  Iterable<String> _errorOrder() sync* {
+    for (final f in schema.fields) {
+      if (fieldErrors.containsKey(f.key)) yield f.key;
+    }
+    // Only when it is the legacy free-text field, not a schema question that
+    // happens to be keyed `purpose`.
+    if (!schema.hasPurposeField && fieldErrors.containsKey('purpose')) {
+      yield 'purpose';
+    }
+    if (fieldErrors.containsKey('attachment:')) yield 'attachment:';
+    for (final slot in schema.slots) {
+      final key = 'attachment:${slot.key}';
+      if (fieldErrors.containsKey(key)) yield key;
+    }
+  }
+
+  void _scrollToFirstError() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final key in _errorOrder()) {
+        final target = _fieldKeys[key]?.currentContext;
+        if (target == null || !target.mounted) continue;
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 280),
+          curve: AppTokens.ease,
+          alignment: 0.08,
+        );
+        return;
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -537,6 +600,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       fieldErrors = errors;
       error = errors.isEmpty ? null : 'Please complete the highlighted fields.';
     });
+    if (errors.isNotEmpty) _scrollToFirstError();
     return errors.isEmpty;
   }
 
@@ -763,6 +827,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     // Schema fields first, in the order the barangay chose.
                     for (int i = 0; i < schema.fields.length; i++)
                       Padding(
+                        key: _keyFor(schema.fields[i].key),
                         padding: const EdgeInsets.only(bottom: 17),
                         child: SoftRise(
                           delay: Duration(milliseconds: 60 + (i * 30).clamp(0, 200)),
@@ -772,6 +837,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     // No `purpose` in the schema: keep the v0.1 free-text ask.
                     if (!schema.hasPurposeField) ...[
                       SoftRise(
+                        key: _keyFor('purpose'),
                         delay: 80.ms,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -786,11 +852,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                               controller: purpose,
                               maxLines: 4,
                               style: const TextStyle(fontSize: AppTokens.fsSmall),
-                              onChanged: (_) {
-                                if (fieldErrors.containsKey('purpose')) {
-                                  setState(() => fieldErrors.remove('purpose'));
-                                }
-                              },
+                              onChanged: (_) => _clearFieldError('purpose'),
                               decoration: InputDecoration(
                                 hintText: 'e.g. Employment requirement',
                                 errorText: fieldErrors['purpose'],
@@ -964,7 +1026,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           value: answers[f.key] == true,
           onChanged: (v) => setState(() {
             answers[f.key] = v == true;
-            fieldErrors.remove(f.key);
+            _clearFieldErrorInPlace(f.key);
           }),
           controlAffinity: ListTileControlAffinity.leading,
           dense: true,
@@ -998,7 +1060,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                 .toList(),
             onChanged: (v) => setState(() {
               answers[f.key] = v;
-              fieldErrors.remove(f.key);
+              _clearFieldErrorInPlace(f.key);
             }),
           ),
         ],
@@ -1019,9 +1081,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           style: const TextStyle(fontSize: AppTokens.fsSmall),
           onChanged: (v) {
             answers[f.key] = v;
-            if (fieldErrors.containsKey(f.key)) {
-              setState(() => fieldErrors.remove(f.key));
-            }
+            _clearFieldError(f.key);
           },
           decoration: InputDecoration(
             hintText: switch (f.type) {
@@ -1036,20 +1096,29 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     icon: Icon(Icons.calendar_today_outlined, size: 18, color: c.primary),
                     onPressed: () async {
                       final now = DateTime.now();
-                      final initial = DateTime.tryParse(ctl.text.trim()) ??
-                          DateTime(now.year - 18, now.month, now.day);
+                      final firstDate = DateTime(1900);
+                      final lastDate = DateTime(now.year + 1, 12, 31);
+                      // A typed 1899-06-01 or 2099-01-01 parses fine but sits
+                      // outside the pickable range, and showDatePicker asserts
+                      // on that instead of opening.
+                      final initial = _clampDate(
+                        DateTime.tryParse(ctl.text.trim()) ??
+                            DateTime(now.year - 18, now.month, now.day),
+                        firstDate,
+                        lastDate,
+                      );
                       final chosen = await showDatePicker(
                         context: context,
                         initialDate: initial,
-                        firstDate: DateTime(1900),
-                        lastDate: DateTime(now.year + 1, 12, 31),
+                        firstDate: firstDate,
+                        lastDate: lastDate,
                       );
                       if (chosen == null) return;
                       final iso = chosen.toIso8601String().split('T').first;
                       ctl.text = iso;
                       setState(() {
                         answers[f.key] = iso;
-                        fieldErrors.remove(f.key);
+                        _clearFieldErrorInPlace(f.key);
                       });
                     },
                   )
@@ -1067,6 +1136,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       // Phase A shape: a type with no slots still accepts one optional file.
       return [
         SoftRise(
+          key: _keyFor('attachment:'),
           delay: 160.ms,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1107,6 +1177,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
             const SizedBox(height: 10),
             for (final slot in schema.slots)
               Padding(
+                key: _keyFor('attachment:${slot.key}'),
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -1736,12 +1736,35 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     if (rid != null && mounted) widget.onNavigate('detail', requestId: rid as int);
   }
 
+  /// Guards the double-tap: each press is a POST, and the row only flips after
+  /// the server answers.
+  bool _markingAll = false;
+
   Future<void> _markAll() async {
-    await widget.api.post('/api/notifications/read-all', {});
-    invalidateApiCache('/api/notifications');
-    // Quiet: the rows flip to read without the whole inbox blinking back
-    // into skeletons.
-    await _refreshQuiet();
+    if (_markingAll) return;
+    setState(() => _markingAll = true);
+    try {
+      await widget.api.post('/api/notifications/read-all', {});
+      invalidateApiCache('/api/notifications');
+      // Quiet: the rows flip to read without the whole inbox blinking back
+      // into skeletons.
+      await _refreshQuiet();
+    } on ApiException catch (e) {
+      _markAllFailed(e.message);
+    } catch (_) {
+      // No try/catch at all before this: an offline tap threw an unhandled
+      // async error and the button looked inert.
+      _markAllFailed(null);
+    } finally {
+      if (mounted) setState(() => _markingAll = false);
+    }
+  }
+
+  void _markAllFailed(String? message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(message ?? 'Could not reach the server. Nothing was marked read.'),
+    ));
   }
 
   @override
@@ -1792,7 +1815,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       children: [
                         Eyebrow(unread > 0 ? '$unread unread' : 'All caught up'),
                         if (unread > 0)
-                          FigmaTextButton(label: 'Mark all as read', onTap: _markAll)
+                          FigmaTextButton(
+                            label: 'Mark all as read',
+                            onTap: _markingAll ? null : _markAll,
+                          )
                         else
                           const SizedBox.shrink(),
                       ],
