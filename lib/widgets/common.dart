@@ -448,6 +448,12 @@ class FlowLogoMark extends StatelessWidget {
   const FlowLogoMark({super.key, this.size = 34, this.shadow = false});
   static const String asset =
       'assets/branding/barangayflow_logo_markWHITE.svg';
+
+  /// The tile's drop shadow, sampled from the brand file's own gradient end
+  /// stop (#3B33B8) — brand artwork ink, not a UI palette role, so it does not
+  /// live in [AppColors] and does not change with the theme. The mark itself is
+  /// the SVG, colours and all.
+  static const _tileShadow = Color(0xFF3B33B8);
   final double size;
   final bool shadow;
   @override
@@ -467,7 +473,7 @@ class FlowLogoMark extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 34 / 104),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF3B33B8).withValues(alpha: 0.55),
+            color: _tileShadow.withValues(alpha: 0.55),
             blurRadius: 18,
             offset: const Offset(0, 8),
             spreadRadius: -8,

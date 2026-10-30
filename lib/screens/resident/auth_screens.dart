@@ -540,6 +540,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   value: consent,
                   onChanged: (v) => setState(() => consent = v ?? false),
                   visualDensity: VisualDensity.compact,
+                  // The sentence beside the box is a separate semantics node,
+                  // so the box itself has to say what it agrees to — an
+                  // unnamed checkbox is a blind dead end at the one point in
+                  // the app where consent is legally recorded.
+                  semanticLabel: 'I agree to the privacy notice',
                 ),
               ),
               const SizedBox(width: 10),

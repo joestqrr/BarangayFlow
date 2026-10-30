@@ -186,6 +186,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
         title: const Text('Identity check'),
         leading: IconButton(
           onPressed: widget.onBack,
+          // Icon-only: without a tooltip this arrow reaches a screen reader
+          // as an unnamed "button".
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_rounded),
         ),
       ),

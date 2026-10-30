@@ -1,5 +1,13 @@
 // CSS-only hero illustration rebuilt with Flutter widgets.
 // Matches prototype .service-illustration (floating document + person).
+//
+// The hex literals below are DELIBERATELY outside the token system, and this is
+// the only place in lib/ where that is allowed for fills. This is artwork: a
+// fixed palette (warm off-white paper, terracotta figure, gold star) copied
+// from the prototype, drawn the same way in light and dark mode, over the hero
+// gradient. An AppColors role would make it change with the theme, which would
+// repaint the illustration — not recolor a surface. UI ink and fills everywhere
+// else come from AppColors.of(context).
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../theme/app_tokens.dart';
