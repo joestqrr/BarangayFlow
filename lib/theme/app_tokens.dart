@@ -85,6 +85,13 @@ class AppTokens {
   // Headings (14/15/16/18/23/25) stay contextual literals on purpose —
   // they are one-off display sizes, not a recurring scale step.
 
+  // ── Touch targets ──────────────────────────────────────
+  /// The smallest comfortable finger target (Apple HIG / Material / WCAG
+  /// 2.5.5 floor). Anything a resident or staff member taps has to be at
+  /// least this tall and wide — elderly hands are the audience here, and a
+  /// 38px ✕ next to a 42px search field is a miss waiting to happen.
+  static const minTapTarget = 44.0;
+
   // ── Radii (sm 14 / md 20 / lg 28) ──────────────────────
   static const radiusSm = 14.0;
   static const radiusMd = 20.0;

@@ -217,7 +217,9 @@ class _FlowButtonState extends State<FlowButton> with QuickTapPulse {
           duration: const Duration(milliseconds: 280),
           curve: AppTokens.ease,
           transform: Matrix4.identity()..scale(_down ? 0.96 : 1.0),
-          constraints: const BoxConstraints(minHeight: 42),
+          // 44 is the touch floor, not a look: the 42px this used to be was
+          // under it on every primary action in the app.
+          constraints: const BoxConstraints(minHeight: AppTokens.minTapTarget),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           decoration: BoxDecoration(
             color: bg,
@@ -362,7 +364,11 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
           duration: const Duration(milliseconds: 250),
           curve: AppTokens.ease,
           constraints: BoxConstraints(minWidth: widget.minWidth),
-          height: 42,
+          // The ✕ inside is only a real target if the field can hold one: 46
+          // = the 44px target plus the 1px border on each side (Container
+          // subtracts the border from the content box). The prototyped 42
+          // gave the ✕ a 42×42 hit area, under the touch floor.
+          height: AppTokens.minTapTarget + 2,
           padding: const EdgeInsets.symmetric(horizontal: 13),
           decoration: BoxDecoration(
             color: _focus ? c.surface : c.fieldBg,
@@ -413,10 +419,10 @@ class _FigmaSearchFieldState extends State<FigmaSearchField> {
                     button: true,
                     label: 'Clear search',
                     child: SizedBox(
-                      // As tall as the 42px field allows, and 32 wide: a real
-                      // target rather than the 18px glyph it draws.
-                      width: 32,
-                      height: 42,
+                      // 44×44 inside the field: a real target rather than the
+                      // 18px glyph it draws.
+                      width: AppTokens.minTapTarget,
+                      height: AppTokens.minTapTarget,
                       child: Center(
                         child: Icon(Icons.close, size: 18, color: c.muted),
                       ),
@@ -715,16 +721,24 @@ class FigmaTextButton extends StatelessWidget {
     final c = AppColors.of(context);
     return GestureDetector(
       onTap: onTap,
-      // Text links are still pressables — pad the hit area to ~44px and
-      // make the whole padded box tappable, not just the glyphs.
+      // Text links are still pressables — hold the hit area at the 44px touch
+      // floor and make the whole box tappable, not just the glyphs. (The
+      // padding alone landed at 42–43.)
       behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
-        child: Text(label,
-            style: TextStyle(
-                fontSize: AppTokens.fsSmall,
-                fontWeight: FontWeight.w700,
-                color: c.primary)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppTokens.minTapTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w700,
+                    color: c.primary)),
+          ),
+        ),
       ),
     );
   }

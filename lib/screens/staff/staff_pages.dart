@@ -631,19 +631,30 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                 });
                                 _reload();
                               },
+                              // The chip stays the size the toolbar wants; the
+                              // finger gets a 44px square around it. It used to
+                              // be a 38×38 target — under the touch floor, and
+                              // only 2px from the search box next to it.
+                              behavior: HitTestBehavior.opaque,
                               // Icon-only — needs a name for screen readers.
                               child: Semantics(
                                 button: true,
                                 label: 'Clear search',
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: c.redSoft,
-                                    borderRadius: BorderRadius.circular(14),
+                                child: SizedBox(
+                                  width: AppTokens.minTapTarget,
+                                  height: AppTokens.minTapTarget,
+                                  child: Center(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: c.redSoft,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Icon(Icons.close,
+                                          size: 18, color: c.red),
+                                    ),
                                   ),
-                                  child: Icon(Icons.close,
-                                      size: 18, color: c.red),
                                 ),
                               ),
                             ),
@@ -688,6 +699,11 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                                 ],
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  // 44px tall, like every other toolbar control:
+                                  // at 40 this filter was the shortest thing in
+                                  // the row and the easiest to miss.
+                                  constraints: const BoxConstraints(
+                                      minHeight: AppTokens.minTapTarget),
                                   decoration: BoxDecoration(
                                     color: docTypeId != null ? c.primarySoft : Colors.transparent,
                                     border: Border.all(
