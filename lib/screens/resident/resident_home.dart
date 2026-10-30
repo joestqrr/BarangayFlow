@@ -532,7 +532,7 @@ class _ResidentHomeState extends State<ResidentHome>
           children: [
             Icon(Icons.description_outlined, color: c.muted, size: 26),
             const SizedBox(height: 8),
-            Text('No requests yet.',
+            Text(EmptyCopy.nothingYet,
                 style: TextStyle(
                     fontSize: AppTokens.fsSmall,
                     fontWeight: FontWeight.w700,

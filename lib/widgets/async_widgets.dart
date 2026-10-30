@@ -41,6 +41,33 @@ class LoadError extends StatelessWidget {
   }
 }
 
+/// The vocabulary for the three ways a list can be empty.
+///
+/// The same moment used to speak in four voices — "No requests match this
+/// filter.", "No residents match this search.", "Nothing here right now.",
+/// "Queue is clear. Nice work." — so a resident saw one sentence on My
+/// Requests and a different one on the staff queue for the identical
+/// situation. One sentence per situation, everywhere:
+///
+///  * [noMatch]      — a search or filter is narrowing and nothing matched.
+///    Always paired with a way out of the filter (never a dead end).
+///  * [nothingYet]   — the list is genuinely empty: nothing has been created
+///    yet. Paired with the action that starts the task, when there is one.
+///  * [emptyPage]    — a page of an otherwise non-empty list has no rows.
+class EmptyCopy {
+  const EmptyCopy._();
+
+  static const noMatch = 'Nothing matches your search or filters.';
+  static const nothingYet = 'Nothing here yet.';
+  static const emptyPage = 'Nothing on this page.';
+
+  /// The recovery action on a filtered miss. Pick the one that names the
+  /// controls the screen actually has.
+  static const clearSearchAndFilters = 'Clear search and filters';
+  static const clearSearch = 'Clear search';
+  static const clearFilters = 'Clear filters';
+}
+
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.icon, required this.text, this.action});
   final IconData icon;

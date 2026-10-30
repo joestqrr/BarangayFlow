@@ -176,9 +176,33 @@ class _ResidentsPageState extends State<ResidentsPage> {
                 child: Column(
                   children: [
                     if (data.items.isEmpty)
-                      const EmptyState(
-                          icon: Icons.groups_outlined,
-                          text: 'No residents match this search.')
+                      EmptyState(
+                        icon: search.isEmpty
+                            ? Icons.groups_outlined
+                            : Icons.search_off_outlined,
+                        // Two different situations, not one: a search that
+                        // found nobody, or a barangay with no residents yet.
+                        // The old copy said "match this search" even when no
+                        // search was applied.
+                        text: search.isEmpty
+                            ? EmptyCopy.nothingYet
+                            : EmptyCopy.noMatch,
+                        // The way out of the search — backspacing the box used
+                        // to be the only one.
+                        action: search.isEmpty
+                            ? null
+                            : FigmaTextButton(
+                                label: EmptyCopy.clearSearch,
+                                onTap: () {
+                                  searchCtl.clear();
+                                  setState(() {
+                                    search = '';
+                                    page = 1;
+                                  });
+                                  _reload();
+                                },
+                              ),
+                      )
                     else
                       for (final r in data.items)
                         _row(r),
@@ -382,7 +406,7 @@ class _ResidentDetailPageState extends State<ResidentDetailPage> {
                 child: reqs.isEmpty
                     ? Padding(
                         padding: EdgeInsets.all(20),
-                        child: Text('No requests yet.',
+                        child: Text(EmptyCopy.nothingYet,
                             style: TextStyle(
                                 fontSize: AppTokens.fsSmall, color: c.muted)),
                       )
@@ -913,7 +937,7 @@ class _AuditPageState extends State<AuditPage> {
                     if (data.items.isEmpty)
                       const EmptyState(
                           icon: Icons.history_outlined,
-                          text: 'No audit entries yet.')
+                          text: EmptyCopy.nothingYet)
                     else
                       for (final l in data.items)
                         Container(

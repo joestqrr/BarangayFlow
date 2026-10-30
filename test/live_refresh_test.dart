@@ -7,6 +7,7 @@ import 'package:barangay_flow/offline/offline_sync.dart';
 import 'package:barangay_flow/screens/resident/resident_home.dart';
 import 'package:barangay_flow/screens/resident/resident_lists.dart';
 import 'package:barangay_flow/widgets/figma_motion.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -263,7 +264,7 @@ void main() {
       ),
     ));
     await _settle(tester);
-    expect(find.text('No notifications yet.'), findsOneWidget);
+    expect(find.text(EmptyCopy.nothingYet), findsOneWidget);
 
     // Staff approval creates the notification row server-side.
     api.notifications = [
@@ -281,7 +282,7 @@ void main() {
 
     // The inbox picked it up while it was already open.
     expect(find.text('Request under review'), findsOneWidget);
-    expect(find.text('No notifications yet.'), findsNothing);
+    expect(find.text(EmptyCopy.nothingYet), findsNothing);
 
     // Poll again — nothing changes, so the row is not rebuilt.
     await _poll(tester);

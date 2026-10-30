@@ -9,6 +9,7 @@ import 'package:barangay_flow/offline/offline_sync.dart';
 import 'package:barangay_flow/screens/resident/resident_home.dart';
 import 'package:barangay_flow/widgets/figma_motion.dart';
 import 'package:barangay_flow/widgets/phone_shell.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -237,7 +238,7 @@ void main() {
       clearApiCache();
       await _pumpHome(tester, api: _FakeHomeApi()..noRequests = true,
           textScale: scale);
-      expect(find.text('No requests yet.'), findsOneWidget);
+      expect(find.text(EmptyCopy.nothingYet), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'no overflow at $scale');
       // Up to Large it must still land on one screen; XL is allowed to fall
       // back to scrolling rather than clip.

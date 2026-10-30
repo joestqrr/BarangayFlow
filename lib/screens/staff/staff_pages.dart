@@ -171,7 +171,8 @@ class _StaffOverviewState extends State<StaffOverview> {
                     secondary: true,
                     onTap: () => widget.onNavigate('requests')),
                 child: data.recent.isEmpty
-                    ? const EmptyState(icon: Icons.inbox_outlined, text: 'Queue is clear. Nice work.')
+                    ? const EmptyState(
+                        icon: Icons.inbox_outlined, text: EmptyCopy.nothingYet)
                     : StaffTable(
                         rows: data.recent,
                         onOpen: (id) => widget.onNavigate('review', requestId: id),
@@ -741,14 +742,16 @@ class _StaffRequestsPageState extends State<StaffRequestsPage> {
                     if (data.items.isEmpty)
                       EmptyState(
                         icon: Icons.search_off_outlined,
+                        // The resident list says the same two sentences for the
+                        // same two situations (see [EmptyCopy]).
                         text: hasActiveFilters
-                            ? 'No requests match this filter.'
-                            : 'Queue is clear. Nice work.',
-                        // A filtered miss needs a way out of the filter; the
-                        // unfiltered "queue is clear" is already good news.
+                            ? EmptyCopy.noMatch
+                            : EmptyCopy.nothingYet,
+                        // A filtered miss needs a way out of the filter; an empty
+                        // unfiltered queue is already good news and needs none.
                         action: hasActiveFilters
                             ? FigmaTextButton(
-                                label: 'Clear search and filters',
+                                label: EmptyCopy.clearSearchAndFilters,
                                 onTap: () {
                                   searchCtl.clear();
                                   setState(() {
@@ -1395,7 +1398,7 @@ class _StaffNotificationsPageState extends State<StaffNotificationsPage> {
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: EmptyState(
                       icon: Icons.notifications_outlined,
-                      text: 'You’re all caught up. New request activity will appear here.',
+                      text: EmptyCopy.nothingYet,
                     ),
                   )
                 : Column(

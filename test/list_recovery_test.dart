@@ -11,6 +11,7 @@ import 'package:barangay_flow/api/auth_session.dart';
 import 'package:barangay_flow/api/fetch_cache.dart';
 import 'package:barangay_flow/offline/offline_sync.dart';
 import 'package:barangay_flow/screens/resident/resident_lists.dart';
+import 'package:barangay_flow/widgets/async_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -187,7 +188,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await _settle(tester);
 
-      expect(find.text('No requests match this filter.'), findsOneWidget);
+      expect(find.text(EmptyCopy.noMatch), findsOneWidget);
       final clear = find.text('Clear search and filters');
       expect(clear, findsOneWidget);
 
@@ -195,7 +196,7 @@ void main() {
       await _settle(tester);
 
       // Back to the full list, with the box emptied.
-      expect(find.text('No requests match this filter.'), findsNothing);
+      expect(find.text(EmptyCopy.noMatch), findsNothing);
       expect(find.text('BF-2026-00001'), findsOneWidget);
       expect(api.requests.last.containsKey('search'), isFalse);
 
@@ -229,14 +230,14 @@ void main() {
       await tester.enterText(find.byType(TextField).first, 'nope');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await _settle(tester);
-      expect(find.text('No requests match this filter.'), findsOneWidget);
+      expect(find.text(EmptyCopy.noMatch), findsOneWidget);
 
       // Erase the query by hand — the list must come back without needing a
       // second submit.
       await tester.enterText(find.byType(TextField).first, '');
       await _settle(tester);
 
-      expect(find.text('No requests match this filter.'), findsNothing);
+      expect(find.text(EmptyCopy.noMatch), findsNothing);
       expect(find.text('BF-2026-00001'), findsOneWidget);
 
       await _dispose(tester);

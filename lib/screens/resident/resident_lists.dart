@@ -321,15 +321,17 @@ class _RequestListScreenState extends State<RequestListScreen>
                         icon: _hasActiveFilters
                             ? Icons.search_off_outlined
                             : Icons.description_outlined,
+                        // Same two sentences the staff queue uses for the same
+                        // two situations (see [EmptyCopy]).
                         text: _hasActiveFilters
-                            ? 'No requests match this filter.'
-                            : 'No requests yet. Start one from Home.',
+                            ? EmptyCopy.noMatch
+                            : EmptyCopy.nothingYet,
                         // A filtered miss offers the way OUT of the filter, not
                         // a CTA that would ignore it — and never nothing at all,
                         // which left the resident with a dead end.
                         action: _hasActiveFilters
                             ? FigmaTextButton(
-                                label: 'Clear search and filters',
+                                label: EmptyCopy.clearSearchAndFilters,
                                 onTap: _clearFilters,
                               )
                             : FigmaTextButton(
@@ -343,7 +345,7 @@ class _RequestListScreenState extends State<RequestListScreen>
                         if (items.isEmpty)
                           EmptyState(
                             icon: Icons.inbox_outlined,
-                            text: 'Nothing on this page.',
+                            text: EmptyCopy.emptyPage,
                             // Belt and braces alongside the page healing in
                             // [_load]: never print "go back a page" without
                             // giving them one.
@@ -1805,7 +1807,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               final items = snap.data!.items;
               final unread = snap.data!.unread;
               if (items.isEmpty) {
-                return const EmptyState(icon: Icons.notifications_outlined, text: 'No notifications yet.');
+                return const EmptyState(
+                    icon: Icons.notifications_outlined,
+                    text: EmptyCopy.nothingYet);
               }
               return SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),

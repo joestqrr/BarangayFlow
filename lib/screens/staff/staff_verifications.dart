@@ -57,7 +57,6 @@ class _VerificationQueuePageState extends State<VerificationQueuePage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
     const filters = {
       'pending_review': 'To review',
       'needs_resubmission': 'Asked again',
@@ -112,14 +111,22 @@ class _VerificationQueuePageState extends State<VerificationQueuePage> {
               }
               final items = snap.data ?? const [];
               if (items.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      'Nothing here right now.',
-                      style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
-                    ),
-                  ),
+                // 'All' is the only unfiltered view; every other tab is a
+                // status filter, and a request missing from a filtered tab
+                // used to leave staff with "Nothing here right now." and no
+                // way to widen the view.
+                final filtered = _filter.isNotEmpty;
+                return EmptyState(
+                  icon: filtered
+                      ? Icons.search_off_outlined
+                      : Icons.verified_user_outlined,
+                  text: filtered ? EmptyCopy.noMatch : EmptyCopy.nothingYet,
+                  action: filtered
+                      ? FigmaTextButton(
+                          label: EmptyCopy.clearFilters,
+                          onTap: () => _reload(''),
+                        )
+                      : null,
                 );
               }
               return ListView.separated(

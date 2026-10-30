@@ -234,11 +234,11 @@ class _CatalogPageState extends State<CatalogPage> {
                       onTap: () => _openEditor(),
                     )
                   : null,
-              child: EmptyState(
+              // Same sentence as every other genuinely empty list. The
+              // read-only hint stays where it belongs — the panel subtitle.
+              child: const EmptyState(
                   icon: Icons.folder_open_outlined,
-                  text: widget.canEdit
-                      ? 'No document types yet. Create one to get started.'
-                      : 'No document types published yet.'),
+                  text: EmptyCopy.nothingYet),
             );
           }
           return Panel(
