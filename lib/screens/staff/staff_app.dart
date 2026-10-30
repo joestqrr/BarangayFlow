@@ -112,6 +112,26 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
       view == 'notifications' ||
       view == 'verifications';
 
+  /// Where the system back gesture goes from [view]. Null for the sidebar
+  /// sections, which are top-level — back there leaves the dashboard.
+  ///
+  /// Every `go()` is a `setState` view switch on one Navigator route, so
+  /// without this the browser/Android back button dropped the staff member out
+  /// of the dashboard from a request review or a resident profile.
+  String? get _backTarget {
+    switch (view) {
+      case 'review':
+        return 'requests';
+      case 'resident-detail':
+        return 'residents';
+      case 'notifications':
+        return _notifReturn;
+      case 'verifications':
+        return 'settings';
+    }
+    return null;
+  }
+
   void _goAndCloseDrawer(String v) {
     go(v);
     _scaffoldKey.currentState?.closeDrawer();
@@ -300,7 +320,7 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         ),
       ],
     );
-    return Row(
+    final shell = Row(
       children: [
         if (wide) sidebar(onNavigate: (v) => go(v)),
         Expanded(
@@ -320,6 +340,23 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
           ),
         ),
       ],
+    );
+
+    return PopScope(
+      canPop: _backTarget == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        // The drawer is a modal layer above the page, so back closes it first
+        // (it also carries its own local history entry, but a blocking
+        // PopScope short-circuits that, so it is handled explicitly).
+        if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+          _scaffoldKey.currentState?.closeDrawer();
+          return;
+        }
+        final target = _backTarget;
+        if (target != null) go(target);
+      },
+      child: shell,
     );
   }
 

@@ -128,6 +128,44 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
   bool get _isSubView =>
       view != 'home' && view != 'requests' && view != 'profile';
 
+  /// Where the Android back gesture goes from [view]. Null means "nowhere
+  /// left to go".
+  ///
+  /// All navigation here is a `setState` view switch on a single Navigator
+  /// route, so without this the system back button finished the activity from
+  /// *any* sub-page instead of stepping back one screen — and took a
+  /// half-filled request form with it.
+  String? get _backTarget {
+    switch (view) {
+      case 'detail':
+      case 'draft':
+      case 'success':
+      case 'queued':
+        return 'requests';
+      case 'notifications':
+        return _notifReturn;
+      case 'settings':
+        return 'profile';
+      case 'verification':
+      case 'requirements':
+        return 'home';
+      // A non-start tab steps back to the start tab, per Material's bottom-nav
+      // convention, so back is never a surprise exit.
+      case 'requests':
+      case 'profile':
+        return 'home';
+    }
+    return null;
+  }
+
+  /// Whether this shell should swallow the system back gesture.
+  ///
+  /// `form` is deliberately excluded: [RequestFormScreen] installs its own
+  /// PopScope because it has to confirm before discarding typed answers. Two
+  /// blocking PopScopes on one route both fire, so the shell stays out of it
+  /// and lets the form's own guard run alone.
+  bool get _interceptsBack => view != 'form' && _backTarget != null;
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
@@ -208,37 +246,45 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
               sync: sync,
             );
         }
-        return PhoneShell(
-          bottomNav: _showsBottomNav
-              ? ResidentBottomNav(active: nav, onNavigate: (k) {
-                  if (k == 'home') go('home');
-                  if (k == 'requests') go('requests');
-                  if (k == 'profile') go('profile');
-                })
-              : null,
-          // The offline banner sits above every view so a queued request is
-          // never invisible while the resident moves around the app.
-          child: Column(
-            children: [
-              Expanded(
-                // Page transition: fade-through between the three tabs,
-                // push-style slide into sub-pages (and back out of them).
-                // The old page always leaves before the new one appears, so
-                // pills/chips can't sit overlapped mid-transition.
-                child: PageThrough(
-                  tag: '$view-$docId-$requestId-$refNo-$draftId',
-                  level: _isSubView ? 1 : 0,
-                  child: KeyedSubtree(
-                    key: ValueKey('$view-$docId-$requestId-$refNo-$draftId'),
-                    child: body,
+        return PopScope(
+          canPop: !_interceptsBack,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            final target = _backTarget;
+            if (target != null) go(target);
+          },
+          child: PhoneShell(
+            bottomNav: _showsBottomNav
+                ? ResidentBottomNav(active: nav, onNavigate: (k) {
+                    if (k == 'home') go('home');
+                    if (k == 'requests') go('requests');
+                    if (k == 'profile') go('profile');
+                  })
+                : null,
+            // The offline banner sits above every view so a queued request is
+            // never invisible while the resident moves around the app.
+            child: Column(
+              children: [
+                Expanded(
+                  // Page transition: fade-through between the three tabs,
+                  // push-style slide into sub-pages (and back out of them).
+                  // The old page always leaves before the new one appears, so
+                  // pills/chips can't sit overlapped mid-transition.
+                  child: PageThrough(
+                    tag: '$view-$docId-$requestId-$refNo-$draftId',
+                    level: _isSubView ? 1 : 0,
+                    child: KeyedSubtree(
+                      key: ValueKey('$view-$docId-$requestId-$refNo-$draftId'),
+                      child: body,
+                    ),
                   ),
                 ),
-              ),
-              // The offline banner sits above the bottom navigation so a
-              // queued request is never invisible while the resident moves
-              // around the app, and never fights the blurred page headers.
-              SyncBanner(sync: sync, onOpen: () => go('requests')),
-            ],
+                // The offline banner sits above the bottom navigation so a
+                // queued request is never invisible while the resident moves
+                // around the app, and never fights the blurred page headers.
+                SyncBanner(sync: sync, onOpen: () => go('requests')),
+              ],
+            ),
           ),
         );
       },

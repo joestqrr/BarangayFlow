@@ -666,15 +666,65 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
     }
   }
 
+  /// True once the resident has typed or attached anything worth keeping.
+  /// Drives the discard guard on every way out of the form.
+  bool get _hasUnsavedWork {
+    if (purpose.text.trim().isNotEmpty) return true;
+    if (requestType != null) return true;
+    if (picked.isNotEmpty) return true;
+    for (final v in answers.values) {
+      if (v is bool) {
+        if (v) return true;
+      } else if ('$v'.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The one way out of this screen, shared by the header back arrow, the
+  /// bottom Back button and the system back gesture.
+  ///
+  /// Everything typed into this form lives in `State`, so leaving without a
+  /// word destroyed the whole request. Step 1 just steps back to the
+  /// questions (nothing is lost there); step 0 asks first when there is
+  /// something to lose.
+  Future<void> _leave() async {
+    if (busy) return;
+    if (step == 1) {
+      setState(() => step = 0);
+      return;
+    }
+    if (_hasUnsavedWork) {
+      final c = AppColors.of(context);
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard this request?'),
+          content: const Text(
+              'The details you filled in have not been sent to the barangay '
+              'office and will be lost.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep editing')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text('Discard', style: TextStyle(color: c.red))),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    widget.onNavigate('requirements', docId: widget.docId);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    return Column(
+    final content = Column(
       children: [
-        FloatingBackHeader(
-            onBack: () => step == 1
-                ? setState(() => step = 0)
-                : widget.onNavigate('requirements', docId: widget.docId)),
+        FloatingBackHeader(onBack: _leave),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
@@ -842,9 +892,7 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
                     child: FlowButton(
                       label: step == 1 ? 'Edit details' : 'Back',
                       secondary: true,
-                      onTap: () => step == 1
-                          ? setState(() => step = 0)
-                          : widget.onNavigate('requirements', docId: widget.docId),
+                      onTap: _leave,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -862,6 +910,18 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           ),
         ),
       ],
+    );
+
+    // The form owns the back gesture: ResidentApp skips 'form' in its own
+    // PopScope so exactly one guard runs (two blocking PopScopes on one route
+    // would both fire and navigate twice).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _leave();
+      },
+      child: content,
     );
   }
 
