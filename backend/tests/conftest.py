@@ -11,6 +11,16 @@ was.
 
 import os
 
+# The original product test suite exercises the legacy email+password flow.
+# The IT 107 suite opts back in with monkeypatch.setenv("IT107_ENFORCE", "1").
+os.environ.setdefault("IT107_ENFORCE", "0")
+os.environ.setdefault("RECAPTCHA_ENABLED", "0")
+os.environ.setdefault("MAIL_DEV_MODE", "1")
+# Deterministic test-only encryption key (32 zero bytes, base64).
+os.environ.setdefault(
+    "FIELD_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+)
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -88,6 +98,17 @@ def db(_test_session):
 
 @pytest.fixture()
 def client(_test_session):
+    import database
+    from sqlalchemy.orm import sessionmaker as _sessionmaker
+
+    # The CSRF middleware opens its own session. Point it at the same test
+    # database as the request dependency so an authenticated mutation is
+    # checked against the session row the test just created.
+    previous_factory = database.SessionLocal
+    database.SessionLocal = _sessionmaker(
+        bind=_test_session.get_bind(), autoflush=False, expire_on_commit=False
+    )
+
     app = create_app()
 
     def _override():
@@ -98,6 +119,7 @@ def client(_test_session):
     with TestClient(app) as test_client:
         yield test_client
     reset_limiter()
+    database.SessionLocal = previous_factory
 
 
 @pytest.fixture(autouse=True)

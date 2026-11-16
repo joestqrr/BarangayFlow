@@ -58,3 +58,4 @@ venv/
 backend/instance/
 backend/uploads/
 backend/*.db
+backend/logs/
