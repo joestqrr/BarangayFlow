@@ -16,6 +16,13 @@ import os
 os.environ.setdefault("IT107_ENFORCE", "0")
 os.environ.setdefault("RECAPTCHA_ENABLED", "0")
 os.environ.setdefault("MAIL_DEV_MODE", "1")
+# seed.py loads backend/.env, which on a demo machine holds real inboxes.
+# Pin the fictional seed identities first so the suite never depends on what
+# the developer configured for the demonstration.
+os.environ.setdefault("DEMO_ADMIN_EMAIL", "p9.admin@example.com")
+os.environ.setdefault("DEMO_RESIDENT1_EMAIL", "maria.santos@example.com")
+os.environ.setdefault("DEMO_RESIDENT2_EMAIL", "launion.resident@example.com")
+os.environ.setdefault("DEMO_ALERT_INBOX", "")
 # Deterministic test-only encryption key (32 zero bytes, base64).
 os.environ.setdefault(
     "FIELD_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="

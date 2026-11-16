@@ -464,6 +464,18 @@ def test_csrf_token_is_required_on_authenticated_mutations(client, db):
     assert db.query(SecuritySession).filter_by(purpose="session", revoked_at=None).count() == 0
 
 
+def test_captcha_page_is_embeddable_and_keeps_no_frame_deny(client):
+    """The reCAPTCHA widget lives in an iframe, so this one page must not send
+    X-Frame-Options. Every other response keeps it."""
+    page = client.get("/api/secure/captcha")
+    assert page.status_code == 200, page.text
+    assert "x-frame-options" not in {k.lower() for k in page.headers}
+    assert "frame-ancestors" in page.headers["content-security-policy"]
+
+    other = client.get("/api/health")
+    assert other.headers.get("x-frame-options") == "DENY"
+
+
 def test_aes_round_trip_and_random_iv():
     first = encrypt_field("12-123456789-1")
     second = encrypt_field("12-123456789-1")

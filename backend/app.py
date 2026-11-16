@@ -213,7 +213,9 @@ def create_app() -> FastAPI:
         if request.url.path == "/api/secure/captcha":
             # The reCAPTCHA page is the one deliberately embeddable page: it
             # contains no account data, only Google's public checkbox.
-            response.headers.pop("X-Frame-Options", None)
+            # MutableHeaders has no .pop(), so delete by key when present.
+            if "x-frame-options" in response.headers:
+                del response.headers["x-frame-options"]
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self' https://www.google.com https://www.gstatic.com; "
                 "script-src 'self' https://www.google.com https://www.gstatic.com "

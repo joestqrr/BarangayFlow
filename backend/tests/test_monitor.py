@@ -77,7 +77,14 @@ def test_monitor_detects_all_four_patterns_and_does_not_duplicate(db):
 
 def test_monitor_ignores_clean_logs(db):
     now = now_ph()
-    _event(db, "LOGIN_SUCCESS", now - timedelta(minutes=10), username="normal")
+    # A successful log-in between 12:00 AM and 5:00 AM PHT is itself a flagged
+    # pattern, so pick a daytime moment inside the 24-hour scan window. Using
+    # "now - 10 minutes" made this test fail whenever the suite ran after
+    # midnight.
+    daytime = now.replace(hour=10, minute=0, second=0, microsecond=0)
+    if daytime > now:
+        daytime -= timedelta(days=1)
+    _event(db, "LOGIN_SUCCESS", daytime, username="normal")
     db.commit()
     result = scan(db, now)
     assert result["findings"] == []
