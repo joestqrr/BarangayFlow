@@ -7,7 +7,7 @@ import '../../offline/offline_sync.dart';
 import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
 import '../../widgets/sync_banner.dart';
-import 'auth_screens.dart';
+import 'secure_auth.dart';
 import 'resident_flow.dart';
 import 'resident_home.dart';
 import 'verification_screen.dart';
@@ -38,7 +38,7 @@ class ResidentRoot extends StatelessWidget {
           );
         }
         if (!session.isSignedIn) {
-          return AuthGate(session: session);
+          return SecureAuthGate(session: session);
         }
         return ResidentApp(session: session);
       },
