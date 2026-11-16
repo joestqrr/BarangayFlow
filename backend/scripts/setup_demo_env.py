@@ -145,8 +145,13 @@ def interactive() -> dict[str, str]:
 
     print()
     print("Google reCAPTCHA v2 — Admin console → your site → Settings.")
+    print("(Leave both blank to stay on the dev checkbox for now.)")
     site = ask("reCAPTCHA site key (public)").strip()
     secret = ask("reCAPTCHA secret key (private, input hidden)", secret=True).strip()
+    if bool(site) != bool(secret):
+        raise SystemExit(
+            "Enter both reCAPTCHA keys, or neither. One key alone will not work."
+        )
 
     print()
     print("Demo inboxes — must be addresses you can open.")
@@ -158,7 +163,7 @@ def interactive() -> dict[str, str]:
         "Resident 2 inbox", ask("Resident 2 inbox", default=user)
     )
 
-    return {
+    updates = {
         "SMTP_HOST": "smtp.gmail.com",
         "SMTP_PORT": "587",
         "SMTP_USERNAME": user,
@@ -167,7 +172,7 @@ def interactive() -> dict[str, str]:
         "SMTP_USE_TLS": "1",
         "SMTP_USE_SSL": "0",
         "MAIL_DEV_MODE": "0",
-        "RECAPTCHA_ENABLED": "1",
+        "RECAPTCHA_ENABLED": "1" if (site and secret) else "0",
         "RECAPTCHA_SITE_KEY": site,
         "RECAPTCHA_SECRET_KEY": secret,
         "DEMO_ALERT_INBOX": admin,
@@ -175,6 +180,7 @@ def interactive() -> dict[str, str]:
         "DEMO_RESIDENT1_EMAIL": resident1,
         "DEMO_RESIDENT2_EMAIL": resident2,
     }
+    return updates
 
 
 def dev_mode() -> dict[str, str]:
@@ -300,16 +306,18 @@ def main() -> int:
         print("Then: restart the backend so it reloads .env")
         return 0
 
-    updates = dev_mode()
+    updates: dict[str, str] = {}
     if args.smtp_user:
         user = require_email("--smtp-user", args.smtp_user)
+        if not args.smtp_password:
+            raise SystemExit("--smtp-user needs --smtp-password too.")
         admin = args.demo_admin or user
         updates.update(
             {
                 "SMTP_HOST": "smtp.gmail.com",
                 "SMTP_PORT": "587",
                 "SMTP_USERNAME": user,
-                "SMTP_PASSWORD": normalise_password(args.smtp_password or ""),
+                "SMTP_PASSWORD": normalise_password(args.smtp_password),
                 "SMTP_FROM": user,
                 "SMTP_USE_TLS": "1",
                 "SMTP_USE_SSL": "0",
@@ -318,11 +326,15 @@ def main() -> int:
             }
         )
     if args.recaptcha_site or args.recaptcha_secret:
+        if not (args.recaptcha_site and args.recaptcha_secret):
+            raise SystemExit(
+                "Pass both --recaptcha-site and --recaptcha-secret together."
+            )
         updates.update(
             {
                 "RECAPTCHA_ENABLED": "1",
-                "RECAPTCHA_SITE_KEY": (args.recaptcha_site or "").strip(),
-                "RECAPTCHA_SECRET_KEY": (args.recaptcha_secret or "").strip(),
+                "RECAPTCHA_SITE_KEY": args.recaptcha_site.strip(),
+                "RECAPTCHA_SECRET_KEY": args.recaptcha_secret.strip(),
             }
         )
     if args.demo_admin:
@@ -336,13 +348,13 @@ def main() -> int:
             "--demo-resident2", args.demo_resident2
         )
 
-    if all(
-        value == dev_mode().get(key)
-        for key, value in updates.items()
-    ):
+    if not updates:
         parser.print_help()
         return 2
 
+    # Only the keys named on the command line change. Everything else in .env
+    # keeps whatever it already had, so a second run with just the demo inboxes
+    # cannot wipe the Gmail or reCAPTCHA settings.
     apply(updates)
     print()
     print("Next: python scripts/check_demo_setup.py")
