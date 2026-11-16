@@ -3,14 +3,28 @@
 ## Before the room
 
 ```powershell
-# Terminal 1 — backend
+# From the repo root: starts the API and the built web app, waits until ready
+.\start-demo.ps1
+
+# First time only, or after changing the seed
 cd backend
 python -m alembic upgrade head
 python -m seed
-uvicorn app:app --host 0.0.0.0 --port 5000
+```
 
-# Terminal 2 — Flutter web
-flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000
+Open <http://localhost:8080>. Stop everything afterwards with
+`.\start-demo.ps1 -Stop`.
+
+The old two-terminal way still works if you prefer to watch the logs:
+
+```powershell
+# Terminal 1 — backend
+cd backend
+python -m uvicorn app:app --host 0.0.0.0 --port 5000
+
+# Terminal 2 — web app
+cd backend
+python -m uvicorn scripts.serve_web:app --host 127.0.0.1 --port 8080
 ```
 
 Have the inbox open in another window. The `.env` must have

@@ -18,7 +18,7 @@ separately.
 | Development Journal (Appendix C) | [`journal.md`](journal.md) |
 | Test accounts | [`test-accounts.md`](test-accounts.md) |
 | Live demo script | [`demo-script.md`](demo-script.md) |
-| SQL dump | [`schema.sql`](schema.sql) |
+| SQL dump | [`schema.sql`](schema.sql) (SQLite) · [`schema.pg.sql`](schema.pg.sql) (PostgreSQL) |
 | Phase 1 record — backend | [`phase-1-backend.md`](phase-1-backend.md) |
 | Phase 2 record — Flutter auth UI | [`phase-2-flutter-auth.md`](phase-2-flutter-auth.md) |
 | Phase 3 record — dashboard, script, docs | [`phase-3-dashboard-monitor-docs.md`](phase-3-dashboard-monitor-docs.md) |
@@ -29,7 +29,10 @@ separately.
 ## Quick start
 
 ```powershell
-# Backend
+# From the repo root — starts the API and the web app, waits until ready
+.\start-demo.ps1
+
+# Backend only
 cd backend
 python -m pip install -r requirements.txt
 copy ..\.env.example .env      # fill in real values; never commit .env
@@ -67,10 +70,15 @@ only placeholders.
 
 | Check | Result |
 |---|---|
-| Backend tests | **186 passed** |
+| Backend tests | **187 passed** |
 | Flutter tests | **209 passed** |
 | `flutter analyze` | 0 errors, 0 warnings, 10 pre-existing info lints |
 | `flutter build web --release` | succeeded |
-| Alembic upgrade → downgrade → upgrade | clean on SQLite |
+| Alembic upgrade → downgrade → upgrade | clean on SQLite **and PostgreSQL 18.6** |
+| Live rehearsal, SQLite | 43 checks, 0 failed |
+| Live rehearsal, PostgreSQL 18.6 | 43 checks, 0 failed |
+| Append-only trigger (PostgreSQL) | UPDATE and DELETE refused |
 | Seed idempotency | identical counts on a second run |
-| Web build | the reCAPTCHA iframe, OTP screens and security dashboard compile |
+| Real Gmail delivery | confirmed to the admin demo inbox |
+| reCAPTCHA secret | validated by Google |
+| Web build | reCAPTCHA iframe, OTP screens and dashboard compile |

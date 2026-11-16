@@ -30,6 +30,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BASE = os.getenv("REHEARSAL_BASE_URL", "http://127.0.0.1:5055")
+# The seed reads these from .env, so the rehearsal must follow the same
+# addresses; hardcoding example.com breaks as soon as a real demo inbox is set.
+RESIDENT_EMAIL = os.getenv("DEMO_RESIDENT1_EMAIL", "maria.santos@example.com")
+ADMIN_EMAIL = os.getenv("DEMO_ADMIN_EMAIL", "p9.admin@example.com")
 MAIL_LOG = BACKEND / "logs" / "mail.log"
 failures: list[str] = []
 
@@ -196,7 +200,7 @@ def main() -> int:
         )
         check("security answer accepted", answered.status_code == 200, answered.text[:120])
         reset_challenge = answered.json()["data"]["challenge"]
-        reset_code = last_code("maria.santos@example.com")
+        reset_code = last_code(RESIDENT_EMAIL)
         reset_verified = client.post(
             "/api/secure/forgot/verify-otp",
             json={"challenge": reset_challenge, "code": reset_code},
@@ -238,7 +242,7 @@ def main() -> int:
             json={"username": "mariasantos", "password": new_password},
         )
         check("new password is accepted", new_login.status_code == 200, new_login.text[:100])
-        new_code = last_code("maria.santos@example.com")
+        new_code = last_code(RESIDENT_EMAIL)
         new_done = client.post(
             "/api/secure/login/verify-otp",
             json={
@@ -258,7 +262,7 @@ def main() -> int:
             "/api/secure/login", json={"username": "p9admin", "password": "Admin123!"}
         )
         check("admin password accepted", admin_login.status_code == 200, admin_login.text[:100])
-        admin_code = last_code("p9.admin@example.com")
+        admin_code = last_code(ADMIN_EMAIL)
         admin_done = client.post(
             "/api/secure/login/verify-otp",
             json={

@@ -123,18 +123,33 @@ flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000
 
 Follow `docs/it107/demo-script.md`.
 
-## 8. If you use PostgreSQL
+## 8. PostgreSQL (this is the authoritative database)
+
+The local machine already runs PostgreSQL 18 as the Windows service
+`postgresql-x64-18` on port 5432, and the database `barangayflow` is migrated
+to the IT 107 revision and seeded.
 
 ```dotenv
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/barangayflow
+DATABASE_URL=postgresql+psycopg2://USER:PASSWORD@127.0.0.1:5432/barangayflow
 ```
+
+The `+psycopg2` part matters: SQLAlchemy needs the driver name, and `psycopg2`
+is already in `requirements.txt`.
 
 ```powershell
 cd backend
+python -m alembic current        # expect e5a1c7d20f93 (head)
 python -m alembic upgrade head
 python -m seed
-pg_dump --no-owner --no-privileges barangayflow > ..\docs\it107\schema.pg.sql
 ```
 
-The checked-in `schema.sql` is the SQLite portable dump; a PostgreSQL dump is
-optional and more faithful to the authoritative database.
+`psql`, `pg_dump` and `createdb` are not on PATH. Use the full path:
+
+```powershell
+$bin = "C:\Program Files\PostgreSQL\18\bin"
+& "$bin\pg_dump.exe" -h 127.0.0.1 -U postgres --no-owner --no-privileges barangayflow > ..\docs\it107\schema.pg.sql
+```
+
+To go back to the portable SQLite dev file, set `DATABASE_URL=` empty. Both
+paths are supported; `schema.sql` is the SQLite dump and `schema.pg.sql` is the
+PostgreSQL one.

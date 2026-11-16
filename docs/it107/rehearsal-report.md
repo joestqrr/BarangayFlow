@@ -26,6 +26,13 @@ python scripts/rehearse_it107.py
 
 ## Result — 43 checks, 0 failed
 
+The same script was then run a second time against **PostgreSQL 18.6** on a
+throwaway database (`barangayflow_rehearsal`), migrated and seeded from
+scratch. All 43 checks passed again, and the PostgreSQL-only append-only
+trigger was verified separately: `UPDATE` and `DELETE` on `activity_log` both
+raise `activity_log is append-only`, while `INSERT` succeeds. See the
+PostgreSQL section below.
+
 | Flow | Checks |
 |---|---|
 | API + config | health, secure config, three seeded questions, open barangay |
@@ -78,8 +85,48 @@ a two-letter-plus value. No server defect was found.
   Google token has not been posted.
 - **Browser click-through of the Flutter UI.** The web build compiles and the
   widget suite passes; a human should still run the demo script once on Chrome.
-- **PostgreSQL.** The rehearsal used the SQLite dev fallback. Run the same
-  script against PostgreSQL before the final submission if possible.
+
+## Second run — PostgreSQL 18.6
+
+| Setting | Value |
+|---|---|
+| Server | local PostgreSQL 18.6 (Windows service `postgresql-x64-18`) |
+| Database | `barangayflow_rehearsal`, created empty and dropped afterwards |
+| Driver | `postgresql+psycopg2://` |
+| Result | **43 checks, 0 failed** |
+
+Both rehearsals produce the same output, including the lockout tier, the
+single-use reset grant, the IP block and the dashboard sections.
+
+### PostgreSQL-only behaviour verified
+
+| Check | Result |
+|---|---|
+| `alembic upgrade head` on an empty database | clean, ends at `e5a1c7d20f93` |
+| `alembic current` | `e5a1c7d20f93 (head)` |
+| `activity_log_append_only` trigger exists | yes |
+| `UPDATE activity_log` | refused: `activity_log is append-only` |
+| `DELETE FROM activity_log` | refused: `activity_log is append-only` |
+| `INSERT INTO activity_log` | allowed, then rolled back |
+
+The first trigger probe deleted `id = -1` and reported "allowed". That was a
+bad test, not a bad trigger: a row-level trigger never fires when no row
+matches. The corrected probe inserts a row, attempts both mutations inside
+savepoints, and rolls back.
+
+### Dump
+
+`schema.pg.sql` is a real `pg_dump --no-owner --no-privileges` of the seeded
+`barangayflow` database. `schema.sql` remains the portable SQLite dump. The
+committed copy has the demo inboxes replaced with the fictional
+`example.com` addresses, so a personal e-mail address is not published with
+the submission; the structure and every other row are unchanged.
+
+### Before the final run
+
+`barangayflow` itself was migrated to `e5a1c7d20f93` and seeded. A pre-migration
+copy was kept as the `barangayflow_backup` database on the same server. Drop it
+with `dropdb barangayflow_backup` once the demo is graded.
 
 ## Cleanup
 
