@@ -38,8 +38,11 @@ no longer reachable from `ResidentRoot`.
 - **F5:** Forgot Password wizard: username + CAPTCHA → question + re-enter →
   OTP → Change Password. The Change Password step only opens with the
   single-use reset grant returned by the OTP step.
-- **F6/S7:** reCAPTCHA v2 checkbox on login and forgot; registration uses the
-  same section. The server verifies every token.
+- **F6/S7:** reCAPTCHA v2 checkbox on login and on the Forgot Password start
+  step. The server verifies every token. Registration does **not** use a
+  CAPTCHA: it has the honeypot plus the e-mail OTP, and requiring a CAPTCHA
+  there adds friction without stopping anything the OTP does not already stop
+  (see `design-decisions.md`).
 - **F7:** alert emails are backend behaviour; the UI never says an alert was
   sent.
 - **S8:** 8-minute idle guard with a 1-minute warning; "Stay signed in"

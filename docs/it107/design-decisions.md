@@ -142,3 +142,16 @@ seeded threshold, an account attacked from three or more IPs, five wrong OTPs
 inside ten minutes, and a successful log-in between midnight and 5 AM PHT. It
 writes a flag only once per pattern/target/day, so running it every 15 minutes
 is safe.
+
+## 16. Where the CAPTCHA is required, and where it is not
+
+The reCAPTCHA v2 checkbox is required on **log-in** and on the Forgot Password
+start step. Registration does not show one. Registration already cannot
+complete without a working e-mail address (the account stays unverified until
+the OTP is entered), it has a hidden honeypot field, and the account cannot
+sign in until the e-mail is verified. Adding a CAPTCHA there would not stop an
+attacker who can already read the mailbox, and it would slow down the one flow
+the demo shows most. Every token that is collected is verified on the server
+with the secret key; a failed check is logged as `CAPTCHA_FAILED` and never
+counts as a failed log-in.
+
