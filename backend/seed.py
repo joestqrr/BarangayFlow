@@ -18,6 +18,10 @@ from datetime import datetime, timezone
 
 from werkzeug.security import generate_password_hash
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from database import SessionLocal
 from models import (
     ROLE_ADMIN,

@@ -25,6 +25,10 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 os.chdir(BACKEND)
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 BASE = os.getenv("REHEARSAL_BASE_URL", "http://127.0.0.1:5055")
 MAIL_LOG = BACKEND / "logs" / "mail.log"
 failures: list[str] = []

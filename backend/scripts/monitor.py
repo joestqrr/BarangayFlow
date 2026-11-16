@@ -20,6 +20,10 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 os.chdir(BACKEND)
 
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv()
+
 from database import SessionLocal  # noqa: E402
 from services.monitoring import format_report, scan  # noqa: E402
 

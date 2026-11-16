@@ -15,6 +15,10 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 logger = logging.getLogger("alembic.env")
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from config import database_uri  # noqa: E402
 import models  # noqa: F401,E402
 from database import Base  # noqa: E402

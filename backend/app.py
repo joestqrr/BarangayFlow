@@ -12,6 +12,12 @@ Health check:
 """
 
 from dotenv import load_dotenv
+
+# Load .env BEFORE config.py reads its class attributes (JWT secret, CORS,
+# rate limit). database_uri()/smtp_settings()/it107_enforce() read live, but
+# the Config class does not.
+load_dotenv()
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -20,8 +26,6 @@ from config import Config
 
 import logging
 from pathlib import Path
-
-load_dotenv()
 
 #: Authenticated state-changing routes require a per-session CSRF token.
 #: Entry points that run before a session exists are protected by CAPTCHA and
