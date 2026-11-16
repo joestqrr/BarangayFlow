@@ -1,5 +1,16 @@
 # Environment Checklist (do this once)
 
+> **Prefer the guided version:** [`demo-day-setup.md`](demo-day-setup.md)
+> walks through Gmail, reCAPTCHA and the demo inboxes click by click and uses
+> two helper scripts instead of hand-editing `.env`:
+>
+> ```powershell
+> cd backend
+> python scripts/setup_demo_env.py --interactive
+> python scripts/check_demo_setup.py --mail-to you@gmail.com
+> python scripts/check_demo_setup.py --captcha
+> ```
+
 `backend/config.py` reads these values from `.env`. The file is gitignored;
 never commit it. `.env.example` contains only placeholders.
 

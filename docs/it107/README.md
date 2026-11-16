@@ -24,6 +24,7 @@ separately.
 | Phase 3 record — dashboard, script, docs | [`phase-3-dashboard-monitor-docs.md`](phase-3-dashboard-monitor-docs.md) |
 | Live rehearsal report | [`rehearsal-report.md`](rehearsal-report.md) |
 | Environment checklist | [`env-checklist.md`](env-checklist.md) |
+| Demo-day setup (Gmail, reCAPTCHA, inboxes) | [`demo-day-setup.md`](demo-day-setup.md) |
 
 ## Quick start
 
