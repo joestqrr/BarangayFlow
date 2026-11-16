@@ -11,6 +11,7 @@ changes — that is the point of the feature. Seeding is idempotent: a published
 version is immutable, so a re-run never rewrites it.
 """
 
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -25,13 +26,16 @@ from models import (
     ROLE_SUPER_ADMIN,
     VERSION_DRAFT,
     VERSION_PUBLISHED,
+    AuthQuestion,
     Barangay,
     DocumentType,
     DocumentTypeVersion,
+    PasswordHistory,
     ResidentProfile,
     Role,
     User,
 )
+from services.it107 import AUTH_QUESTIONS
 from services.tenancy import assert_user_barangay
 
 # Cabadbaran City, Agusan del Norte, Caraga (Region XIII).
@@ -87,12 +91,29 @@ PILOT_PREFIXES = {
 
 DEFAULT_PREFIX = "BF"
 
+# Demo inboxes. Set these in .env to real addresses for the demo; the defaults
+# keep the fictional seed and the test suite stable. The admin and the two
+# residents are the accounts used in the live demo, so their inboxes are the
+# ones that must be able to receive OTPs.
+DEMO_ADMIN_EMAIL = (
+    os.getenv("DEMO_ADMIN_EMAIL", "p9.admin@example.com").strip().lower()
+    or "p9.admin@example.com"
+)
+DEMO_RESIDENT1_EMAIL = (
+    os.getenv("DEMO_RESIDENT1_EMAIL", "maria.santos@example.com").strip().lower()
+    or "maria.santos@example.com"
+)
+DEMO_RESIDENT2_EMAIL = (
+    os.getenv("DEMO_RESIDENT2_EMAIL", "launion.resident@example.com").strip().lower()
+    or "launion.resident@example.com"
+)
+
 # Demo-only passwords (local development, fictional accounts).
 DEMO_PASSWORDS = {
-    "maria.santos@example.com": "Resident123!",
+    DEMO_RESIDENT1_EMAIL: "Resident123!",
     "alex.rivera@example.com": "Staff123!",
-    "p9.admin@example.com": "Admin123!",
-    "launion.resident@example.com": "Resident123!",
+    DEMO_ADMIN_EMAIL: "Admin123!",
+    DEMO_RESIDENT2_EMAIL: "Resident123!",
     "launion.staff@example.com": "Staff123!",
     "admin@example.com": "Admin123!",
 }
@@ -100,7 +121,7 @@ DEMO_PASSWORDS = {
 # email, role, barangay name (None = platform-level), full name, address, contact
 DEMO_USERS = (
     (
-        "maria.santos@example.com",
+        DEMO_RESIDENT1_EMAIL,
         ROLE_RESIDENT,
         "Poblacion 9",
         "Maria Santos",
@@ -108,9 +129,9 @@ DEMO_USERS = (
         "0917 123 4567",
     ),
     ("alex.rivera@example.com", ROLE_STAFF, "Poblacion 9", None, None, None),
-    ("p9.admin@example.com", ROLE_ADMIN, "Poblacion 9", None, None, None),
+    (DEMO_ADMIN_EMAIL, ROLE_ADMIN, "Poblacion 9", None, None, None),
     (
-        "launion.resident@example.com",
+        DEMO_RESIDENT2_EMAIL,
         ROLE_RESIDENT,
         "La Union",
         "Lito Manalo",
@@ -121,6 +142,19 @@ DEMO_USERS = (
     # Platform administrator: no barangay membership by design.
     ("admin@example.com", ROLE_SUPER_ADMIN, None, None, None, None),
 )
+
+# IT 107 demo accounts: a username and an ID Number are required to sign in
+# through the secure flow. The security answers are all "Bantay" for the demo;
+# they are still hashed exactly like a real registration.
+DEMO_IT107 = {
+    DEMO_RESIDENT1_EMAIL: ("mariasantos", "2023-0101", "Maria", "Santos"),
+    "alex.rivera@example.com": ("alexrivera", "2023-0102", "Alex", "Rivera"),
+    DEMO_ADMIN_EMAIL: ("p9admin", "2023-0103", "Poblacion", "Admin"),
+    DEMO_RESIDENT2_EMAIL: ("litomanalo", "2023-0104", "Lito", "Manalo"),
+    "launion.staff@example.com": ("launionstaff", "2023-0105", "La Union", "Staff"),
+    "admin@example.com": ("platformadmin", "2023-0106", "Platform", "Admin"),
+}
+DEMO_SECURITY_ANSWER = "Bantay"
 
 # Attachment-slot shortcuts. Every slot is fictional policy for the demo.
 SLOT_VALID_ID = {
@@ -580,11 +614,15 @@ def _seed_barangays(db) -> dict:
 
 def _seed_users(db, roles, barangays) -> dict:
     users = {}
+    now = datetime.now(timezone.utc)
     for email, role_name, barangay_name, full_name, address, contact in DEMO_USERS:
         barangay = barangays.get(barangay_name) if barangay_name else None
         barangay_id = barangay.id if barangay else None
         # Demo data must satisfy the same invariant as real signups.
         assert_user_barangay(role_name, barangay_id)
+        username, id_number, first_name, family_name = DEMO_IT107.get(
+            email, (None, None, None, None)
+        )
 
         user = db.query(User).filter_by(email=email).first()
         if user is None:
@@ -593,6 +631,13 @@ def _seed_users(db, roles, barangays) -> dict:
                 password_hash=generate_password_hash(DEMO_PASSWORDS[email]),
                 role_id=roles[role_name].id,
                 barangay_id=barangay_id,
+                username=username,
+                id_number=id_number,
+                first_name=first_name,
+                family_name=family_name,
+                email_verified=True,
+                consent_version="privacy-2026-11",
+                consent_at=now,
             )
             db.add(user)
             db.flush()
@@ -602,6 +647,14 @@ def _seed_users(db, roles, barangays) -> dict:
                 user.password_hash = generate_password_hash(DEMO_PASSWORDS[email])
             user.role_id = roles[role_name].id
             user.barangay_id = barangay_id
+            user.username = username or user.username
+            user.id_number = id_number or user.id_number
+            user.first_name = first_name or user.first_name
+            user.family_name = family_name or user.family_name
+            user.email_verified = True
+            if not user.consent_version:
+                user.consent_version = "privacy-2026-11"
+                user.consent_at = now
             db.flush()
         users[email] = user
         if full_name and getattr(user, "resident_profile", None) is None:
@@ -613,6 +666,28 @@ def _seed_users(db, roles, barangays) -> dict:
                     contact_number=contact,
                 )
             )
+
+        # IT 107: every demo account can use the secure flow, including the
+        # forgot-password questions. Re-running the seed never duplicates them.
+        if db.query(PasswordHistory).filter_by(user_id=user.id).count() == 0:
+            db.add(PasswordHistory(user_id=user.id, password_hash=user.password_hash))
+        for question in AUTH_QUESTIONS:
+            exists = (
+                db.query(AuthQuestion)
+                .filter_by(user_id=user.id, question_key=question["key"])
+                .first()
+            )
+            if exists is None:
+                db.add(
+                    AuthQuestion(
+                        user_id=user.id,
+                        question_key=question["key"],
+                        question_text=question["text"],
+                        answer_hash=generate_password_hash(
+                            DEMO_SECURITY_ANSWER.lower()
+                        ),
+                    )
+                )
     db.flush()
     return users
 
