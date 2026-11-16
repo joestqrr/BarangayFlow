@@ -47,6 +47,7 @@ dependencies:
   # Official brand mark. assets/branding/barangayflow_logo_markWHITE.svg is
   # the single source of truth for the logo; FlowLogoMark renders it.
   flutter_svg: ^2.3.0
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

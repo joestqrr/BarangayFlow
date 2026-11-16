@@ -7,7 +7,8 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message, this.status, {this.errors = const {}, this.code});
+  ApiException(this.message, this.status,
+      {this.errors = const {}, this.code, this.retryAfter});
   final String message;
   final int status;
 
@@ -19,11 +20,15 @@ class ApiException implements Exception {
   /// server sends one.
   final String? code;
 
+  /// Seconds until a lockout or IP block expires, when the server sends one.
+  final int? retryAfter;
+
   @override
   String toString() => 'ApiException($status): $message';
 }
 
 typedef TokenReader = String? Function();
+typedef CsrfReader = String? Function();
 
 /// One file in a multi-file upload.
 class UploadPart {
@@ -36,12 +41,14 @@ class UploadPart {
 class ApiClient {
   // Resolved per instance, so a server address changed on the sign-in
   // screen applies to every request made afterwards.
-  ApiClient({String? baseUrl, TokenReader? tokenReader})
+  ApiClient({String? baseUrl, TokenReader? tokenReader, CsrfReader? csrfReader})
       : baseUrl = baseUrl ?? resolvedApiBaseUrl,
-        tokenReader = tokenReader ?? (() => null);
+        tokenReader = tokenReader ?? (() => null),
+        csrfReader = csrfReader ?? (() => null);
 
   final String baseUrl;
   final TokenReader tokenReader;
+  final CsrfReader csrfReader;
 
   Map<String, String> _headers({bool json = true}) {
     final headers = <String, String>{};
@@ -49,6 +56,10 @@ class ApiClient {
     final token = tokenReader();
     if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
+    }
+    final csrf = csrfReader();
+    if (csrf != null && csrf.isNotEmpty) {
+      headers['X-CSRF-Token'] = csrf;
     }
     return headers;
   }
@@ -70,10 +81,24 @@ class ApiClient {
       rawErrors.forEach((k, v) {
         if (v is String) fields['$k'] = v;
       });
+    } else if (rawErrors is List) {
+      for (final entry in rawErrors) {
+        if (entry is Map &&
+            entry['field'] is String &&
+            entry['message'] is String) {
+          fields[entry['field'] as String] = entry['message'] as String;
+        }
+      }
     }
     final rawCode = body is Map ? body['code'] : null;
-    throw ApiException(message, res.statusCode,
-        errors: fields, code: rawCode is String ? rawCode : null);
+    final rawRetry = body is Map ? body['retry_after'] : null;
+    throw ApiException(
+      message,
+      res.statusCode,
+      errors: fields,
+      code: rawCode is String ? rawCode : null,
+      retryAfter: rawRetry is num ? rawRetry.toInt() : null,
+    );
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) async {
@@ -116,6 +141,10 @@ class ApiClient {
     if (token != null && token.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $token';
     }
+    final csrf = csrfReader();
+    if (csrf != null && csrf.isNotEmpty) {
+      req.headers['X-CSRF-Token'] = csrf;
+    }
     if (fields != null) req.fields.addAll(fields);
     req.files.add(await http.MultipartFile.fromPath(field, filePath));
     final streamed = await req.send();
@@ -130,6 +159,10 @@ class ApiClient {
     final token = tokenReader();
     if (token != null && token.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $token';
+    }
+    final csrf = csrfReader();
+    if (csrf != null && csrf.isNotEmpty) {
+      req.headers['X-CSRF-Token'] = csrf;
     }
     if (fields != null) req.fields.addAll(fields);
     req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: filename));
@@ -147,6 +180,10 @@ class ApiClient {
     final token = tokenReader();
     if (token != null && token.isNotEmpty) {
       req.headers['Authorization'] = 'Bearer $token';
+    }
+    final csrf = csrfReader();
+    if (csrf != null && csrf.isNotEmpty) {
+      req.headers['X-CSRF-Token'] = csrf;
     }
     if (fields != null) req.fields.addAll(fields);
     for (final part in parts) {
