@@ -1,0 +1,144 @@
+# Design Decisions
+
+Every “Your call” in the handout, with the reasoning. The implementation is in
+`backend/`, and the tests that prove each choice are in
+`backend/tests/test_it107_security.py` and `test_monitor.py`.
+
+## 1. Password hashing
+
+I use Werkzeug's **scrypt** through `generate_password_hash`, with a random
+salt per password. Scrypt is memory-hard, so a stolen database cannot be
+brute-forced as cheaply as a fast hash such as SHA-256. It is already the
+project's hasher, so existing accounts keep working. Passwords are never
+stored, logged or emailed.
+
+## 2. What makes a password Weak, Medium or Strong
+
+- **Weak:** shorter than 10 characters, or fewer than three character classes.
+- **Medium:** at least 10 characters and three of lowercase, uppercase, digit
+  and symbol.
+- **Strong:** at least 12 characters and all four classes.
+
+Weak is refused by the server as well as the meter, so editing the Flutter
+client cannot submit one. I chose 10 as the floor because it is this student's
+seed (`8 + D2 mod 4`), and 12 for Strong because length is the cheapest defence
+against guessing.
+
+## 3. Why hash a security answer
+
+Answers are shared secrets with low entropy: a favourite teacher or first dish
+can be guessed from social media. If the answer were plain text, anyone with a
+database read could reset any account. Hashing makes the answer a one-way
+value; the server only compares a new answer with the stored hash. Answers are
+lowercased first so `Bantay` and `bantay` both match.
+
+## 4. Does a failed CAPTCHA count as a failed log-in?
+
+**No.** It is logged as `CAPTCHA_FAILED` and rate-limited, but it does not
+increase the account's failure counter. If it did, an attacker could lock a
+real resident's account without knowing the password by submitting a wrong
+CAPTCHA repeatedly. The CAPTCHA is there to stop bots, not to create a
+denial-of-service tool.
+
+## 5. Is “disabling the back button” enough?
+
+No. A hidden or disabled button is a client-side decoration; anyone can clear
+storage, re-enable the button or call the endpoint directly. What protects the
+page is the server: every protected route depends on a valid JWT whose `jti`
+still exists in `security_sessions`, is not revoked, and is inside the seeded
+8-minute idle timeout. Log-out revokes the row, so the old token is dead even
+if the browser keeps it.
+
+## 6. How a verified user reaches Change Password
+
+The OTP step creates a **single-use reset grant** in `security_sessions`
+(purpose `reset`, 10-minute expiry, random 32-byte id). The client receives
+that id only after the correct OTP. `POST /api/secure/change-password` checks
+the grant, uses it once and revokes it. Opening Change Password without the
+grant returns 403, so the page cannot be reached by typing a URL.
+
+## 7. Protecting the activity log
+
+The application has **no UPDATE or DELETE path** for `activity_log`. On
+PostgreSQL the migration adds a trigger that raises an exception on both
+operations, so even a future mistaken query fails loudly. The dashboard calls
+only GET endpoints. The database account should therefore be allowed only
+INSERT and SELECT on that table; I explain the `GRANT` in the operations notes.
+Watching the log is itself logged as `ADMIN_VIEWED_DASHBOARD`.
+
+## 8. Running the monitoring script automatically
+
+On Windows I would create a Task Scheduler task triggered every 15 minutes:
+
+```
+Program:   C:\...\backend\.venv\Scripts\python.exe
+Arguments: scripts\monitor.py
+Start in:  C:\...\backend
+```
+
+On Linux the equivalent is a cron entry:
+
+```
+*/15 * * * * cd /srv/barangayflow/backend && .venv/bin/python scripts/monitor.py >> logs/monitor.log 2>&1
+```
+
+The script writes one flag per pattern/target/day, so a 15-minute schedule
+does not create duplicate rows. During the demo I run it by hand.
+
+## 9. Can a JavaScript file really be hidden?
+
+No. A browser loading `js/app.js` with a `<script>` tag sends the same request
+as a person typing that address; the server cannot tell them apart. If the file
+were truly hidden, the page would break. In this project the compiled Flutter
+bundle is public by nature. What I did: no secrets in client code, all
+authorization on the server, and every sensitive read requires a valid session.
+The real protection is the server check, not the obscurity of the file.
+
+## 10. Email delivery
+
+I use SMTP through Python's `smtplib` with a Gmail **App Password**, because
+the handout's PHPMailer choice does not exist in a Python stack and the
+instructor allowed a different stack. The App Password lives in `.env`, never
+in Git. For local work `MAIL_DEV_MODE=1` writes the complete message to
+`backend/logs/mail.log`, so the OTP flow can be tested without consuming the
+Gmail quota. The demo uses real SMTP so the code reaches a real inbox.
+
+## 11. CAPTCHA on a Flutter app
+
+The demo runs the Flutter **web** build. The reCAPTCHA v2 checkbox is Google's
+own widget on a small page served by the API (`/api/secure/captcha`); it posts
+the token to the Flutter parent frame. The server verifies the token with the
+secret key on every registration, log-in and Forgot request. A phone build
+shows a clear fallback rather than sending a fake token, because the demo
+surface is the browser.
+
+## 12. Why `id_number` is not the literal database primary key
+
+The handout calls ID Number the primary key. In this product every existing
+table already references `users.id`, so replacing it would require a risky
+rewrite of requests, attachments, verification and audit foreign keys. I made
+`id_number` **unique, indexed and the business key** used by registration and
+lookup, and kept `users.id` as the surrogate key. The behavior the rubric
+tests — uniqueness, duplicate message, lookup — is enforced on `id_number`.
+
+## 13. Session storage and CSRF
+
+The Flutter client sends a bearer JWT, so classic cookie CSRF is not possible.
+The rubric still requires a server-checked token, so every authenticated
+mutation also sends `X-CSRF-Token`, which is compared with the session row. A
+missing or stale token is logged as `CSRF_REJECTED` and refused with 403.
+
+## 14. Error handling and secrets
+
+Users see generic messages; real errors go to `backend/logs/it107_errors.log`
+outside any web root. Database, SMTP, reCAPTCHA and AES secrets live in `.env`
+(gitignored) or `FIELD_ENCRYPTION_KEY`; `.env.example` contains only fake
+values. `backend/logs/` is gitignored too.
+
+## 15. Scope of the monitoring script
+
+The script reads the last 24 hours and detects four patterns: IP over the
+seeded threshold, an account attacked from three or more IPs, five wrong OTPs
+inside ten minutes, and a successful log-in between midnight and 5 AM PHT. It
+writes a flag only once per pattern/target/day, so running it every 15 minutes
+is safe.
