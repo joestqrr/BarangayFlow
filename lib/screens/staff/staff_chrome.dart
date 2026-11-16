@@ -58,6 +58,7 @@ class _StaffSidebarState extends State<StaffSidebar> {
     'reports',
     'staff',
     'audit',
+    'security',
     'settings',
   ];
 
@@ -171,6 +172,7 @@ class _StaffSidebarState extends State<StaffSidebar> {
                             const _NavLabel('Management'),
                             _item('staff', Icons.admin_panel_settings_outlined, Icons.admin_panel_settings, 'Staff & Roles', null),
                             _item('audit', Icons.history_outlined, Icons.history, 'Audit Logs', null),
+                            _item('security', Icons.security_outlined, Icons.security, 'Security', null),
                             _item('settings', Icons.settings_outlined, Icons.settings, 'Settings', null),
                           ],
                         ),

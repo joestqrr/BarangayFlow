@@ -15,6 +15,7 @@ import '../../widgets/page_through.dart';
 import 'staff_catalog.dart';
 import 'staff_chrome.dart';
 import 'staff_manage.dart';
+import 'staff_security.dart';
 import 'staff_verifications.dart';
 import 'staff_pages.dart';
 
@@ -155,6 +156,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Staff & Roles';
       case 'audit':
         return 'Audit Logs';
+      case 'security':
+        return 'Security Monitoring';
       case 'settings':
         return 'Settings';
       case 'verifications':
@@ -191,6 +194,8 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         return 'Provision staff accounts (admin only).';
       case 'audit':
         return 'Staff decisions and admin changes (admin only).';
+      case 'security':
+        return 'Read-only activity log, attack flags and blocked networks.';
       case 'settings':
         return 'Your signed-in account.';
       case 'verifications':
@@ -247,6 +252,9 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
         break;
       case 'audit':
         body = AuditPage(api: api, isAdmin: isAdmin);
+        break;
+      case 'security':
+        body = StaffSecurityPage(api: api);
         break;
       case 'settings':
         body = StaffSettings(session: widget.session, onNavigate: go);
