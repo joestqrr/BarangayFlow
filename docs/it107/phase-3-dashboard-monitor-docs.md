@@ -96,8 +96,9 @@ seed twice                        identical counts
 
 ## Remaining before submission
 
-1. Replace the three `example.com` demo emails in `backend/seed.py` with real
-   inboxes, then reseed.
+1. Set `DEMO_ADMIN_EMAIL`, `DEMO_RESIDENT1_EMAIL` and `DEMO_RESIDENT2_EMAIL`
+   in `.env` to real inboxes, then reseed. `backend/seed.py` reads those
+   variables.
 2. Put real values in `.env`: `JWT_SECRET_KEY`, `FIELD_ENCRYPTION_KEY`,
    `SMTP_*`, `RECAPTCHA_*`. Keep `IT107_ENFORCE=1`.
 3. Turn on Gmail 2-Step Verification and create an App Password; the normal

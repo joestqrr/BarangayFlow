@@ -14,8 +14,16 @@ Security answers for all three seeded accounts: `Bantay` for Q3, Q6 and Q8.
 
 ## Before the demo
 
-`example.com` cannot receive mail. Edit the three emails in
-`backend/seed.py` (`DEMO_USERS`) to inboxes you can open, then run:
+`example.com` cannot receive mail. Set these in `.env` (the seed reads them),
+using inboxes you can open:
+
+```dotenv
+DEMO_ADMIN_EMAIL=your.admin.inbox@gmail.com
+DEMO_RESIDENT1_EMAIL=your.resident1.inbox@gmail.com
+DEMO_RESIDENT2_EMAIL=your.resident2.inbox@gmail.com
+```
+
+Then run:
 
 ```powershell
 cd backend
@@ -24,7 +32,7 @@ python -m seed
 ```
 
 The seed is idempotent; running it again updates the demo accounts without
-creating duplicates. If you prefer not to change the seed, set
+creating duplicates. If you prefer not to use real inboxes, set
 `MAIL_DEV_MODE=1` and read the OTP from `backend/logs/mail.log`, but the
 handout expects a real inbox on demo day, so a real address is safer.
 
