@@ -17,6 +17,7 @@ import 'screens/staff/staff_app.dart';
 import 'theme/app_settings.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/theme_reveal.dart';
+import 'widgets/idle_guard.dart';
 
 /// Opt-in preview of the cold-boot artwork in a browser:
 /// `flutter run -d chrome --dart-define=SPLASH_ON_WEB=true`.
@@ -128,15 +129,17 @@ class _BarangayFlowAppState extends State<BarangayFlowApp> {
       return ResidentRoot(session: session);
     }
     final role = session.role;
+    final Widget content;
     // A platform admin has no barangay, so the barangay dashboard would be
     // empty (or crash on a null tenant). Route it to an explicit screen.
     if (role == 'super_admin') {
-      return PlatformAdminScreen(session: session);
+      content = PlatformAdminScreen(session: session);
+    } else if (role == 'staff' || role == 'admin') {
+      content = StaffRoot(session: session);
+    } else {
+      content = ResidentRoot(session: session);
     }
-    if (role == 'staff' || role == 'admin') {
-      return StaffRoot(session: session);
-    }
-    return ResidentRoot(session: session);
+    return SessionIdleGuard(session: session, child: content);
   }
 
   @override
