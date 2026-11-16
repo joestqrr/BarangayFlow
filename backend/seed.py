@@ -625,6 +625,13 @@ def _seed_users(db, roles, barangays) -> dict:
         )
 
         user = db.query(User).filter_by(email=email).first()
+        if user is None and username:
+            # Re-running the seed after changing DEMO_*_EMAIL must update the
+            # existing demo account, not create a second row that collides on
+            # the unique username.
+            user = db.query(User).filter_by(username=username).first()
+            if user is not None:
+                user.email = email
         if user is None:
             user = User(
                 email=email,
