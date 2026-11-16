@@ -183,6 +183,23 @@ class User(Base):
     # Consent to the privacy notice in force when the account was created.
     consent_version = Column(String(20), nullable=True)
     consent_at = Column(DateTime(timezone=True), nullable=True)
+
+    # IT 107 secure authentication. `id_number` is the business primary key
+    # (xxxx-xxxx) and is unique; `id` stays as the surrogate key so existing
+    # foreign keys continue to work. Username is unique and case-sensitive
+    # exactly as typed at registration.
+    username = Column(String(18), unique=True, nullable=True, index=True)
+    id_number = Column(String(9), unique=True, nullable=True, index=True)
+    first_name = Column(String(22), nullable=True)
+    middle_name = Column(String(22), nullable=True)
+    family_name = Column(String(22), nullable=True)
+    name_extension = Column(String(10), nullable=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+    failed_login_count = Column(Integer, nullable=False, default=0)
+    lockout_tier = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
@@ -207,6 +224,18 @@ class User(Base):
         foreign_keys="IdentityVerification.user_id",
         cascade="all, delete-orphan",
     )
+    auth_questions = relationship(
+        "AuthQuestion", back_populates="user", cascade="all, delete-orphan"
+    )
+    otp_codes = relationship(
+        "OtpCode", back_populates="user", cascade="all, delete-orphan"
+    )
+    password_history = relationship(
+        "PasswordHistory", back_populates="user", cascade="all, delete-orphan"
+    )
+    security_sessions = relationship(
+        "SecuritySession", back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class ResidentProfile(Base):
@@ -221,6 +250,26 @@ class ResidentProfile(Base):
     birthdate = Column(Date, nullable=True)
     purok = Column(String(120), nullable=True)
     contact_number = Column(String(50), nullable=True)
+
+    # IT 107 structured address and system fields. `full_name` and `address`
+    # above stay populated for the rest of the product (documents, staff
+    # views); these columns are the validated registration record.
+    street = Column(String(50), nullable=True)
+    barangay_name = Column(String(50), nullable=True)
+    municipality = Column(String(50), nullable=True)
+    province = Column(String(50), nullable=True)
+    country = Column(String(50), nullable=True)
+    zip_code = Column(String(4), nullable=True)
+    civil_status = Column(String(20), nullable=True)
+    purok_zone = Column(String(20), nullable=True)
+    years_of_residency = Column(Integer, nullable=True)
+    household_size = Column(Integer, nullable=True)
+
+    # Protection 13: AES-256-GCM ciphertext plus the last four digits for
+    # display. The plaintext Government ID Number is never stored.
+    government_id_encrypted = Column(Text, nullable=True)
+    government_id_last4 = Column(String(4), nullable=True)
+
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)
 
@@ -563,3 +612,174 @@ class AuditLog(Base):
     )
     details = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+# ---------------------------------------------------------------------------
+# IT 107 — secure registration, authentication and monitoring
+# ---------------------------------------------------------------------------
+
+
+class AuthQuestion(Base):
+    """Three security questions per account; answers are hashed, never text."""
+
+    __tablename__ = "auth_questions"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question_key = Column(Integer, nullable=False)
+    question_text = Column(String(255), nullable=False)
+    answer_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    user = relationship("User", back_populates="auth_questions")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "question_key", name="uq_auth_questions_user_key"),
+    )
+
+
+class OtpCode(Base):
+    """A single-use, hashed 6-digit code with purpose, expiry and attempts."""
+
+    __tablename__ = "otp_codes"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purpose = Column(String(20), nullable=False)  # register / login / reset
+    code_hash = Column(String(255), nullable=False)
+    #: Opaque value returned to the client so the next step cannot be guessed.
+    challenge = Column(String(64), unique=True, nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    user = relationship("User", back_populates="otp_codes")
+
+    __table_args__ = (Index("ix_otp_user_purpose", "user_id", "purpose"),)
+
+
+class PasswordHistory(Base):
+    """The last three password hashes, used to refuse reuse."""
+
+    __tablename__ = "password_history"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    user = relationship("User", back_populates="password_history")
+
+
+class LoginAttempt(Base):
+    """Every password attempt, including attempts for unknown usernames."""
+
+    __tablename__ = "login_attempts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    username_typed = Column(String(255), nullable=True, index=True)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(500), nullable=True)
+    success = Column(Boolean, nullable=False, default=False)
+    reason = Column(String(40), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    __table_args__ = (
+        Index("ix_login_attempts_ip_time", "ip_address", "created_at"),
+        Index("ix_login_attempts_username_time", "username_typed", "created_at"),
+    )
+
+
+class IpBlock(Base):
+    """A network temporarily refused after too many failures across accounts."""
+
+    __tablename__ = "ip_blocks"
+
+    id = Column(Integer, primary_key=True)
+    ip_address = Column(String(64), unique=True, nullable=False, index=True)
+    failures = Column(Integer, nullable=False, default=0)
+    blocked_until = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class SecuritySession(Base):
+    """Server-side session record backing the JWT.
+
+    ``purpose='session'`` is a normal signed-in session. ``purpose='reset'`` is
+    the short-lived grant that opens Change Password after a correct OTP.
+    """
+
+    __tablename__ = "security_sessions"
+
+    #: Random opaque id. It is the JWT ``jti`` for normal sessions and the
+    #: one-time reset token for password recovery.
+    id = Column(String(64), primary_key=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purpose = Column(String(20), nullable=False, default="session")
+    csrf_token = Column(String(64), nullable=False)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    last_seen_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User", back_populates="security_sessions")
+
+
+class ActivityLog(Base):
+    """Append-only security event log read by the admin dashboard.
+
+    There is intentionally no update or delete route. On PostgreSQL the
+    migration adds a trigger that refuses UPDATE and DELETE outright.
+    """
+
+    __tablename__ = "activity_log"
+
+    id = Column(Integer, primary_key=True)
+    event_type = Column(String(40), nullable=False, index=True)
+    username_typed = Column(String(255), nullable=True, index=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ip_address = Column(String(64), nullable=True, index=True)
+    user_agent = Column(String(500), nullable=True)
+    details = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, index=True)
+
+    __table_args__ = (Index("ix_activity_event_time", "event_type", "created_at"),)
+
+
+class SecurityFlag(Base):
+    """A finding written by scripts/monitor.py."""
+
+    __tablename__ = "security_flags"
+
+    id = Column(Integer, primary_key=True)
+    pattern = Column(String(40), nullable=False)
+    severity = Column(String(10), nullable=False)
+    target = Column(String(255), nullable=False)
+    details = Column(Text, nullable=True)
+    flag_date = Column(Date, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "pattern", "target", "flag_date", name="uq_security_flags_day"
+        ),
+    )
