@@ -62,3 +62,78 @@ class Config:
     # terminate stricter limits at the staging reverse proxy).
     MAX_CONTENT_LENGTH = (int(os.getenv("MAX_UPLOAD_MB", "5")) + 2) * 1024 * 1024
     RATELIMIT_AUTH_PER_MINUTE = int(os.getenv("RATELIMIT_AUTH_PER_MINUTE", "30"))
+
+
+# ---------------------------------------------------------------------------
+# IT 107 — Information Assurance and Security 1
+#
+# These settings drive the secure registration / authentication / monitoring
+# layer. They are read live from the environment so tests and staging can
+# change them without a restart (matching database_uri()).
+# ---------------------------------------------------------------------------
+
+APP_TIMEZONE = "Asia/Manila"
+
+
+def env_bool(name: str, default: bool = True) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def it107_enforce() -> bool:
+    """True when the IT 107 secure flow is mandatory.
+
+    Legacy auth (email + password only, no OTP) is kept for the original
+    test suite and for local product work. The demo/staging environment sets
+    IT107_ENFORCE=1, and then every registration, login and reset follows the
+    handout.
+    """
+    return env_bool("IT107_ENFORCE", True)
+
+
+def system_name() -> str:
+    return os.getenv("SYSTEM_NAME", "BarangayFlow").strip() or "BarangayFlow"
+
+
+def field_encryption_key() -> str:
+    """Base64 or passphrase for the AES-256 field key.
+
+    Production must set FIELD_ENCRYPTION_KEY to a random 32-byte value
+    (base64). The fallback derives a key from SECRET_KEY so a developer can
+    run the app, and logs a warning in the crypto service.
+    """
+    return os.getenv("FIELD_ENCRYPTION_KEY", "").strip()
+
+
+def smtp_settings() -> dict:
+    return {
+        "host": os.getenv("SMTP_HOST", "").strip(),
+        "port": int(os.getenv("SMTP_PORT", "587") or 587),
+        "username": os.getenv("SMTP_USERNAME", "").strip(),
+        "password": os.getenv("SMTP_PASSWORD", ""),
+        "from_address": os.getenv("SMTP_FROM", "").strip()
+        or os.getenv("SMTP_USERNAME", "").strip(),
+        "use_tls": env_bool("SMTP_USE_TLS", True),
+        "use_ssl": env_bool("SMTP_USE_SSL", False),
+        "dev_mode": env_bool("MAIL_DEV_MODE", not bool(os.getenv("SMTP_HOST"))),
+    }
+
+
+def recaptcha_settings() -> dict:
+    return {
+        "enabled": env_bool("RECAPTCHA_ENABLED", True),
+        "site_key": os.getenv("RECAPTCHA_SITE_KEY", "").strip(),
+        "secret_key": os.getenv("RECAPTCHA_SECRET_KEY", "").strip(),
+        "verify_url": "https://www.google.com/recaptcha/api/siteverify",
+    }
+
+
+def log_dir() -> str:
+    return os.getenv("LOG_DIR", "").strip()
+
+
+def demo_inbox() -> str:
+    """Where security alerts go when a seeded account has no real inbox."""
+    return os.getenv("DEMO_ALERT_INBOX", "").strip()

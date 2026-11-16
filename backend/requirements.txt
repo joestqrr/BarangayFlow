@@ -8,4 +8,5 @@ PyJWT
 Werkzeug
 python-multipart
 httpx
+cryptography
 pytest
