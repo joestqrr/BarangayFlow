@@ -60,6 +60,8 @@ def _user_json(user: User) -> dict:
     return {
         "id": user.id,
         "email": user.email,
+        "username": user.username,
+        "email_verified": user.email_verified,
         "role": user.role.name,
         "is_active": user.is_active,
         # The Flutter app shows the barangay and hides staff-only actions;
@@ -106,6 +108,12 @@ async def _json_body(request: Request) -> dict:
 @router.post("/register")
 async def register(request: Request, db: Session = Depends(get_db)):
     """Resident self-registration. Staff accounts are provisioned, never self-registered."""
+    from config import it107_enforce
+
+    if it107_enforce():
+        return _error(
+            "Secure registration is available at /api/secure/register.", 404
+        )
     check_rate_limit(request, "auth:register")
     data = await _json_body(request)
     email = (data.get("email") or "").strip().lower()
@@ -185,6 +193,10 @@ async def register(request: Request, db: Session = Depends(get_db)):
 @router.post("/login")
 async def login(request: Request, db: Session = Depends(get_db)):
     """Resident + staff + admin login with email and password."""
+    from config import it107_enforce
+
+    if it107_enforce():
+        return _error("Secure log-in is available at /api/secure/login.", 404)
     check_rate_limit(request, "auth:login")
     data = await _json_body(request)
     email = (data.get("email") or "").strip().lower()

@@ -45,7 +45,7 @@ def verify_password(password_hash: str, password: str) -> bool:
     return check_password_hash(password_hash, password)
 
 
-def create_token(user: User) -> str:
+def create_token(user: User, jti: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user.id),
@@ -53,6 +53,8 @@ def create_token(user: User) -> str:
         "iat": now,
         "exp": now + timedelta(hours=Config.JWT_EXPIRES_HOURS),
     }
+    if jti:
+        payload["jti"] = jti
     return jwt.encode(payload, Config.JWT_SECRET_KEY, algorithm="HS256")
 
 
@@ -103,6 +105,19 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise AuthError("Account is not active.", 401)
+    # IT 107: a token is only half of a session. The server-side row must
+    # still exist, be unrevoked, and be inside the seeded idle timeout.
+    from config import it107_enforce
+
+    if it107_enforce():
+        from services.secure_session import get_live_session
+
+        jti = payload.get("jti")
+        if not jti:
+            raise AuthError("Session expired. Please sign in again.", 401)
+        session_row = get_live_session(db, str(jti), "session")
+        if session_row is None or session_row.user_id != user.id:
+            raise AuthError("Session expired. Please sign in again.", 401)
     # Role and barangay come from the row, not from the token payload.
     role = role_name(user)
     if not role:
