@@ -12,6 +12,7 @@ its own input. `{Field}` is replaced by the actual field name (for example
 | ID Number | Required | ID Number is required. |
 | ID Number | `xxxx-xxxx`, four digits, hyphen, four digits | ID Number must follow the format xxxx-xxxx. |
 | ID Number | Already in the database | This ID Number is already registered. |
+| ID Number | Left blank with `assign_id_number: true` | (no error — the server issues the next `YYYY-NNNN`) |
 | First Name | Required | First Name is required. |
 | First Name | At least 2 characters | First Name must be at least 2 characters. |
 | First Name | At most 22 characters | First Name must be at most 22 characters. |

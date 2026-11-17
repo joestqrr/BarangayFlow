@@ -215,4 +215,29 @@ Other deliberate choices:
   documented optional field, and the handout's validation matrix needs one.
 - **The honeypot** (`website`) is still rendered offstage on every step.
 
+## 18. Who owns the ID Number
 
+The handout's ID Number (`xxxx-xxxx`, unique) is modelled on a student number:
+the registrar assigns it before you ever log in. A barangay has no equivalent.
+Residents in the Philippines carry PhilSys or another government ID; there is
+no national 8-digit barangay number, and most barangays issue no ID card at
+all. The first version of this form therefore asked the resident to invent four
+random digits, a hyphen and four more — a value nobody could ever quote at the
+counter, and one that made a verification field look like a puzzle.
+
+The column, the format rule and the unique index are unchanged. Only the source
+of the value moved:
+
+* a new resident leaves "I already have a barangay number" unticked and the app
+  issues the next `YYYY-NNNN` on registration, the same shape as the seeded
+  `2023-0101` records (the year plus the next line in the logbook). The number
+  is returned with the OTP challenge and shown on the verification screen;
+* a resident who registered at the hall ticks the box and types the number they
+  were given, which keeps the duplicate-ID error reachable in the demo.
+
+The server still validates the format and the uniqueness on both paths, so the
+rubric behaviour — required field, exact message, duplicate check — is intact.
+Only "who invents the number" changed, from the resident to the barangay.
+
+A race between two simultaneous registrations is caught by the unique index:
+the loser gets a 409 asking them to submit again rather than a duplicate row.

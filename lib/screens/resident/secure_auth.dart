@@ -357,12 +357,17 @@ class OtpScreen extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.verify,
+    this.note,
   });
 
   final AuthSession session;
   final OtpChallenge challenge;
   final String title;
   final String subtitle;
+
+  /// Optional highlight under the subtitle, e.g. the resident number the app
+  /// issued during registration.
+  final String? note;
   final Future<void> Function(String code) verify;
 
   @override
@@ -473,6 +478,38 @@ class _OtpScreenState extends State<OtpScreen> {
                 widget.subtitle,
                 style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted),
               ),
+              if (widget.note != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.primarySoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.badge_outlined,
+                        size: 18,
+                        color: c.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.note!,
+                          style: TextStyle(
+                            fontSize: AppTokens.fsSmall,
+                            fontWeight: FontWeight.w600,
+                            color: c.inkSoft,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               AuthField(
                 controller: code,
@@ -735,7 +772,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     final normalizedContact = ContactNumber.normalize(contactNumber.text);
 
     final payload = <String, dynamic>{
-      'id_number': idNumber.text.trim(),
+      // Empty means "issue one for me"; the server assigns the next
+      // YYYY-NNNN for the year and returns it with the OTP challenge.
+      'id_number': _hasIdNumber ? idNumber.text.trim() : '',
+      'assign_id_number': !_hasIdNumber,
       'first_name': firstName.text.trim(),
       'middle_name': middleName.text.trim(),
       'family_name': familyName.text.trim(),
@@ -785,6 +825,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
               challenge.challenge,
               code,
             ),
+            note: challenge.idNumber == null
+                ? null
+                : 'Your barangay number is ${challenge.idNumber}. '
+                    'Write it down — it is on your barangay record.',
           ),
         ),
       );
@@ -866,6 +910,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   };
 
   int _step = 0;
+
+  /// Almost nobody has a number yet: the barangay issues one on registration.
+  /// The checkbox exists for walk-ins that already have a number from the hall.
+  bool _hasIdNumber = false;
 
   /// The city/province block is filled from the barangay record. It only
   /// becomes three editable text fields when the data is missing, when the
@@ -985,10 +1033,12 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
 
     switch (step) {
       case 0:
-        required('id_number', idNumber, 'ID Number');
-        if (idNumber.text.trim().isNotEmpty &&
-            !matches(idNumber, RegExp(r'^\d{4}-\d{4}$'))) {
-          errors['id_number'] = 'ID Number must follow the format xxxx-xxxx.';
+        if (_hasIdNumber) {
+          required('id_number', idNumber, 'ID Number');
+          if (idNumber.text.trim().isNotEmpty &&
+              !matches(idNumber, RegExp(r'^\d{4}-\d{4}$'))) {
+            errors['id_number'] = 'ID Number must follow the format xxxx-xxxx.';
+          }
         }
         required('first_name', firstName, 'First Name');
         required('family_name', familyName, 'Family Name');
@@ -1193,14 +1243,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
 
   List<Widget> _nameStep() {
     return [
-      AuthField(
-        controller: idNumber,
-        label: 'ID Number',
-        hint: '0000-0000',
-        required: true,
-        keyboardType: TextInputType.number,
-        errorText: _err('id_number'),
-      ),
+      _residentNumberBlock(),
       AuthField(
         controller: firstName,
         label: 'First Name',
@@ -1250,6 +1293,62 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       else
         _note('Your age is filled in for you once you pick a birthdate.'),
     ];
+  }
+
+  /// Residents do not carry an 8-digit barangay number (there is no such thing
+  /// in the Philippines), so the app issues one instead of asking for it. The
+  /// opt-in is for people who already registered at the hall and were given a
+  /// number to type.
+  Widget _residentNumberBlock() {
+    final c = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          decoration: BoxDecoration(
+            color: c.surfaceSoft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+              value: _hasIdNumber,
+              onChanged: (value) => setState(() => _hasIdNumber = value ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'I already have a barangay number',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                _hasIdNumber
+                    ? 'Type the number the barangay gave you.'
+                    : 'Leave this unticked if you are new — the barangay will '
+                        'issue your number when you register.',
+                style: TextStyle(fontSize: 11, color: c.muted, height: 1.35),
+              ),
+            ),
+          ),
+        ),
+        if (_hasIdNumber)
+          AuthField(
+            controller: idNumber,
+            label: 'ID Number',
+            hint: '2026-0042',
+            required: true,
+            keyboardType: TextInputType.number,
+            errorText: _err('id_number'),
+          )
+        else
+          _note(
+            'Your number will look like 2026-0042. It is written on your '
+            'barangay record, not on a government ID.',
+          ),
+      ],
+    );
   }
 
   List<Widget> _detailsStep() {
@@ -1416,7 +1515,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     final govDigits = govId.replaceAll(RegExp(r'[^0-9]'), '');
     return [
       _reviewSection('Your name', 0, [
-        ('ID Number', idNumber.text.trim()),
+        (
+          'Barangay number',
+          _hasIdNumber ? idNumber.text.trim() : 'Will be issued at registration',
+        ),
         ('Name', name),
         (
           'Birthdate',

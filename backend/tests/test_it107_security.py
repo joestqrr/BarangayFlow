@@ -216,6 +216,63 @@ def test_registration_hashes_password_answers_and_encrypts_go_id(client, db, mon
     assert db.query(ActivityLog).filter_by(event_type="REGISTERED").count() == 1
 
 
+def test_registration_issues_the_next_resident_number(client, db, monkeypatch):
+    """Residents do not carry an 8-digit barangay number, so the app issues one.
+
+    The handout's ``xxxx-xxxx`` format and the unique column stay exactly as
+    they were; only the source of the value changes, from "the resident invents
+    it" to "the barangay writes the next logbook line".
+    """
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+    year = datetime.now(timezone.utc).year
+
+    def register(**overrides):
+        return client.post(
+            "/api/secure/register", json=_payload(barangay.id, **overrides)
+        )
+
+    first = register(
+        id_number="",
+        assign_id_number=True,
+        email="first@example.com",
+        username="firstresident",
+    )
+    assert first.status_code == 200, first.json()
+    assert first.json()["data"]["id_number"] == f"{year}-0001"
+
+    second = register(
+        id_number="",
+        assign_id_number=True,
+        email="second@example.com",
+        username="secondresident",
+    )
+    assert second.status_code == 200, second.json()
+    assert second.json()["data"]["id_number"] == f"{year}-0002"
+
+    # A resident who registered at the hall already has a number: keep it.
+    kept = register(
+        id_number="2022-0042",
+        email="kept@example.com",
+        username="keptresident",
+    )
+    assert kept.status_code == 200, kept.json()
+    assert db.query(User).filter_by(id_number="2022-0042").count() == 1
+
+
+def test_registration_still_requires_a_number_when_none_is_requested(
+    client, db
+):
+    _roles, barangay = _seed(db)
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(barangay.id, id_number="", assign_id_number=False),
+    )
+    assert res.status_code == 422
+    fields = {e["field"]: e["message"] for e in res.json()["errors"]}
+    assert fields["id_number"] == "ID Number is required."
+
+
 def test_verify_registration_otp_creates_session(client, db, monkeypatch):
     sent = _capture_otp(monkeypatch)
     _roles, barangay = _seed(db)
