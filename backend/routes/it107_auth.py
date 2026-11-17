@@ -19,7 +19,6 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -147,7 +146,6 @@ def _user_payload(user: User, csrf_token: str | None = None) -> dict:
     profile = user.resident_profile
     payload = {
         "id": user.id,
-        "id_number": user.id_number,
         "username": user.username,
         "email": user.email,
         "role": user.role.name if user.role else None,
@@ -190,58 +188,22 @@ def _user_payload(user: User, csrf_token: str | None = None) -> dict:
     return payload
 
 
-def _otp_response(
-    user: User,
-    otp,
-    purpose: str,
-    message: str,
-    extra_data: dict | None = None,
-) -> JSONResponse:
-    data = {
-        "otp_required": True,
-        "purpose": purpose,
-        "challenge": otp.challenge,
-        "email": _mask_email(user.email),
-        "expires_in_minutes": OTP_EXPIRY_MINUTES,
-        "resend_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
-    }
-    if extra_data:
-        data.update(extra_data)
+def _otp_response(user: User, otp, purpose: str, message: str) -> JSONResponse:
     return JSONResponse(
         {
             "success": True,
             "message": message,
-            "data": data,
+            "data": {
+                "otp_required": True,
+                "purpose": purpose,
+                "challenge": otp.challenge,
+                "email": _mask_email(user.email),
+                "expires_in_minutes": OTP_EXPIRY_MINUTES,
+                "resend_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+            },
         },
         status_code=200,
     )
-
-
-def next_resident_number(db: Session) -> str:
-    """Issue the next barangay resident number, ``YYYY-NNNN``.
-
-    A barangay keeps residents in a logbook and writes the next line number
-    itself; residents do not carry an 8-digit barangay number in the Philippines
-    (they carry PhilSys or another government ID, which is a separate field).
-    The handout's ``xxxx-xxxx`` format has no room for a barangay code, so the
-    series runs per year across the deployment. A single-barangay install -- the
-    normal case -- therefore sees a clean 2026-0001, 2026-0002 sequence, exactly
-    what a clerk would write by hand.
-    """
-    year = datetime.now(timezone.utc).year
-    prefix = f"{year}-"
-    highest = 0
-    rows = db.query(User.id_number).filter(User.id_number.like(f"{prefix}%")).all()
-    for (value,) in rows:
-        try:
-            highest = max(highest, int(str(value)[len(prefix):]))
-        except (TypeError, ValueError):
-            continue
-    for number in range(highest + 1, 10000):
-        candidate = f"{prefix}{number:04d}"
-        if not db.query(User.id).filter_by(id_number=candidate).first():
-            return candidate
-    raise RuntimeError("resident number series is exhausted for this year")
 
 
 def _token_response(db: Session, user: User, request: Request, message: str) -> JSONResponse:
@@ -412,12 +374,6 @@ async def register(request: Request, db: Session = Depends(get_db)):
     if not it107_enforce():
         return _error("The secure registration flow is disabled.", 404)
     data = await _json_body(request)
-    # A new resident has no barangay number to type. The app issues the next
-    # one, the way the barangay clerk writes the next line in the logbook.
-    if data.get("assign_id_number") is True and not str(
-        data.get("id_number") or ""
-    ).strip():
-        data["id_number"] = next_resident_number(db)
     cleaned, errors = validate_registration(data)
     if errors:
         return _error(
@@ -443,8 +399,6 @@ async def register(request: Request, db: Session = Depends(get_db)):
             status_code=201,
         )
 
-    if db.query(User.id).filter_by(id_number=cleaned["id_number"]).first():
-        return _error("This ID Number is already registered.", 409)
     if db.query(User.id).filter(func.lower(User.username) == cleaned["username"].lower()).first():
         return _error("This username is already taken.", 409)
     if db.query(User.id).filter_by(email=cleaned["email"]).first():
@@ -462,7 +416,6 @@ async def register(request: Request, db: Session = Depends(get_db)):
     user = User(
         email=cleaned["email"],
         username=cleaned["username"],
-        id_number=cleaned["id_number"],
         first_name=cleaned.get("first_name"),
         middle_name=cleaned.get("middle_name"),
         family_name=cleaned.get("family_name"),
@@ -476,13 +429,7 @@ async def register(request: Request, db: Session = Depends(get_db)):
         verification_status="not_required",
     )
     db.add(user)
-    try:
-        db.flush()
-    except IntegrityError:
-        # Two registrations raced for the same issued number. The unique index
-        # is the real guard; ask the resident to submit again.
-        db.rollback()
-        return _error("That resident number was just taken. Please try again.", 409)
+    db.flush()
 
     government_id = cleaned.get("government_id")
     profile = ResidentProfile(
@@ -525,7 +472,7 @@ async def register(request: Request, db: Session = Depends(get_db)):
         request=request,
         user=user,
         username_typed=user.username,
-        details=f"id_number={user.id_number}",
+        details="resident registration",
     )
     db.commit()
     db.refresh(user)
@@ -547,7 +494,6 @@ async def register(request: Request, db: Session = Depends(get_db)):
         otp,
         "register",
         "Registered. Check your email for the verification code.",
-        extra_data={"id_number": user.id_number},
     )
 
 

@@ -13,7 +13,7 @@ staff accounts and the security dashboard.
 
 ## What it stores
 
-- Account data: ID Number, first/middle/family name, name extension,
+- Account data: first/middle/family name, name extension,
   birthdate and age, six address fields, email, username, hashed password,
   hashed security answers.
 - System data: civil status, purok/zone, years of residency, Government ID

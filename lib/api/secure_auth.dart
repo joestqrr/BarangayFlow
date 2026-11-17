@@ -121,7 +121,6 @@ class OtpChallenge {
     required this.expiresInMinutes,
     required this.resendAfterSeconds,
     this.deliveryFailed = false,
-    this.idNumber,
   });
 
   final String challenge;
@@ -131,23 +130,15 @@ class OtpChallenge {
   final int resendAfterSeconds;
   final bool deliveryFailed;
 
-  /// Barangay resident number, present only on a registration challenge where
-  /// the app issued one.
-  final String? idNumber;
-
-  factory OtpChallenge.fromJson(Map<String, dynamic> json) {
-    final idNumber = (json['id_number'] as String?)?.trim() ?? '';
-    return OtpChallenge(
-      challenge: json['challenge'] as String? ?? '',
-      purpose: json['purpose'] as String? ?? '',
-      email: json['email'] as String? ?? '',
-      expiresInMinutes: (json['expires_in_minutes'] as num?)?.toInt() ?? 5,
-      resendAfterSeconds:
-          (json['resend_after_seconds'] as num?)?.toInt() ?? 60,
-      deliveryFailed: json['delivery_failed'] as bool? ?? false,
-      idNumber: idNumber.isEmpty ? null : idNumber,
-    );
-  }
+  factory OtpChallenge.fromJson(Map<String, dynamic> json) => OtpChallenge(
+        challenge: json['challenge'] as String? ?? '',
+        purpose: json['purpose'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        expiresInMinutes: (json['expires_in_minutes'] as num?)?.toInt() ?? 5,
+        resendAfterSeconds:
+            (json['resend_after_seconds'] as num?)?.toInt() ?? 60,
+        deliveryFailed: json['delivery_failed'] as bool? ?? false,
+      );
 }
 
 class ResetGrant {

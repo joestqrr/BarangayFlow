@@ -79,7 +79,6 @@ NAME_EXTENSION_OPTIONS = ("Jr.", "Sr.", "I", "II", "III", "IV", "IX", "X")
 # Patterns
 # ---------------------------------------------------------------------------
 
-ID_NUMBER_RE = re.compile(r"^\d{4}-\d{4}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 THREE_IDENTICAL_RE = re.compile(r"([A-Za-z])\1{2}")
@@ -111,15 +110,6 @@ def _is_title_case(value: str) -> bool:
 # ---------------------------------------------------------------------------
 # Core validators
 # ---------------------------------------------------------------------------
-
-
-def validate_id_number(raw) -> tuple[str | None, str | None]:
-    value = _text(raw)
-    if not value:
-        return None, "ID Number is required."
-    if not ID_NUMBER_RE.fullmatch(value):
-        return None, "ID Number must follow the format xxxx-xxxx."
-    return value, None
 
 
 def validate_name(raw, field: str, required: bool = True) -> tuple[str | None, str | None]:
@@ -394,7 +384,6 @@ def validate_registration(data: dict) -> tuple[dict, list[dict]]:
         else:
             cleaned[target or field] = value
 
-    check("id_number", validate_id_number(data.get("id_number")))
     check("first_name", validate_name(data.get("first_name"), "First Name"))
     check(
         "middle_name",

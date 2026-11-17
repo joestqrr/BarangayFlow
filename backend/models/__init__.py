@@ -184,10 +184,13 @@ class User(Base):
     consent_version = Column(String(20), nullable=True)
     consent_at = Column(DateTime(timezone=True), nullable=True)
 
-    # IT 107 secure authentication. `id_number` is the business primary key
-    # (xxxx-xxxx) and is unique; `id` stays as the surrogate key so existing
-    # foreign keys continue to work. Username is unique and case-sensitive
-    # exactly as typed at registration.
+    # IT 107 secure authentication. `username` is the unique login key and is
+    # case-sensitive exactly as typed at registration.
+    #
+    # `id_number` is legacy: the handout's 4-4 "ID Number" is a student-number
+    # pattern and real residents have no such number, so registration no longer
+    # collects it (design-decisions.md §12). Seeded demo rows still carry one,
+    # which is why the nullable unique column stays.
     username = Column(String(18), unique=True, nullable=True, index=True)
     id_number = Column(String(9), unique=True, nullable=True, index=True)
     first_name = Column(String(22), nullable=True)

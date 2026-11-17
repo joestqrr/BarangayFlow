@@ -107,10 +107,10 @@ New code:
   after the reset OTP. Opening the endpoint directly returns 403.
 - **The activity log** is append-only in the app and protected by a PostgreSQL
   trigger. The dashboard has no edit or delete route.
-- **ID Number** is the business primary key: unique, `xxxx-xxxx`, and used for
-  lookup. `users.id` remains the surrogate key because every existing table
-  references it. This deviation is documented rather than forcing a rewrite
-  of the product's foreign keys.
+- **No ID Number.** The handout's ID Number is a student-number pattern; real
+  residents do not have one, so the field was dropped. Uniqueness is enforced
+  on `username` and `email`, and identity is verified with the encrypted
+  Government ID Number. See `design-decisions.md` §12.
 
 ## Running the backend tests
 

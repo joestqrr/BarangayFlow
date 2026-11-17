@@ -37,7 +37,7 @@ Show that the values are present; do not show the secret values.
    - First Name `juan` → “First letter of your name must be capital.”
    - `JUAN` → “Do not use all capital letters.”
    - `Ju4n` → “Numbers are not allowed in First Name.”
-   - ID Number `1234-567` → “ID Number must follow the format xxxx-xxxx.”
+   - ZIP Code `86` → “ZIP Code must be exactly 4 digits.”
    - Birthdate for a 17-year-old → “You must be at least 18 years old to register.”
    - Leave consent unticked → “You must agree to the Privacy Notice to register.”
 2. **Correct registration.** Fill every required field and the three seeded

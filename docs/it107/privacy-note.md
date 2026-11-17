@@ -9,7 +9,6 @@ the barangay.
 
 | Field | RA 10173 class | Why it is needed |
 |---|---|---|
-| ID Number | Personal information | The account's business key; prevents duplicate accounts. |
 | First, middle, family name, extension | Personal information | Identifies the resident on the request and the released document. |
 | Birthdate and age | Personal information | Confirms the resident is at least 18; identifies the correct person. |
 | Street, Barangay, Municipality/City, Province, Country, ZIP | Personal information | Confirms residency and routes the request to the right barangay. |

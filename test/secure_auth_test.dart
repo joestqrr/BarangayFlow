@@ -126,22 +126,11 @@ Future<void> _next(WidgetTester tester) async {
 }
 
 /// Fills the six steps up to (but not including) the review screen.
-///
-/// [hasNumber] ticks "I already have a barangay number"; the default leaves it
-/// unticked, which is the new-resident path where the app issues the number.
-Future<void> _fillRegistration(WidgetTester tester, {bool hasNumber = false}) async {
-  // Step 1 — name. The ID field only exists after opting in.
-  if (hasNumber) {
-    await tester.tap(find.byType(Checkbox));
-    await tester.pumpAndSettle();
-  }
-  final offset = hasNumber ? 1 : 0;
-  if (hasNumber) {
-    await tester.enterText(find.byType(TextField).at(0), '1234-5678');
-  }
-  await tester.enterText(find.byType(TextField).at(offset), 'Maria');
-  await tester.enterText(find.byType(TextField).at(offset + 2), 'Santos');
-  await tester.enterText(find.byType(TextField).at(offset + 3), '1990-05-04');
+Future<void> _fillRegistration(WidgetTester tester) async {
+  // Step 1 — name.
+  await tester.enterText(find.byType(TextField).at(0), 'Maria');
+  await tester.enterText(find.byType(TextField).at(2), 'Santos');
+  await tester.enterText(find.byType(TextField).at(3), '1990-05-04');
   await tester.pump();
   await _next(tester);
 
@@ -178,20 +167,6 @@ Future<void> _fillRegistration(WidgetTester tester, {bool hasNumber = false}) as
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-
-  test('a registration challenge carries the issued barangay number', () {
-    final issued = OtpChallenge.fromJson({
-      'challenge': 'c-1',
-      'purpose': 'register',
-      'id_number': '2026-0042',
-    });
-    expect(issued.idNumber, '2026-0042');
-
-    // Login and reset challenges carry no number; an empty string means none.
-    final other = OtpChallenge.fromJson({'challenge': 'c-2', 'id_number': ''});
-    expect(other.idNumber, isNull);
-    expect(OtpChallenge.fromJson({'challenge': 'c-3'}).idNumber, isNull);
-  });
 
   SecureConfig withCaptcha() {
     final base = SecureConfig.defaults();
@@ -275,9 +250,10 @@ void main() {
 
       expect(find.text('STEP 1 OF 6'), findsOneWidget);
       expect(find.text('Your name'), findsOneWidget);
-      expect(find.text('I already have a barangay number'), findsOneWidget);
-      // The number is issued, not typed, unless the resident opts in.
+      // There is no ID Number field: residents do not have barangay numbers.
       expect(find.text('ID Number *', findRichText: true), findsNothing);
+      expect(find.text('I already have a barangay number'), findsNothing);
+      expect(find.text('First Name *', findRichText: true), findsOneWidget);
       // The rest of the form lives on later steps.
       expect(find.text('Password *', findRichText: true), findsNothing);
       expect(find.text('Government ID Number *', findRichText: true),
@@ -303,33 +279,6 @@ void main() {
       expect(find.text('Please check the highlighted fields.'), findsOneWidget);
       // Nothing was cleared by the failed attempt.
       expect(find.text('Next'), findsOneWidget);
-    }, () => _server());
-  });
-
-  testWidgets('a walk-in can type the number the barangay already gave them',
-      (tester) async {
-    _surface(tester);
-    await http.runWithClient(() async {
-      final session = AuthSession(api: ApiClient(baseUrl: 'http://test.local'));
-      await tester.pumpWidget(_registerScreen(session));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect(find.text('ID Number *', findRichText: true), findsOneWidget);
-
-      await tester.enterText(find.byType(TextField).at(0), '2022-0042');
-      await tester.enterText(find.byType(TextField).at(1), 'Maria');
-      await tester.enterText(find.byType(TextField).at(3), 'Santos');
-      await tester.enterText(find.byType(TextField).at(4), '1990-05-04');
-      await tester.pump();
-      await _next(tester);
-      expect(find.text('STEP 2 OF 6'), findsOneWidget);
-
-      // Back keeps both the tick and the number.
-      await tester.tap(find.text('Back'));
-      await tester.pumpAndSettle();
-      expect(find.text('2022-0042'), findsOneWidget);
     }, () => _server());
   });
 
@@ -370,7 +319,6 @@ void main() {
       // Step 6 — review.
       expect(find.text('STEP 6 OF 6'), findsOneWidget);
       expect(find.text('Maria Santos'), findsOneWidget);
-      expect(find.text('Will be issued at registration'), findsOneWidget);
       expect(
         find.textContaining('Cabadbaran City, Agusan Del Norte'),
         findsOneWidget,
@@ -382,9 +330,6 @@ void main() {
       await tester.tap(find.text('Create account'));
       await tester.pumpAndSettle();
 
-      // A new resident sends no number and asks the server to issue one.
-      expect(captured['id_number'], '');
-      expect(captured['assign_id_number'], isTrue);
       expect(captured['first_name'], 'Maria');
       expect(captured['family_name'], 'Santos');
       expect(captured['birthdate'], '1990-05-04');

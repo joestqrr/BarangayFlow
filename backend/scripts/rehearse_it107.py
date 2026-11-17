@@ -71,7 +71,6 @@ def main() -> int:
     stamp = int(time.time())
     username = f"reh{stamp % 100000000}"
     email = f"rehearsal.{stamp}.{suffix}@example.com"
-    id_number = f"9{suffix}-{secrets.randbelow(10000):04d}"
     password = "Rehearsal1!"
     new_password = "Rehearsal2!"
 
@@ -96,7 +95,6 @@ def main() -> int:
         barangay_id = open_rows[0]["id"]
 
         payload = {
-            "id_number": id_number,
             "first_name": "Rehearsal",
             "middle_name": "Quin",
             "family_name": "Tester",
@@ -132,7 +130,7 @@ def main() -> int:
 
         bad = client.post(
             "/api/secure/register",
-            json={**payload, "id_number": "1111-1111", "email": "other@example.com"},
+            json={**payload, "email": "other@example.com"},
         )
         check("duplicate username is refused", bad.status_code == 409, bad.text[:80])
 

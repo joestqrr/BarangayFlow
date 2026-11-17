@@ -23,8 +23,8 @@ no longer reachable from `ResidentRoot`.
 ## Handout requirements covered
 
 - **G1/G2:** every label is above its input; required fields show a red `*`;
-  optional fields show red `optional`; the ID Number hint is `xxxx-xxxx`;
-  each server error is under its own field.
+  optional fields show red `optional`; each server error is under its own
+  field.
 - **F1/S3:** the full core field set plus Civil Status, Purok / Zone, Years of
   Residency, Government ID Number, Contact Number and Household Size. The
   fields are grouped into six short steps (see `design-decisions.md` §17); the

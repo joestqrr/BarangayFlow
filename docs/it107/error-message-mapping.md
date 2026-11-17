@@ -7,12 +7,11 @@ its own input. `{Field}` is replaced by the actual field name (for example
 
 ## Core fields
 
+There is no ID Number field: real residents have no barangay number.
+See `design-decisions.md` §12. Uniqueness is enforced on Username and Email.
+
 | Field | Rule | Exact message |
 |---|---|---|
-| ID Number | Required | ID Number is required. |
-| ID Number | `xxxx-xxxx`, four digits, hyphen, four digits | ID Number must follow the format xxxx-xxxx. |
-| ID Number | Already in the database | This ID Number is already registered. |
-| ID Number | Left blank with `assign_id_number: true` | (no error — the server issues the next `YYYY-NNNN`) |
 | First Name | Required | First Name is required. |
 | First Name | At least 2 characters | First Name must be at least 2 characters. |
 | First Name | At most 22 characters | First Name must be at most 22 characters. |

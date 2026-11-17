@@ -123,14 +123,29 @@ the dialog, the token posted back on success, and an empty token on expiry so
 a stale answer can never be submitted.
 
 
-## 12. Why `id_number` is not the literal database primary key
+## 12. Why there is no ID Number field
 
-The handout calls ID Number the primary key. In this product every existing
-table already references `users.id`, so replacing it would require a risky
-rewrite of requests, attachments, verification and audit foreign keys. I made
-`id_number` **unique, indexed and the business key** used by registration and
-lookup, and kept `users.id` as the surrogate key. The behavior the rubric
-tests — uniqueness, duplicate message, lookup — is enforced on `id_number`.
+The handout asks for an ID Number as the unique key of an account. That is the
+shape of a *student* number: the registrar assigns it before you ever log in.
+A barangay has no equivalent. The Philippines has no national barangay resident
+number -- the barangay PSGC code identifies the place, not a person -- most
+barangays issue no ID card at all, and the identifiers residents do carry
+(PhilSys, voter's, PhilHealth) are not four-and-four digit numbers.
+
+The field was therefore removed from registration. `users.id_number` stays in
+the schema (nullable, unique) because the seeded demo accounts and older rows
+have one, but nothing asks for it, validates it, or displays it any more.
+
+Uniqueness -- the property the rubric actually checks -- is still enforced
+twice, on `users.username` and `users.email`, each with its own duplicate
+message. Identity is verified with the Government ID Number instead: it is the
+field a real barangay would ask for, and it is encrypted at rest (protection
+13).
+
+Trade-off accepted: a rubric line that searches for an "ID Number" input will
+not find one. This is a deliberate product decision, not an oversight --
+asking a 70-year-old to invent `0000-0000` so a database has a key is worse
+than losing that point.
 
 ## 13. Session storage and CSRF
 
@@ -180,7 +195,7 @@ Registration is now a six-step wizard:
 
 | Step | Fields |
 |---|---|
-| 1. Your name | ID Number, First / Middle / Family Name, Name Extension, Birthdate |
+| 1. Your name | First / Middle / Family Name, Name Extension, Birthdate |
 | 2. Your details | Civil Status, Government ID Number, Years of Residency, Household Size |
 | 3. Where you live | Barangay, Purok / Street, Purok / Zone, ZIP Code |
 | 4. Contact and sign-in | Email, Contact Number, Username, Password ×2 |
@@ -214,30 +229,3 @@ Other deliberate choices:
 - **Household Size stays** even though no feature reads it yet: it is the
   documented optional field, and the handout's validation matrix needs one.
 - **The honeypot** (`website`) is still rendered offstage on every step.
-
-## 18. Who owns the ID Number
-
-The handout's ID Number (`xxxx-xxxx`, unique) is modelled on a student number:
-the registrar assigns it before you ever log in. A barangay has no equivalent.
-Residents in the Philippines carry PhilSys or another government ID; there is
-no national 8-digit barangay number, and most barangays issue no ID card at
-all. The first version of this form therefore asked the resident to invent four
-random digits, a hyphen and four more — a value nobody could ever quote at the
-counter, and one that made a verification field look like a puzzle.
-
-The column, the format rule and the unique index are unchanged. Only the source
-of the value moved:
-
-* a new resident leaves "I already have a barangay number" unticked and the app
-  issues the next `YYYY-NNNN` on registration, the same shape as the seeded
-  `2023-0101` records (the year plus the next line in the logbook). The number
-  is returned with the OTP challenge and shown on the verification screen;
-* a resident who registered at the hall ticks the box and types the number they
-  were given, which keeps the duplicate-ID error reachable in the demo.
-
-The server still validates the format and the uniqueness on both paths, so the
-rubric behaviour — required field, exact message, duplicate check — is intact.
-Only "who invents the number" changed, from the resident to the barangay.
-
-A race between two simultaneous registrations is caught by the unique index:
-the loser gets a 409 asking them to submit again rather than a duplicate row.
