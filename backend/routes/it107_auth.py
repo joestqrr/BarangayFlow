@@ -295,25 +295,80 @@ def captcha_page():
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script src="https://www.google.com/recaptcha/api.js" async defer></script>
     <style>
-      html, body {{ margin:0; padding:0; background:transparent; }}
-      body {{ display:flex; align-items:center; justify-content:center;
-              min-height:78px; }}
+      html, body {{
+        margin: 0; padding: 0; background: transparent;
+        overflow: hidden;
+      }}
+      body {{
+        display: flex; justify-content: center; align-items: flex-start;
+        min-height: 78px;
+      }}
+      #wrap {{ padding: 1px 0 3px; }}
     </style>
   </head>
   <body>
-    <div class="g-recaptcha" data-sitekey="{site_key}"
-         data-callback="barangayflowCaptcha"></div>
+    <div id="wrap">
+      <div class="g-recaptcha" data-sitekey="{site_key}"
+           data-size="normal"
+           data-callback="barangayflowCaptcha"
+           data-expired-callback="barangayflowExpired"
+           data-error-callback="barangayflowError"></div>
+    </div>
     <script>
-      function barangayflowCaptcha(token) {{
+      var lastHeight = 0;
+
+      // The checkbox is 78px tall, but an image challenge is roughly 520px.
+      // The iframe is sized by the Flutter parent, so tell it the real height
+      // instead of letting the challenge be squashed behind scrollbars.
+      function reportHeight() {{
+        var wrap = document.getElementById('wrap');
+        var height = Math.ceil(Math.max(
+          document.body.scrollHeight,
+          document.documentElement.scrollHeight,
+          wrap ? wrap.getBoundingClientRect().height : 0
+        ));
+        if (height === lastHeight) return;
+        lastHeight = height;
         if (window.parent !== window) {{
           window.parent.postMessage(
-            {{ type: 'barangayflow-recaptcha', token: token }}, '*');
-        }} else {{
+            {{ type: 'barangayflow-recaptcha-resize', height: height }}, '*');
+        }}
+      }}
+
+      function send(type, token) {{
+        if (window.parent !== window) {{
+          window.parent.postMessage({{ type: type, token: token }}, '*');
+        }}
+      }}
+
+      function barangayflowCaptcha(token) {{
+        send('barangayflow-recaptcha', token);
+        reportHeight();
+        // The challenge collapses back to the checkbox after success.
+        setTimeout(reportHeight, 60);
+        setTimeout(reportHeight, 400);
+        if (window.parent === window) {{
           // Mobile WebView fallback: the host intercepts this URL.
           window.location.href =
             '/api/secure/captcha/callback?token=' + encodeURIComponent(token);
         }}
       }}
+
+      function barangayflowExpired() {{
+        send('barangayflow-recaptcha', '');
+        reportHeight();
+      }}
+
+      function barangayflowError() {{
+        send('barangayflow-recaptcha-error', '');
+      }}
+
+      // Poll while the widget changes size: the challenge iframe, the image
+      // grid and the error message all appear without firing one event.
+      setInterval(reportHeight, 300);
+      window.addEventListener('load', reportHeight);
+      window.addEventListener('resize', reportHeight);
+      reportHeight();
     </script>
   </body>
 </html>"""

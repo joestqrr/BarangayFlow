@@ -31,6 +31,7 @@ class RecaptchaBox extends StatefulWidget {
 class _RecaptchaBoxState extends State<RecaptchaBox> {
   String? _viewType;
   web.EventListener? _listener;
+  late double _height = widget.height;
 
   @override
   void initState() {
@@ -53,9 +54,28 @@ class _RecaptchaBoxState extends State<RecaptchaBox> {
     _listener = ((web.Event event) {
       final message = event as web.MessageEvent;
       final data = message.data?.dartify();
-      if (data is Map && data['type'] == 'barangayflow-recaptcha') {
+      if (data is! Map) return;
+      final type = data['type'];
+      if (type == 'barangayflow-recaptcha') {
         final token = data['token'];
-        if (token is String && token.isNotEmpty) widget.onToken(token);
+        widget.onToken(token is String && token.isNotEmpty ? token : null);
+        return;
+      }
+      if (type == 'barangayflow-recaptcha-resize') {
+        // Google swaps the 78px checkbox for a ~520px image challenge. The
+        // page reports the real height so the challenge is never clipped
+        // behind scrollbars.
+        final reported = data['height'];
+        if (reported is num) {
+          final next = reported.toDouble().clamp(78.0, 620.0);
+          if ((next - _height).abs() > 2 && mounted) {
+            setState(() => _height = next);
+          }
+        }
+        return;
+      }
+      if (type == 'barangayflow-recaptcha-error') {
+        widget.onToken(null);
       }
     }).toJS;
     web.window.addEventListener('message', _listener);
@@ -72,7 +92,7 @@ class _RecaptchaBoxState extends State<RecaptchaBox> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: widget.height,
+      height: _height,
       width: double.infinity,
       child: _viewType == null
           ? const SizedBox.shrink()

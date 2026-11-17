@@ -108,9 +108,19 @@ Gmail quota. The demo uses real SMTP so the code reaches a real inbox.
 The demo runs the Flutter **web** build. The reCAPTCHA v2 checkbox is Google's
 own widget on a small page served by the API (`/api/secure/captcha`); it posts
 the token to the Flutter parent frame. The server verifies the token with the
-secret key on every registration, log-in and Forgot request. A phone build
-shows a clear fallback rather than sending a fake token, because the demo
-surface is the browser.
+secret key on every log-in and Forgot request. A phone build shows a clear
+fallback rather than sending a fake token, because the demo surface is the
+browser.
+
+The frame is **not** a fixed height. Google answers with a 78px checkbox most
+of the time, but escalates to a ~520px image challenge when it distrusts the
+traffic. A fixed frame clipped that challenge behind scrollbars and made it
+almost unusable (a real defect found during the browser run). The page now
+measures its own height and posts
+`{type: 'barangayflow-recaptcha-resize', height}` to the parent, which resizes
+the `HtmlElementView`. The widget also posts an empty token on expiry so the
+form cannot submit a stale one.
+
 
 ## 12. Why `id_number` is not the literal database primary key
 

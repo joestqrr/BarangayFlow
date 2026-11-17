@@ -476,6 +476,20 @@ def test_captcha_page_is_embeddable_and_keeps_no_frame_deny(client):
     assert other.headers.get("x-frame-options") == "DENY"
 
 
+def test_captcha_page_reports_its_height_to_the_parent(client, monkeypatch):
+    """An image challenge is ~520px tall; a fixed 82px iframe clipped it.
+    The page must post its measured height so the Flutter box can grow."""
+    monkeypatch.setenv("RECAPTCHA_ENABLED", "1")
+    monkeypatch.setenv("RECAPTCHA_SITE_KEY", "test-site-key")
+    page = client.get("/api/secure/captcha")
+    assert page.status_code == 200
+    body = page.text
+    assert "barangayflow-recaptcha-resize" in body
+    assert 'data-size="normal"' in body
+    assert "setInterval(reportHeight" in body
+    assert "test-site-key" in body
+
+
 def test_aes_round_trip_and_random_iv():
     first = encrypt_field("12-123456789-1")
     second = encrypt_field("12-123456789-1")
