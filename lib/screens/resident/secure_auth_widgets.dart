@@ -23,6 +23,7 @@ class AuthField extends StatelessWidget {
     this.obscure = false,
     this.suffix,
     this.onChanged,
+    this.onTap,
     this.readOnly = false,
     this.maxLength,
     this.inputFormatters,
@@ -39,6 +40,7 @@ class AuthField extends StatelessWidget {
   final bool obscure;
   final Widget? suffix;
   final ValueChanged<String>? onChanged;
+  final VoidCallback? onTap;
   final bool readOnly;
   final int? maxLength;
   final List<TextInputFormatter>? inputFormatters;
@@ -59,6 +61,7 @@ class AuthField extends StatelessWidget {
             obscureText: obscure,
             readOnly: readOnly,
             onChanged: onChanged,
+            onTap: onTap,
             maxLength: maxLength,
             inputFormatters: inputFormatters,
             decoration: InputDecoration(

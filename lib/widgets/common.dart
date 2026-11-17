@@ -908,43 +908,87 @@ class _LiveResumeHook with WidgetsBindingObserver {
 /// Centers auth forms on wide screens so they don't stretch full-width
 /// in a desktop browser. Mobile (<640px) keeps the full-bleed layout;
 /// desktop gets a max-width card matching the staff sign-in.
+///
+/// [footer] pins a control — the registration wizard's Back / Next — outside
+/// the scroll view. A multi-step form whose only "Next" button sits below the
+/// fold asks the user to discover a scroll first; elderly residents often
+/// don't, and stop on the first step believing the form ended there.
 class ResponsiveAuthCard extends StatelessWidget {
-  const ResponsiveAuthCard({super.key, required this.child, this.maxWidth = 440});
+  const ResponsiveAuthCard({
+    super.key,
+    required this.child,
+    this.maxWidth = 440,
+    this.footer,
+  });
   final Widget child;
   final double maxWidth;
+  final Widget? footer;
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth <= 640) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(26, 28, 26, 24),
+        final wide = constraints.maxWidth > 640;
+        final pinned = footer != null;
+        if (!wide) {
+          final scroll = SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(26, 28, 26, pinned ? 8 : 24),
             child: child,
           );
+          if (!pinned) return scroll;
+          return Column(
+            children: [
+              Expanded(child: scroll),
+              Container(
+                padding: const EdgeInsets.fromLTRB(26, 8, 26, 18),
+                decoration: BoxDecoration(
+                  color: c.canvas,
+                  border: Border(top: BorderSide(color: c.border)),
+                ),
+                child: footer,
+              ),
+            ],
+          );
         }
+        final card = ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: c.border),
+              boxShadow: [
+                BoxShadow(
+                  color: c.primaryDark.withValues(alpha: 0.08),
+                  blurRadius: 40,
+                  offset: const Offset(0, 16),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: !pinned
+                ? Padding(padding: const EdgeInsets.all(32), child: child)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(32, 32, 32, 8),
+                          child: child,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(32, 0, 32, 24),
+                        child: footer,
+                      ),
+                    ],
+                  ),
+          ),
+        );
         return Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(32),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxWidth),
-              child: Container(
-                padding: const EdgeInsets.all(32),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: c.border),
-                  boxShadow: [
-                    BoxShadow(
-                      color: c.primaryDark.withValues(alpha: 0.08),
-                      blurRadius: 40,
-                      offset: const Offset(0, 16),
-                    ),
-                  ],
-                ),
-                child: child,
-              ),
-            ),
+            child: card,
           ),
         );
       },

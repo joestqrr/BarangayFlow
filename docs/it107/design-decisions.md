@@ -166,3 +166,53 @@ the demo shows most. Every token that is collected is verified on the server
 with the secret key; a failed check is logged as `CAPTCHA_FAILED` and never
 counts as a failed log-in.
 
+## 17. Why registration is six short screens instead of one long form
+
+The resident form has 23 required values. Presenting them in one column worked
+for grading but failed the actual users of a barangay service: an elderly
+resident had to scroll past two dozen inputs, remember what they had already
+typed, and scroll back to fix a field. Measured against the usual guidance for
+low-literacy and older users (GOV.UK "one thing per page", the onboarding
+wizards in GCash and Maya), the length of the form was the smaller problem —
+the number of places to make a mistake was the larger one.
+
+Registration is now a six-step wizard:
+
+| Step | Fields |
+|---|---|
+| 1. Your name | ID Number, First / Middle / Family Name, Name Extension, Birthdate |
+| 2. Your details | Civil Status, Government ID Number, Years of Residency, Household Size |
+| 3. Where you live | Barangay, Purok / Street, Purok / Zone, ZIP Code |
+| 4. Contact and sign-in | Email, Contact Number, Username, Password ×2 |
+| 5. Security questions | Q3, Q6, Q8 |
+| 6. Review and consent | read-only summary, Edit links, RA 10173 consent |
+
+Nothing was removed from the server contract. The fields that disappeared from
+the screen are now derived instead of typed:
+
+- **Barangay** was a text input *and* a picker; it is now derived from the
+  picker, and the server still receives `barangay_name`.
+- **Municipality / City and Province** are filled from the barangay record
+  (`/api/barangays` already returned them). Three text inputs became one line
+  of text with an **Edit** link, which also appears automatically if the record
+  is missing the city or is rejected by the server.
+- **Country** is fixed at `Philippines` and shown in that same line.
+- **Age** was a read-only input; it is now a one-line note under the birthdate.
+
+Other deliberate choices:
+
+- **Back and Next are pinned below the scroll area.** On a 504 × 804 browser
+  window the first step's six fields push "Next" past the fold; a wizard whose
+  only forward button must be scrolled into view invites people to stop where
+  the fields end. `ResponsiveAuthCard` takes an optional `footer`, which is
+  outside the scroll view on both the mobile and the desktop layout.
+- **Back never clears a value**, and the header always says "Step N of 6".
+- **The reason for a rejection is shown on the step that owns the field.** A
+  server 422 moves the form back to the earliest offending step instead of
+  leaving the resident on the review screen with no visible error.
+- **Birthdate** opens a calendar, but typing `YYYY-MM-DD` still works.
+- **Household Size stays** even though no feature reads it yet: it is the
+  documented optional field, and the handout's validation matrix needs one.
+- **The honeypot** (`website`) is still rendered offstage on every step.
+
+

@@ -12,13 +12,13 @@ no longer reachable from `ResidentRoot`.
 | `lib/api/secure_auth.dart` | `SecureConfig`, `AuthQuestion`, `OtpChallenge`, `ResetGrant` |
 | `lib/api/api_client.dart` | `X-CSRF-Token` header, field-error list parsing, `retry_after` |
 | `lib/api/auth_session.dart` | secure register/login/OTP/reset methods, persisted CSRF token, server logout |
-| `lib/screens/resident/secure_auth.dart` | secure gate, login, registration, OTP, forgot/change password, privacy notice |
+| `lib/screens/resident/secure_auth.dart` | secure gate, login, six-step registration wizard, OTP, forgot/change password, privacy notice |
 | `lib/screens/resident/secure_auth_widgets.dart` | label-above-field, required/optional markers, dropdowns, password meter, CAPTCHA section |
 | `lib/widgets/recaptcha.dart` / `recaptcha_web.dart` / `recaptcha_stub.dart` | reCAPTCHA v2 checkbox on web; a clear non-web fallback |
 | `lib/widgets/idle_guard.dart` | seeded idle timeout, 1-minute warning, stay-signed-in refresh |
 | `lib/main.dart` | wraps the signed-in shell in the idle guard |
 | `lib/screens/resident/resident_app.dart` | signed-out residents get `SecureAuthGate` |
-| `test/secure_auth_test.dart` | login and registration screen smoke tests |
+| `test/secure_auth_test.dart` | login, CAPTCHA and registration-wizard tests |
 
 ## Handout requirements covered
 
@@ -27,8 +27,9 @@ no longer reachable from `ResidentRoot`.
   each server error is under its own field.
 - **F1/S3:** the full core field set plus Civil Status, Purok / Zone, Years of
   Residency, Government ID Number, Contact Number and Household Size. The
-  server is still the authority; the client checks only what it can check
-  locally.
+  fields are grouped into six short steps (see `design-decisions.md` §17); the
+  server is still the authority, and the client checks only what it can check
+  locally before letting the resident move on.
 - **F2:** required, unchecked-by-default privacy consent with the exact RA
   10173 sentence and a Privacy Notice screen.
 - **F3:** OTP screen for registration and log-in; resend countdown; masked
@@ -59,11 +60,26 @@ no longer reachable from `ResidentRoot`.
 The same rule is enforced on the server, so editing the client cannot submit
 a Weak password.
 
+## Registration wizard
+
+The 23-value form is split into six screens with a `Step N of 6` header and a
+segmented progress bar, so an elderly resident never scrolls a wall of inputs:
+
+1. Your name → 2. Your details → 3. Where you live → 4. Contact and sign-in →
+5. Security questions → 6. Review and consent.
+
+The picker fills what the system already knows — barangay, municipality,
+province and country come from the selected barangay record, and the age is
+derived from the birthdate — so the resident types about fourteen values
+instead of twenty-three. Back never clears a field, and a server rejection
+reopens the step that owns it. Rationale and trade-offs:
+`design-decisions.md` §17.
+
 ## Verification
 
 ```
 flutter analyze          10 info-level issues (all pre-existing), 0 errors
-flutter test             209 passed (207 original + 2 new)
+flutter test             215 passed
 flutter build web        succeeded
 ```
 

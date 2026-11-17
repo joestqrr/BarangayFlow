@@ -555,7 +555,6 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   final birthdate = TextEditingController();
   final age = TextEditingController();
   final street = TextEditingController();
-  final barangayName = TextEditingController();
   final municipality = TextEditingController();
   final province = TextEditingController();
   final country = TextEditingController(text: 'Philippines');
@@ -608,7 +607,6 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       birthdate,
       age,
       street,
-      barangayName,
       municipality,
       province,
       country,
@@ -656,9 +654,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         _openBarangays = open;
         _barangayId = open.isEmpty ? null : open.first['id'] as int;
         _loadingBarangays = false;
-        if (_barangayId != null && barangayName.text.trim().isEmpty) {
-          barangayName.text = _cleanBarangayName(open.first['name'] as String);
-        }
+        if (open.isNotEmpty) _applyPlace(open.first);
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -721,16 +717,14 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     });
   }
 
+  /// Final step: consent, then the one request the server validates. Field
+  /// errors are re-opened on the step that owns the field, so a resident never
+  /// has to hunt for the red text behind a "Next" button.
   Future<void> _submit() async {
     setState(() {
       _error = null;
       _consentError = null;
-      _fieldErrors = {};
     });
-    if (_barangayId == null) {
-      setState(() => _barangayError = 'Select your barangay.');
-      return;
-    }
     if (!_consent) {
       setState(
         () => _consentError =
@@ -739,20 +733,6 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       return;
     }
     final normalizedContact = ContactNumber.normalize(contactNumber.text);
-    if (normalizedContact == null || normalizedContact.isEmpty) {
-      setState(() {
-        _fieldErrors = {
-          'contact_number': 'Contact number must be 11 digits and start with 09.',
-        };
-      });
-      return;
-    }
-    if (password.text != reEnterPassword.text) {
-      setState(() {
-        _fieldErrors = {'re_enter_password': 'Passwords do not match.'};
-      });
-      return;
-    }
 
     final payload = <String, dynamic>{
       'id_number': idNumber.text.trim(),
@@ -762,7 +742,8 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       'name_extension': _nameExtension == 'None' ? '' : (_nameExtension ?? ''),
       'birthdate': birthdate.text.trim(),
       'street': street.text.trim(),
-      'barangay_name': barangayName.text.trim(),
+      // Derived from the barangay picker — the resident never retypes it.
+      'barangay_name': _barangayNameValue,
       'municipality': municipality.text.trim(),
       'province': province.text.trim(),
       'country': country.text.trim(),
@@ -809,11 +790,20 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
+      final errors = Map<String, String>.from(e.errors);
       setState(() {
-        _fieldErrors = Map<String, String>.from(e.errors);
-        _consentError = e.errors['consent'];
-        _error = e.errors.isEmpty ? e.message : 'Please fix the highlighted fields.';
+        _fieldErrors = errors;
+        _consentError = errors['consent'];
+        _error = errors.isEmpty ? e.message : 'Please fix the highlighted fields.';
+        if (errors.isNotEmpty) {
+          // Jump to the earliest step that has a problem.
+          _step = errors.keys.map(_stepForField).reduce(
+                (a, b) => a < b ? a : b,
+              );
+          if (errors.keys.any(_isPlaceField)) _showPlaceFields = true;
+        }
       });
+      _scrollToTop();
     } catch (_) {
       if (!mounted) return;
       setState(
@@ -824,302 +814,323 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Six short screens instead of one 23-field wall
+  //
+  // A single column asked an elderly resident to scroll past two dozen inputs,
+  // remember where they were, and scroll back to fix a mistake. Each step now
+  // holds one idea, the header says "Step N of 6", Back never clears a value,
+  // and the last step shows everything before the account is created.
+  // -------------------------------------------------------------------------
+  static const int _stepCount = 6;
+  static const List<String> _stepTitles = [
+    'Your name',
+    'Your details',
+    'Where you live',
+    'Contact and sign-in',
+    'Security questions',
+    'Review and consent',
+  ];
+  static const List<String> _stepBlurbs = [
+    'Write your name the way it appears on your barangay record.',
+    'These confirm who you are and that you live in this barangay.',
+    'Pick your barangay first — the city and province fill in for you.',
+    'This is how you sign in, and where your one-time codes are sent.',
+    'Choose answers you will still remember next year.',
+    'Check everything, then agree to the Privacy Notice.',
+  ];
+
+  /// Which step owns a field, used when the server rejects something.
+  static const Set<String> _accountFields = {
+    'email',
+    'username',
+    'password',
+    're_enter_password',
+    'contact_number',
+  };
+  static const Set<String> _addressFields = {
+    'barangay_id',
+    'barangay_name',
+    'street',
+    'municipality',
+    'province',
+    'country',
+    'zip_code',
+    'purok',
+  };
+  static const Set<String> _detailFields = {
+    'civil_status',
+    'government_id',
+    'years_of_residency',
+    'household_size',
+  };
+
+  int _step = 0;
+
+  /// The city/province block is filled from the barangay record. It only
+  /// becomes three editable text fields when the data is missing, when the
+  /// resident taps Edit, or when the server rejects one of them.
+  bool _showPlaceFields = false;
+  bool _placeEdited = false;
+
+  /// Anchor for "scroll back to the top" after a step change.
+  final GlobalKey _topKey = GlobalKey();
+
+  int _stepForField(String field) {
+    if (field.startsWith('answers.')) return 4;
+    if (field == 'consent') return 5;
+    if (_accountFields.contains(field)) return 3;
+    if (_addressFields.contains(field)) return 2;
+    if (_detailFields.contains(field)) return 1;
+    return 0;
+  }
+
+  bool _isPlaceField(String field) =>
+      field == 'municipality' || field == 'province' || field == 'country';
+
+  String get _barangayNameValue {
+    for (final barangay in _openBarangays) {
+      if (barangay['id'] == _barangayId) {
+        return _cleanBarangayName(barangay['name'] as String? ?? '');
+      }
+    }
+    return '';
+  }
+
+  /// A barangay carries its city and province, so the resident never types
+  /// them. A manual edit wins until they pick a different barangay.
+  void _applyPlace(Map<String, dynamic> barangay) {
+    if (_placeEdited) return;
+    final city = (barangay['city_municipality'] as String?)?.trim() ?? '';
+    final provinceName = (barangay['province'] as String?)?.trim() ?? '';
+    if (city.isNotEmpty) municipality.text = city;
+    if (provinceName.isNotEmpty) province.text = provinceName;
+  }
+
+  void _selectBarangay(int id) {
+    Map<String, dynamic>? match;
+    for (final barangay in _openBarangays) {
+      if (barangay['id'] == id) {
+        match = barangay;
+        break;
+      }
+    }
+    if (match == null) return;
+    setState(() {
+      _barangayId = id;
+      _applyPlace(match!);
+      _fieldErrors.remove('barangay_name');
+      _barangayError = null;
+    });
+  }
+
+  /// Tapping the field opens Google-free Flutter's calendar; typing is still
+  /// allowed for anyone who prefers the keyboard. The age is derived, never
+  /// asked for.
+  Future<void> _pickBirthdate() async {
+    final now = DateTime.now();
+    final typed = DateTime.tryParse(birthdate.text.trim());
+    final initial = typed != null && !typed.isAfter(now)
+        ? typed
+        : DateTime(now.year - 30, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(1900),
+      lastDate: now,
+      helpText: 'Select your birthdate',
+    );
+    if (picked == null || !mounted) return;
+    final value = '${picked.year.toString().padLeft(4, '0')}-'
+        '${picked.month.toString().padLeft(2, '0')}-'
+        '${picked.day.toString().padLeft(2, '0')}';
+    setState(() {
+      birthdate.text = value;
+      _onBirthdateChanged(value);
+      _fieldErrors.remove('birthdate');
+    });
+  }
+
+  void _scrollToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final anchor = _topKey.currentContext;
+      if (anchor == null) return;
+      Scrollable.ensureVisible(
+        anchor,
+        alignment: 0,
+        duration: const Duration(milliseconds: 180),
+      );
+    });
+  }
+
+  void _goTo(int step) {
+    setState(() => _step = step);
+    _scrollToTop();
+  }
+
+  /// Required-shape checks for the current step only. The server stays
+  /// authoritative; this exists so a resident is not walked five screens
+  /// forward only to learn that a field on the first one was wrong.
+  Map<String, String> _localErrors(int step) {
+    final errors = <String, String>{};
+
+    void required(String key, TextEditingController controller, String label) {
+      if (controller.text.trim().isEmpty) {
+        errors[key] = '$label is required.';
+      }
+    }
+
+    bool matches(TextEditingController controller, RegExp pattern) =>
+        pattern.hasMatch(controller.text.trim());
+
+    switch (step) {
+      case 0:
+        required('id_number', idNumber, 'ID Number');
+        if (idNumber.text.trim().isNotEmpty &&
+            !matches(idNumber, RegExp(r'^\d{4}-\d{4}$'))) {
+          errors['id_number'] = 'ID Number must follow the format xxxx-xxxx.';
+        }
+        required('first_name', firstName, 'First Name');
+        required('family_name', familyName, 'Family Name');
+        final birth = birthdate.text.trim();
+        if (birth.isEmpty) {
+          errors['birthdate'] = 'Birthdate is required.';
+        } else if (!matches(birthdate, RegExp(r'^\d{4}-\d{2}-\d{2}$')) ||
+            DateTime.tryParse(birth) == null) {
+          errors['birthdate'] = 'Birthdate must look like YYYY-MM-DD.';
+        }
+      case 1:
+        if (_civilStatus == null) {
+          errors['civil_status'] = 'Please select a valid civil status.';
+        }
+        required('government_id', governmentId, 'Government ID Number');
+        if (governmentId.text.trim().isNotEmpty &&
+            !matches(governmentId, RegExp(r'^\d{2}-\d{9}-\d$'))) {
+          errors['government_id'] =
+              'Government ID Number must follow the format xx-xxxxxxxxx-x.';
+        }
+        required('years_of_residency', yearsOfResidency, 'Years of Residency');
+      case 2:
+        if (_barangayId == null) {
+          errors['barangay_name'] = 'Select your barangay.';
+        }
+        required('street', street, 'Purok / Street');
+        if (_purok == null) {
+          errors['purok'] = 'Purok / Zone is required.';
+        }
+        required('municipality', municipality, 'Municipality / City');
+        required('province', province, 'Province');
+        required('country', country, 'Country');
+        required('zip_code', zipCode, 'ZIP Code');
+        if (zipCode.text.trim().isNotEmpty &&
+            !matches(zipCode, RegExp(r'^\d{4}$'))) {
+          errors['zip_code'] = 'ZIP Code must be exactly 4 digits.';
+        }
+      case 3:
+        required('email', email, 'Email');
+        if (email.text.trim().isNotEmpty &&
+            !matches(email, RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$'))) {
+          errors['email'] = 'Please enter a valid email address.';
+        }
+        required('contact_number', contactNumber, 'Contact number');
+        if (contactNumber.text.trim().isNotEmpty) {
+          final normalized = ContactNumber.normalize(contactNumber.text);
+          if (normalized == null || normalized.isEmpty) {
+            errors['contact_number'] =
+                'Contact number must be 11 digits and start with 09.';
+          }
+        }
+        required('username', username, 'Username');
+        if (password.text.isEmpty) {
+          errors['password'] = 'Password is required.';
+        } else if (password.text.length < widget.config.minPassword) {
+          errors['password'] =
+              'Password must be at least ${widget.config.minPassword} characters.';
+        }
+        if (reEnterPassword.text.isEmpty) {
+          errors['re_enter_password'] = 'Re-enter Password is required.';
+        } else if (password.text != reEnterPassword.text) {
+          errors['re_enter_password'] = 'Passwords do not match.';
+        }
+      case 4:
+        for (final question in widget.config.questions) {
+          final key = 'answers.${question.key}';
+          if (answers[question.key]!.text.trim().isEmpty) {
+            errors[key] = 'Answer is required.';
+          }
+        }
+    }
+    return errors;
+  }
+
+  void _next() {
+    final errors = _localErrors(_step);
+    if (errors.isNotEmpty) {
+      setState(() {
+        _fieldErrors = {..._fieldErrors, ...errors};
+        _error = 'Please check the highlighted fields.';
+      });
+      _scrollToTop();
+      return;
+    }
+    setState(() {
+      _error = null;
+      if (_step < _stepCount - 1) _step += 1;
+    });
+    _scrollToTop();
+  }
+
+  void _back() {
+    if (_step == 0) return;
+    setState(() {
+      _error = null;
+      _step -= 1;
+    });
+    _scrollToTop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final last = _step == _stepCount - 1;
     return ResponsiveAuthCard(
       maxWidth: 560,
+      footer: _nav(last),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const FlowLogo(),
-          const SizedBox(height: 20),
-          const Eyebrow('Create account'),
-          Text(
-            'Join ${widget.config.systemName}',
-            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
-          ),
-          Text(
-            'One account for all your barangay document requests.',
-            style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted),
-          ),
-          const SizedBox(height: 18),
-          if (_barangayError != null) ErrorBanner(message: _barangayError!),
-          _section('Barangay'),
-          _barangayPicker(),
-          _section('Personal information'),
-          AuthField(
-            controller: idNumber,
-            label: 'ID Number',
-            hint: 'xxxx-xxxx',
-            required: true,
-            keyboardType: TextInputType.number,
-            errorText: _err('id_number'),
-          ),
-          AuthField(
-            controller: firstName,
-            label: 'First Name',
-            hint: 'Juan',
-            required: true,
-            errorText: _err('first_name'),
-          ),
-          AuthField(
-            controller: middleName,
-            label: 'Middle Name',
-            hint: 'Carlo',
-            optional: true,
-            errorText: _err('middle_name'),
-          ),
-          AuthField(
-            controller: familyName,
-            label: 'Family Name',
-            hint: 'Dela Cruz',
-            required: true,
-            errorText: _err('family_name'),
-          ),
-          AuthDropdown(
-            label: 'Name Extension',
-            value: _nameExtension,
-            options: ['None', ...widget.config.nameExtensionOptions],
-            optional: true,
-            onChanged: (value) => setState(() => _nameExtension = value),
-            errorText: _err('name_extension'),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: AuthField(
-                  controller: birthdate,
-                  label: 'Birthdate',
-                  hint: 'YYYY-MM-DD',
-                  required: true,
-                  keyboardType: TextInputType.datetime,
-                  onChanged: _onBirthdateChanged,
-                  errorText: _err('birthdate'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: AuthField(
-                  controller: age,
-                  label: 'Age',
-                  hint: '—',
-                  readOnly: true,
-                ),
-              ),
-            ],
-          ),
-          _section('Address'),
-          AuthField(
-            controller: street,
-            label: 'Purok / Street',
-            hint: '12 Mabini St',
-            required: true,
-            errorText: _err('street'),
-          ),
-          AuthField(
-            controller: barangayName,
-            label: 'Barangay',
-            hint: 'Poblacion',
-            required: true,
-            errorText: _err('barangay_name'),
-          ),
-          AuthField(
-            controller: municipality,
-            label: 'Municipality / City',
-            hint: 'Cabadbaran City',
-            required: true,
-            errorText: _err('municipality'),
-          ),
-          AuthField(
-            controller: province,
-            label: 'Province',
-            hint: 'Agusan Del Norte',
-            required: true,
-            errorText: _err('province'),
-          ),
-          AuthField(
-            controller: country,
-            label: 'Country',
-            hint: 'Philippines',
-            required: true,
-            errorText: _err('country'),
-          ),
-          AuthField(
-            controller: zipCode,
-            label: 'ZIP Code',
-            hint: '8600',
-            required: true,
-            keyboardType: TextInputType.number,
-            errorText: _err('zip_code'),
-          ),
-          _section('Account'),
-          AuthField(
-            controller: email,
-            label: 'Email',
-            hint: 'you@example.com',
-            required: true,
-            keyboardType: TextInputType.emailAddress,
-            errorText: _err('email'),
-          ),
-          AuthField(
-            controller: username,
-            label: 'Username',
-            hint:
-                '${widget.config.minUsername}–${widget.config.maxUsername} letters or digits, starts with a letter',
-            required: true,
-            onChanged: _checkUsername,
-            errorText: _err('username'),
-            helperText: _usernameMessage,
-          ),
-          AuthField(
-            controller: password,
-            label: 'Password',
-            hint: 'At least ${widget.config.minPassword} characters',
-            required: true,
-            obscure: _obscurePassword,
-            suffix: IconButton(
-              tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+          // The full masthead only on the first screen: repeating it on every
+          // step pushes the fields below the fold on a small phone.
+          if (_step == 0) ...[
+            const FlowLogo(),
+            const SizedBox(height: 20),
+            const Eyebrow('Create account'),
+            Text(
+              'Join ${widget.config.systemName}',
+              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
             ),
-            errorText: _err('password'),
-            onChanged: (_) => setState(() {}),
-          ),
-          PasswordStrengthMeter(
-            password: password.text,
-            minLength: widget.config.minPassword,
-          ),
-          AuthField(
-            controller: reEnterPassword,
-            label: 'Re-enter Password',
-            hint: 'Type the same password',
-            required: true,
-            obscure: true,
-            errorText: _err('re_enter_password'),
-          ),
-          _section('Barangay details'),
-          AuthDropdown(
-            label: 'Civil Status',
-            value: _civilStatus,
-            options: widget.config.civilStatusOptions,
-            required: true,
-            onChanged: (value) => setState(() => _civilStatus = value),
-            errorText: _err('civil_status'),
-          ),
-          AuthDropdown(
-            label: 'Purok / Zone',
-            value: _purok,
-            options: widget.config.purokOptions,
-            required: true,
-            onChanged: (value) => setState(() => _purok = value),
-            errorText: _err('purok'),
-          ),
-          AuthField(
-            controller: yearsOfResidency,
-            label: 'Years of Residency',
-            hint: '0–99',
-            required: true,
-            keyboardType: TextInputType.number,
-            errorText: _err('years_of_residency'),
-          ),
-          AuthField(
-            controller: governmentId,
-            label: 'Government ID Number',
-            hint: 'xx-xxxxxxxxx-x',
-            required: true,
-            errorText: _err('government_id'),
-          ),
-          AuthField(
-            controller: contactNumber,
-            label: 'Contact Number',
-            hint: '09XXXXXXXXX',
-            required: true,
-            keyboardType: TextInputType.phone,
-            errorText: _err('contact_number'),
-          ),
-          AuthField(
-            controller: householdSize,
-            label: 'Household Size',
-            hint: '1–20',
-            optional: true,
-            keyboardType: TextInputType.number,
-            errorText: _err('household_size'),
-          ),
-          _section('Security questions'),
+            Text(
+              'One account for all your barangay document requests.',
+              style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted),
+            ),
+            const SizedBox(height: 18),
+          ],
+          SizedBox(key: _topKey),
+          _progress(),
+          const SizedBox(height: 16),
           Text(
-            'Choose answers you will remember. Answers are hashed and are not '
-            'shown back to you.',
+            _stepTitles[_step],
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            _stepBlurbs[_step],
             style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
           ),
-          const SizedBox(height: 12),
-          for (final question in widget.config.questions)
-            AuthField(
-              controller: answers[question.key]!,
-              label: 'Q${question.key}. ${question.text}',
-              hint: 'Your answer',
-              required: true,
-              errorText: _err('answers.${question.key}'),
-            ),
-          _section('Privacy consent'),
-          Container(
-            decoration: BoxDecoration(
-              color: c.surfaceSoft,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _consentError == null ? c.border : c.red,
-              ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CheckboxListTile(
-                    value: _consent,
-                    onChanged: (value) => setState(() {
-                      _consent = value ?? false;
-                      _consentError = null;
-                    }),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      'I have read the Privacy Notice and agree to the collection '
-                      'and processing of my personal data in accordance with the '
-                      'Data Privacy Act of 2012 (RA 10173).',
-                      style: TextStyle(fontSize: 12, height: 1.4),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              PrivacyNoticeScreen(session: widget.session),
-                        ),
-                      ),
-                      child: const Text('Read the Privacy Notice'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_consentError != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              _consentError!,
-              style: TextStyle(fontSize: 11, color: c.red),
-            ),
-          ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          ..._stepBody(),
+          // Honeypot: invisible to people, filled by bots (protection 9).
           Offstage(
             offstage: true,
             child: AuthField(
@@ -1129,14 +1140,513 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
             ),
           ),
           if (_error != null) ErrorBanner(message: _error!),
-          Opacity(
-            opacity: _busy ? 0.55 : 1,
-            child: FlowButton(
-              label: 'Create account',
-              full: true,
-              onTap: _busy ? null : _submit,
+        ],
+      ),
+    );
+  }
+
+  Widget _progress() {
+    final c = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'STEP ${_step + 1} OF $_stepCount',
+          style: TextStyle(
+            fontSize: AppTokens.fsEyebrow,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.2,
+            color: c.primary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (var i = 0; i < _stepCount; i++) ...[
+              Expanded(
+                child: Container(
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: i <= _step ? c.primary : c.border,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+              if (i < _stepCount - 1) const SizedBox(width: 4),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _stepBody() {
+    return switch (_step) {
+      0 => _nameStep(),
+      1 => _detailsStep(),
+      2 => _addressStep(),
+      3 => _accountStep(),
+      4 => _questionsStep(),
+      _ => _reviewStep(),
+    };
+  }
+
+  List<Widget> _nameStep() {
+    return [
+      AuthField(
+        controller: idNumber,
+        label: 'ID Number',
+        hint: '0000-0000',
+        required: true,
+        keyboardType: TextInputType.number,
+        errorText: _err('id_number'),
+      ),
+      AuthField(
+        controller: firstName,
+        label: 'First Name',
+        hint: 'Juan',
+        required: true,
+        errorText: _err('first_name'),
+      ),
+      AuthField(
+        controller: middleName,
+        label: 'Middle Name',
+        hint: 'Carlo',
+        optional: true,
+        errorText: _err('middle_name'),
+      ),
+      AuthField(
+        controller: familyName,
+        label: 'Family Name',
+        hint: 'Dela Cruz',
+        required: true,
+        errorText: _err('family_name'),
+      ),
+      AuthDropdown(
+        label: 'Name Extension',
+        value: _nameExtension,
+        options: ['None', ...widget.config.nameExtensionOptions],
+        optional: true,
+        onChanged: (value) => setState(() => _nameExtension = value),
+        errorText: _err('name_extension'),
+      ),
+      AuthField(
+        controller: birthdate,
+        label: 'Birthdate',
+        hint: 'Tap the calendar, or type YYYY-MM-DD',
+        required: true,
+        keyboardType: TextInputType.datetime,
+        onChanged: _onBirthdateChanged,
+        onTap: _pickBirthdate,
+        suffix: IconButton(
+          tooltip: 'Pick from a calendar',
+          icon: const Icon(Icons.calendar_month_outlined),
+          onPressed: _pickBirthdate,
+        ),
+        errorText: _err('birthdate'),
+      ),
+      if (age.text.isNotEmpty)
+        _note('You are ${age.text} years old.')
+      else
+        _note('Your age is filled in for you once you pick a birthdate.'),
+    ];
+  }
+
+  List<Widget> _detailsStep() {
+    return [
+      AuthDropdown(
+        label: 'Civil Status',
+        value: _civilStatus,
+        options: widget.config.civilStatusOptions,
+        required: true,
+        onChanged: (value) => setState(() => _civilStatus = value),
+        errorText: _err('civil_status'),
+      ),
+      AuthField(
+        controller: governmentId,
+        label: 'Government ID Number',
+        hint: 'xx-xxxxxxxxx-x',
+        required: true,
+        errorText: _err('government_id'),
+      ),
+      _note('Stored encrypted. Only you can see it.'),
+      AuthField(
+        controller: yearsOfResidency,
+        label: 'Years of Residency',
+        hint: '0–99',
+        required: true,
+        keyboardType: TextInputType.number,
+        errorText: _err('years_of_residency'),
+      ),
+      AuthField(
+        controller: householdSize,
+        label: 'Household Size',
+        hint: '1–20',
+        optional: true,
+        keyboardType: TextInputType.number,
+        errorText: _err('household_size'),
+      ),
+    ];
+  }
+
+  List<Widget> _addressStep() {
+    return [
+      _barangayPicker(),
+      _placeBlock(),
+      AuthField(
+        controller: street,
+        label: 'Purok / Street',
+        hint: 'House number and street — e.g. 12 Mabini St',
+        required: true,
+        errorText: _err('street'),
+      ),
+      AuthDropdown(
+        label: 'Purok / Zone',
+        value: _purok,
+        options: widget.config.purokOptions,
+        required: true,
+        onChanged: (value) => setState(() => _purok = value),
+        errorText: _err('purok'),
+      ),
+      AuthField(
+        controller: zipCode,
+        label: 'ZIP Code',
+        hint: '4 digits, e.g. 8600',
+        required: true,
+        keyboardType: TextInputType.number,
+        maxLength: 4,
+        errorText: _err('zip_code'),
+      ),
+    ];
+  }
+
+  List<Widget> _accountStep() {
+    return [
+      AuthField(
+        controller: email,
+        label: 'Email',
+        hint: 'you@example.com',
+        required: true,
+        keyboardType: TextInputType.emailAddress,
+        errorText: _err('email'),
+        helperText: 'Your one-time codes are sent here.',
+      ),
+      AuthField(
+        controller: contactNumber,
+        label: 'Contact Number',
+        hint: '09XXXXXXXXX',
+        required: true,
+        keyboardType: TextInputType.phone,
+        errorText: _err('contact_number'),
+      ),
+      AuthField(
+        controller: username,
+        label: 'Username',
+        hint:
+            '${widget.config.minUsername}–${widget.config.maxUsername} letters or digits, starts with a letter',
+        required: true,
+        onChanged: _checkUsername,
+        errorText: _err('username'),
+        helperText: _usernameMessage,
+      ),
+      AuthField(
+        controller: password,
+        label: 'Password',
+        hint: 'At least ${widget.config.minPassword} characters',
+        required: true,
+        obscure: _obscurePassword,
+        suffix: IconButton(
+          tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+          icon: Icon(
+            _obscurePassword
+                ? Icons.visibility_outlined
+                : Icons.visibility_off_outlined,
+          ),
+          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+        ),
+        errorText: _err('password'),
+        onChanged: (_) => setState(() {}),
+      ),
+      PasswordStrengthMeter(
+        password: password.text,
+        minLength: widget.config.minPassword,
+      ),
+      AuthField(
+        controller: reEnterPassword,
+        label: 'Re-enter Password',
+        hint: 'Type the same password',
+        required: true,
+        obscure: true,
+        errorText: _err('re_enter_password'),
+      ),
+    ];
+  }
+
+  List<Widget> _questionsStep() {
+    return [
+      for (final question in widget.config.questions)
+        AuthField(
+          controller: answers[question.key]!,
+          label: 'Q${question.key}. ${question.text}',
+          hint: 'Your answer',
+          required: true,
+          errorText: _err('answers.${question.key}'),
+        ),
+      _note('Answers are hashed and are never shown back to you.'),
+    ];
+  }
+
+  List<Widget> _reviewStep() {
+    final extension = _nameExtension == 'None' ? '' : (_nameExtension ?? '');
+    final name = [
+      firstName.text,
+      middleName.text,
+      familyName.text,
+      extension,
+    ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(' ');
+    final birth = birthdate.text.trim();
+    final address = [
+      street.text,
+      _barangayNameValue,
+      municipality.text,
+      province.text,
+      zipCode.text,
+    ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(', ');
+    final govId = governmentId.text.trim();
+    final govDigits = govId.replaceAll(RegExp(r'[^0-9]'), '');
+    return [
+      _reviewSection('Your name', 0, [
+        ('ID Number', idNumber.text.trim()),
+        ('Name', name),
+        (
+          'Birthdate',
+          birth.isEmpty
+              ? ''
+              : '$birth${age.text.isEmpty ? '' : ' · ${age.text} years old'}',
+        ),
+      ]),
+      _reviewSection('Your details', 1, [
+        ('Civil status', _civilStatus ?? ''),
+        (
+          'Government ID',
+          govDigits.length >= 4
+              ? '•••• ${govDigits.substring(govDigits.length - 4)}'
+              : govId,
+        ),
+        ('Years of residency', yearsOfResidency.text.trim()),
+        ('Household size', householdSize.text.trim()),
+      ]),
+      _reviewSection('Where you live', 2, [
+        ('Address', address),
+        ('Purok / Zone', _purok ?? ''),
+      ]),
+      _reviewSection('Contact and sign-in', 3, [
+        ('Email', email.text.trim()),
+        ('Contact number', contactNumber.text.trim()),
+        ('Username', username.text.trim()),
+        ('Password', password.text.isEmpty ? '' : 'Set'),
+      ]),
+      _reviewSection('Security questions', 4, [
+        (
+          'Answers',
+          widget.config.questions.isEmpty
+              ? ''
+              : 'Q${widget.config.questions.map((q) => q.key).join(', Q')} — set',
+        ),
+      ]),
+      const SizedBox(height: 2),
+      _consentBox(),
+    ];
+  }
+
+  Widget _note(String text) {
+    final c = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 14, color: c.muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reviewSection(String title, int step, List<(String, String)> rows) {
+    final c = AppColors.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 8, 8, 12),
+      decoration: BoxDecoration(
+        color: c.surfaceSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: AppTokens.fsEyebrow,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                    color: c.muted,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => _goTo(step),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(
+                    AppTokens.minTapTarget,
+                    AppTokens.minTapTarget,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                child: const Text('Edit'),
+              ),
+            ],
+          ),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 112,
+                    child: Text(
+                      row.$1,
+                      style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        color: c.muted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      row.$2.trim().isEmpty ? '—' : row.$2,
+                      style: const TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _consentBox() {
+    final c = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: c.surfaceSoft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _consentError == null ? c.border : c.red,
+            ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CheckboxListTile(
+                  value: _consent,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() {
+                            _consent = value ?? false;
+                            _consentError = null;
+                          }),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'I have read the Privacy Notice and agree to the collection '
+                    'and processing of my personal data in accordance with the '
+                    'Data Privacy Act of 2012 (RA 10173).',
+                    style: TextStyle(fontSize: 12, height: 1.4),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            PrivacyNoticeScreen(session: widget.session),
+                      ),
+                    ),
+                    child: const Text('Read the Privacy Notice'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_consentError != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _consentError!,
+            style: TextStyle(fontSize: 11, color: c.red),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _nav(bool last) {
+    final c = AppColors.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            if (_step > 0) ...[
+              Expanded(
+                flex: 2,
+                child: FlowButton(
+                  label: 'Back',
+                  secondary: true,
+                  full: true,
+                  onTap: _busy ? null : _back,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              flex: 3,
+              child: Opacity(
+                opacity: _busy ? 0.55 : 1,
+                child: FlowButton(
+                  label: last ? 'Create account' : 'Next',
+                  full: true,
+                  trailingIcon: last ? null : Icons.arrow_forward,
+                  onTap: _busy ? null : (last ? _submit : _next),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_step == 0)
           Center(
             child: TextButton(
               onPressed: _busy ? null : widget.onSwitch,
@@ -1150,23 +1660,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _section(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 10),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.1,
-          color: AppColors.of(context).muted,
-        ),
-      ),
+      ],
     );
   }
 
@@ -1188,7 +1682,9 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       return Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: Text(
-          'No barangay is accepting registrations yet. Please check back soon.',
+          _barangayError ??
+              'No barangay is accepting registrations yet. Please check back '
+                  'soon.',
           style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
         ),
       );
@@ -1201,13 +1697,101 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
               .firstWhere((b) => b['id'] == _barangayId)['name'] as String,
       options: _openBarangays.map((b) => b['name'] as String).toList(),
       required: true,
+      errorText: _err('barangay_name') ?? _barangayError,
       onChanged: (name) {
-        final match = _openBarangays.firstWhere((b) => b['name'] == name);
-        setState(() {
-          _barangayId = match['id'] as int;
-          barangayName.text = _cleanBarangayName(name ?? '');
-        });
+        for (final barangay in _openBarangays) {
+          if (barangay['name'] == name) {
+            _selectBarangay(barangay['id'] as int);
+            return;
+          }
+        }
       },
+    );
+  }
+
+  /// City, province and country come from the barangay record. One line of
+  /// text replaces three inputs; Edit reveals them when the record is wrong.
+  Widget _placeBlock() {
+    final c = AppColors.of(context);
+    final city = municipality.text.trim();
+    final provinceName = province.text.trim();
+    final countryName = country.text.trim();
+    final needsFields = _showPlaceFields || city.isEmpty || provinceName.isEmpty;
+
+    if (needsFields) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AuthField(
+            controller: municipality,
+            label: 'Municipality / City',
+            hint: 'Cabadbaran City',
+            required: true,
+            onChanged: (_) => _placeEdited = true,
+            errorText: _err('municipality'),
+          ),
+          AuthField(
+            controller: province,
+            label: 'Province',
+            hint: 'Agusan Del Norte',
+            required: true,
+            onChanged: (_) => _placeEdited = true,
+            errorText: _err('province'),
+          ),
+          AuthField(
+            controller: country,
+            label: 'Country',
+            hint: 'Philippines',
+            required: true,
+            onChanged: (_) => _placeEdited = true,
+            errorText: _err('country'),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: c.surfaceSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.place_outlined, size: 18, color: c.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Filled from your barangay',
+                  style: TextStyle(
+                    fontSize: AppTokens.fsMeta,
+                    fontWeight: FontWeight.w600,
+                    color: c.muted,
+                  ),
+                ),
+                Text(
+                  [city, provinceName, countryName]
+                      .where((part) => part.isNotEmpty)
+                      .join(', '),
+                  style: const TextStyle(
+                    fontSize: AppTokens.fsBody,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => setState(() => _showPlaceFields = true),
+            child: const Text('Edit'),
+          ),
+        ],
+      ),
     );
   }
 }
