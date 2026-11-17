@@ -51,6 +51,18 @@ class OfflineSync extends ChangeNotifier {
   static const retryDelay = Duration(seconds: 15);
   static const _requestTimeout = Duration(seconds: 20);
 
+  /// Refusals no amount of waiting on the network will change: the resident
+  /// already has an open request, or is at a cap. Parking one of these in the
+  /// outbox would show "saved offline" for a rule that is about their account,
+  /// and a queued draft would retry for hours against a 409. Surface it now.
+  static const _hardStopCodes = {
+    'request_already_open',
+    'too_many_open_requests',
+    'daily_request_limit',
+  };
+
+  bool _isHardStop(ApiException e) => _hardStopCodes.contains(e.code);
+
   /// How long a failed attempt counts as "known offline". Long enough to keep
   /// an honest offline submit instant, short enough that a returning
   /// connection is retried on the next tap instead of waiting out the timer.
@@ -183,7 +195,7 @@ class OfflineSync extends ChangeNotifier {
         Map<String, dynamic>.from(res['data'] as Map),
       );
     } on ApiException catch (e) {
-      if (!_isTransient(e)) rethrow;
+      if (!_isTransient(e) || _isHardStop(e)) rethrow;
       _failedAt = DateTime.now();
       _lastError = e.message;
       return park();
@@ -237,7 +249,7 @@ class OfflineSync extends ChangeNotifier {
             _lastError = 'Your session expired. Sign in again to send this request.';
             break;
           }
-          if (_isTransient(e)) {
+          if (_isTransient(e) && !_isHardStop(e)) {
             _failedAt = DateTime.now();
             _lastError = e.message;
             _scheduleRetry();

@@ -29,7 +29,7 @@ from models import (
     RequestAttachment,
     RequestStatusHistory,
 )
-from services import catalog, verification, workflow
+from services import catalog, request_limits, verification, workflow
 
 ALLOWED_MIME = {
     "image/jpeg": ".jpg",
@@ -274,6 +274,13 @@ def create_request(
             ),
             False,
         )
+
+    # Anti-spam, at the source: one open request per document type, three open
+    # in total, five submissions per rolling day. Checked before the form so a
+    # blocked resident is not asked to fill in fields for nothing.
+    blocked = request_limits.refusal(db, resident.id, doc)
+    if blocked is not None:
+        return None, blocked, False
 
     schema = version.schema_dict()
     answers, form_errors = catalog.validate_form_data(schema, form_data)

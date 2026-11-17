@@ -34,10 +34,40 @@ class RequirementsScreen extends StatefulWidget {
 class _RequirementsScreenState extends State<RequirementsScreen> {
   late Future<Map<String, dynamic>> _future;
 
+  /// The resident's own request for this document that is still in flight.
+  /// Checked before the form opens, because filing a second one is refused and
+  /// finding that out after filling a long form is a bad trade.
+  Map<String, dynamic>? _openRequest;
+
+  static const _terminalStatuses = {'Completed', 'Rejected', 'Cancelled'};
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _findOpenRequest();
+  }
+
+  /// Best effort: an offline device simply shows "Start request", and the
+  /// submit call is still refused by the server if one is already open.
+  Future<void> _findOpenRequest() async {
+    try {
+      final res = await widget.api.get(
+        '/api/requests',
+        query: {'document_type_id': '${widget.docId}', 'per_page': '20'},
+      );
+      final rows = (res['data'] as List? ?? const [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row));
+      for (final row in rows) {
+        if (_terminalStatuses.contains(row['status'])) continue;
+        if (!mounted) return;
+        setState(() => _openRequest = row);
+        return;
+      }
+    } catch (_) {
+      // Offline or the list is unavailable; the server is still the authority.
+    }
   }
 
   Future<Map<String, dynamic>> _load() async {
@@ -301,12 +331,49 @@ class _RequirementsScreenState extends State<RequirementsScreen> {
                 // light, deep surface in dark). onBrand is white in both
                 // modes, which left a white slab under the buttons in dark.
                 color: c.navTint,
-                child: FlowButton(
-                  label: 'Start request',
-                  trailingIcon: Icons.arrow_forward,
-                  full: true,
-                  onTap: () => widget.onNavigate('form', docId: widget.docId),
-                ),
+                child: _openRequest == null
+                    ? FlowButton(
+                        label: 'Start request',
+                        trailingIcon: Icons.arrow_forward,
+                        full: true,
+                        onTap: () =>
+                            widget.onNavigate('form', docId: widget.docId),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 9),
+                            child: Row(
+                              children: [
+                                Icon(Icons.schedule,
+                                    size: 16, color: c.primary),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    'You already have an open request for this '
+                                    'document (${_openRequest!['reference_number']}).',
+                                    style: TextStyle(
+                                      fontSize: AppTokens.fsSmall,
+                                      color: c.inkSoft,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          FlowButton(
+                            label: 'View open request',
+                            secondary: true,
+                            full: true,
+                            onTap: () => widget.onNavigate(
+                              'detail',
+                              requestId: _openRequest!['id'] as int,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ),

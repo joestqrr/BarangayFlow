@@ -17,6 +17,8 @@ class _FakeApi extends ApiClient {
 
   bool online = true;
   int status = 201;
+  String? code;
+  String message = 'Document type is not available.';
   int attempts = 0;
   final posted = <Map<String, dynamic>>[];
 
@@ -25,7 +27,7 @@ class _FakeApi extends ApiClient {
     attempts++;
     posted.add(Map<String, dynamic>.from(data ?? {}));
     if (!online) throw Exception('offline');
-    if (status >= 400) throw ApiException('Document type is not available.', status);
+    if (status >= 400) throw ApiException(message, status, code: code);
     return {
       'success': true,
       'data': {
@@ -136,6 +138,46 @@ void main() {
     api.status = 201;
     await sync.retryDraft(id);
     expect(sync.drafts, isEmpty);
+  });
+
+  test('a duplicate refusal is shown, not saved for later', () async {
+    final session = await _session();
+    final api = _FakeApi()
+      ..status = 409
+      ..code = 'request_already_open'
+      ..message =
+          'You already have an open Barangay Clearance request (BF-2026-000042).';
+    final sync = OfflineSync(session: session, api: () => api);
+    addTearDown(sync.dispose);
+    await sync.start();
+
+    await expectLater(
+      sync.submit(docId: 1, docName: 'Barangay Clearance', purpose: 'Work'),
+      throwsA(isA<ApiException>()),
+    );
+    // A 409 is a rule about the account, not the network: nothing to retry.
+    expect(sync.pendingCount, 0);
+    expect(sync.failedCount, 0);
+  });
+
+  test('the daily cap is shown immediately instead of parked', () async {
+    final session = await _session();
+    final api = _FakeApi()
+      ..status = 429
+      ..code = 'daily_request_limit'
+      ..message = 'You have submitted 5 requests in the last 24 hours.';
+    final sync = OfflineSync(session: session, api: () => api);
+    addTearDown(sync.dispose);
+    await sync.start();
+
+    // 429 is normally transient — this cap is not. Without the code check the
+    // form would say "saved offline" for a refusal that is not about the
+    // connection at all.
+    await expectLater(
+      sync.submit(docId: 1, docName: 'Clearance', purpose: 'Work'),
+      throwsA(isA<ApiException>()),
+    );
+    expect(sync.pendingCount, 0);
   });
 
   test('a 401 pauses the queue and keeps every draft', () async {

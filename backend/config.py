@@ -63,6 +63,13 @@ class Config:
     MAX_CONTENT_LENGTH = (int(os.getenv("MAX_UPLOAD_MB", "5")) + 2) * 1024 * 1024
     RATELIMIT_AUTH_PER_MINUTE = int(os.getenv("RATELIMIT_AUTH_PER_MINUTE", "30"))
 
+    # Anti-spam for resident document requests (services/request_limits.py).
+    # A barangay with a small counter may lower these; a large one may raise
+    # them. Read at call time, not import time, so a test can adjust them.
+    REQUEST_MAX_OPEN_PER_TYPE = int(os.getenv("REQUEST_MAX_OPEN_PER_TYPE", "1"))
+    REQUEST_MAX_OPEN_TOTAL = int(os.getenv("REQUEST_MAX_OPEN_TOTAL", "3"))
+    REQUEST_MAX_PER_DAY = int(os.getenv("REQUEST_MAX_PER_DAY", "5"))
+
 
 # ---------------------------------------------------------------------------
 # IT 107 — Information Assurance and Security 1

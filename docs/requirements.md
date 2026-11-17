@@ -70,6 +70,23 @@ No real resident PII in seeds or demos.
 
 The system tracks requests. It does not auto-issue legally valid certificates and does not replace signatures, fees, or in-person verification.
 
+### Submission limits (anti-spam)
+
+Enforced on the server in `services/request_limits.py`, so the offline outbox
+and any other client obey them too:
+
+- **One open request per document type.** Cancelling, a rejection or completion
+  frees the slot. A `Needs Correction` request keeps it, because that request
+  should be resubmitted rather than duplicated.
+- **Three open requests per resident** in total.
+- **Five submissions per resident in any rolling 24 hours**, counting cancelled
+  and rejected rows, so cancel-and-refile cannot loop past the open cap.
+
+The first two answer `409` (`request_already_open`, `too_many_open_requests`);
+the daily cap answers `429` (`daily_request_limit`). Each message names the
+request already in flight and its reference number. A replayed `client_token`
+returns the original request and is never counted as a new submission.
+
 ## 5. Statuses and transition map
 
 Canonical statuses: `Submitted`, `Under Review`, `Needs Correction`, `Processing`, `Ready for Pickup`, `Completed`, `Rejected`, `Cancelled`.

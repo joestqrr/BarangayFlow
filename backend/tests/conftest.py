@@ -23,6 +23,13 @@ os.environ.setdefault("DEMO_ADMIN_EMAIL", "p9.admin@example.com")
 os.environ.setdefault("DEMO_RESIDENT1_EMAIL", "maria.santos@example.com")
 os.environ.setdefault("DEMO_RESIDENT2_EMAIL", "launion.resident@example.com")
 os.environ.setdefault("DEMO_ALERT_INBOX", "")
+# The anti-spam caps in services/request_limits.py have their own test file.
+# The rest of the suite builds bulk fixtures (twelve requests for pagination,
+# repeated submissions for report totals) that a real resident could not
+# create, so the caps are lifted here and restored by test_request_limits.py.
+os.environ.setdefault("REQUEST_MAX_OPEN_PER_TYPE", "100")
+os.environ.setdefault("REQUEST_MAX_OPEN_TOTAL", "100")
+os.environ.setdefault("REQUEST_MAX_PER_DAY", "100")
 # Deterministic test-only encryption key (32 zero bytes, base64).
 os.environ.setdefault(
     "FIELD_ENCRYPTION_KEY", "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
