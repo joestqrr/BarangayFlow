@@ -264,11 +264,32 @@ app = create_app()
 
 
 if __name__ == "__main__":
+    import os
+
     import uvicorn
+
+    # PORT lets a second checkout run beside the first. Windows reports an
+    # occupied port as "WinError 10013 access permissions", so the message
+    # below turns that into something readable before uvicorn starts.
+    port = int(os.getenv("PORT", "5000"))
+    try:
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("0.0.0.0", port))
+    except OSError:
+        raise SystemExit(
+            f"Port {port} is already in use. Stop the other server "
+            f"(it is probably the API on http://localhost:{port}) or use a "
+            f"different port:\n"
+            f"  PowerShell:  $env:PORT=5001; python app.py\n"
+            f"  cmd.exe:     set PORT=5001 && python app.py"
+        )
 
     uvicorn.run(
         "app:app",
         host="0.0.0.0",
-        port=5000,
+        port=port,
         reload=(Config.FLASK_ENV == "development"),
     )
