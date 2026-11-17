@@ -301,6 +301,7 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
                 : StaffHeader(
                     title: headerTitle,
                     subtitle: headerSub,
+                    barangay: widget.session.barangayName,
                     onMenu: wide
                         ? null
                         : () => _scaffoldKey.currentState?.openDrawer(),

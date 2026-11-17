@@ -30,10 +30,15 @@ class RequestListScreen extends StatefulWidget {
     required this.api,
     required this.onNavigate,
     required this.sync,
+    this.barangay,
   });
   final ApiClient api;
   final ResidentNav onNavigate;
   final OfflineSync sync;
+
+  /// Shown under the title so the resident knows which barangay the list
+  /// belongs to (their account only ever has one).
+  final String? barangay;
 
   @override
   State<RequestListScreen> createState() => _RequestListScreenState();
@@ -193,6 +198,7 @@ class _RequestListScreenState extends State<RequestListScreen>
       children: [
         MobileHeader(
             title: 'My Requests',
+            barangay: widget.barangay,
             onNotifications: () => widget.onNavigate('notifications'),
             hasUnread: hasUnread),
         Expanded(
@@ -1946,7 +1952,7 @@ class ProfileScreen extends StatelessWidget {
     final c = AppColors.of(context);
     return Column(
       children: [
-        const MobileHeader(title: 'Profile'),
+        MobileHeader(title: 'Profile', barangay: session.barangayName),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
@@ -1997,6 +2003,13 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     child: Column(
                       children: [
+                        _infoRow(
+                          c,
+                          Icons.account_balance_outlined,
+                          'Barangay',
+                          session.barangayName ?? '-',
+                        ),
+                        Container(height: 1, color: c.border),
                         _infoRow(c, Icons.home_outlined, 'Address', '${session.profile?['address'] ?? '-'}'),
                         Container(height: 1, color: c.border),
                         _infoRow(c, Icons.phone_outlined, 'Contact number',

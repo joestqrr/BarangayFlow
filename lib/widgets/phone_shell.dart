@@ -45,7 +45,15 @@ class PhoneShell extends StatelessWidget {
 }
 
 class MobileHeader extends StatelessWidget {
-  const MobileHeader({super.key, this.title, this.back = false, this.onBack, this.onNotifications, this.hasUnread = false});
+  const MobileHeader({
+    super.key,
+    this.title,
+    this.back = false,
+    this.onBack,
+    this.onNotifications,
+    this.hasUnread = false,
+    this.barangay,
+  });
   final String? title;
   final bool back;
   final VoidCallback? onBack;
@@ -53,6 +61,11 @@ class MobileHeader extends StatelessWidget {
   /// Drives the orange dot on the bell. It must reflect the real unread
   /// count (passed in by the screen) — never just "bell exists".
   final bool hasUnread;
+
+  /// The account's barangay, shown so a resident always knows which barangay
+  /// their account belongs to. The home header gets a pill; titled headers get
+  /// a quiet second line under the title (no room for a pill there).
+  final String? barangay;
   @override
   Widget build(BuildContext context) {
     // System status-bar inset (clock / battery area). PhoneShell sets
@@ -105,10 +118,19 @@ class MobileHeader extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(19, 10, 19, 8),
               child: Row(
                 children: [
-                  const Expanded(child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FlowLogo(),
-                  )),
+                  const FlowLogo(),
+                  if (barangay != null) ...[
+                    const SizedBox(width: 10),
+                    // Expanded, not fixed: the logo keeps its size and a long
+                    // barangay name ellipsizes instead of pushing the bell off.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: BarangayBadge(name: barangay, dense: true),
+                      ),
+                    ),
+                  ] else
+                    const Spacer(),
                   right(),
                 ],
               ),
@@ -145,11 +167,34 @@ class MobileHeader extends StatelessWidget {
                 Expanded(
                   child: title == null
                       ? const SizedBox()
-                      : Text(
-                          title!,
-                          textAlign: TextAlign.center,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.ink),
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title!,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.ink),
+                            ),
+                            if (barangay != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 1),
+                                child: Text(
+                                  barangay!,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppTokens.fsMeta,
+                                    color: c.muted,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                 ),
                 SizedBox(

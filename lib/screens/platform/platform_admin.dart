@@ -50,7 +50,9 @@ class PlatformAdminScreen extends StatelessWidget {
                         color: c.ink,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    const BarangayBadge(),
+                    const SizedBox(height: 10),
                     Text(
                       'You are signed in as a platform administrator. Barangay '
                       'tools are not shown for this role because a platform '

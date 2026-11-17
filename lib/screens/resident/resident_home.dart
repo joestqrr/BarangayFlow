@@ -153,7 +153,8 @@ class _ResidentHomeState extends State<ResidentHome>
       children: [
         MobileHeader(
             onNotifications: () => widget.onNavigate('notifications'),
-            hasUnread: hasUnread),
+            hasUnread: hasUnread,
+            barangay: widget.session.barangayName),
         Expanded(
           // Same indicator as My Requests: Material's, brand-tinted. It needs
           // an overscrollable viewport, so the fixed body is wrapped in a

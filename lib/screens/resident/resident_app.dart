@@ -206,7 +206,12 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
             );
             break;
           case 'requests':
-            body = RequestListScreen(api: api, onNavigate: go, sync: sync);
+            body = RequestListScreen(
+              api: api,
+              onNavigate: go,
+              sync: sync,
+              barangay: session.barangayName,
+            );
             break;
           case 'detail':
             body = RequestDetailScreen(api: api, requestId: requestId ?? 0, onNavigate: go);

@@ -425,7 +425,8 @@ class StaffHeader extends StatelessWidget {
       this.searchCtl,
       this.onBack,
       this.onNotifications,
-      this.hasUnread = false});
+      this.hasUnread = false,
+      this.barangay});
   final String title;
   final String subtitle;
   final VoidCallback? onMenu;
@@ -433,6 +434,10 @@ class StaffHeader extends StatelessWidget {
   final TextEditingController? searchCtl;
   final VoidCallback? onBack;
   final VoidCallback? onNotifications;
+
+  /// The signed-in account's barangay. Staff and admins act on exactly one
+  /// queue; the badge means a wrong-tenant mistake is visible at a glance.
+  final String? barangay;
 
   /// Drives the orange dot on the bell. It must reflect the real unread
   /// count (passed in by the shell) — never just "bell exists".
@@ -493,13 +498,21 @@ class StaffHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
+              if (barangay != null) ...[
+                BarangayBadge(name: barangay),
+                const SizedBox(width: 12),
+              ],
               if (onSearch != null || searchCtl != null)
-                SizedBox(
-                  width: 260,
-                  child: FigmaSearchField(
-                    controller: searchCtl,
-                    hint: 'Search requests, residents...',
-                    onSubmitted: onSearch,
+                // Flexible: on a narrow window the search gives up width
+                // before the title or the badge is pushed off the bar.
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: FigmaSearchField(
+                      controller: searchCtl,
+                      hint: 'Search requests, residents...',
+                      onSubmitted: onSearch,
+                    ),
                   ),
                 ),
               const SizedBox(width: 10),

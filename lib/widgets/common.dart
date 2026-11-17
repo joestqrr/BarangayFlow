@@ -48,6 +48,69 @@ class Eyebrow extends StatelessWidget {
   }
 }
 
+/// "Which barangay am I acting in?" — a small, non-interactive pill.
+///
+/// Every signed-in account works inside exactly one barangay, and a
+/// mis-scoped action (processing the wrong queue, filing a request in the
+/// wrong place) is the expensive mistake. A platform `super_admin` has no
+/// barangay at all, so the badge says "All barangays" instead of vanishing.
+class BarangayBadge extends StatelessWidget {
+  const BarangayBadge({super.key, this.name, this.dense = false});
+
+  /// The signed-in account's barangay; null or blank means the platform.
+  final String? name;
+
+  /// Tighter padding and type, for a header that already has a lot to fit.
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final raw = (name ?? '').trim();
+    final label = raw.isEmpty ? 'All barangays' : raw;
+    return Semantics(
+      container: true,
+      label: 'Barangay: $label',
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 220),
+        padding: EdgeInsets.symmetric(
+          horizontal: dense ? 9 : 11,
+          vertical: dense ? 5 : 6,
+        ),
+        decoration: BoxDecoration(
+          color: c.primarySoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: c.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              raw.isEmpty ? Icons.public : Icons.location_on_outlined,
+              size: dense ? 13 : 14,
+              color: c.primaryDark,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTokens.fsSmall,
+                  fontWeight: FontWeight.w700,
+                  color: c.primaryDark,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Press-scale wrapper: active scale .94–.98 on tap.
 /// Hover never moves the widget (shifting the hit area under the cursor
 /// causes enter/exit flicker) — hover feedback is color-only per widget.
