@@ -196,7 +196,7 @@ Registration is now a six-step wizard:
 | Step | Fields |
 |---|---|
 | 1. Your name | First / Middle / Family Name, Name Extension, Birthdate |
-| 2. Your details | Civil Status, Government ID Number, Years of Residency, Household Size |
+| 2. Your details | Civil Status, Government ID Type, Government ID Number (formatted to that type), Years of Residency, Household Size |
 | 3. Where you live | Barangay, Purok / Street, Purok / Zone, ZIP Code |
 | 4. Contact and sign-in | Email, Contact Number, Username, Password ×2 |
 | 5. Security questions | Q3, Q6, Q8 |
@@ -229,3 +229,42 @@ Other deliberate choices:
 - **Household Size stays** even though no feature reads it yet: it is the
   documented optional field, and the handout's validation matrix needs one.
 - **The honeypot** (`website`) is still rendered offstage on every step.
+
+## 18. Why the Government ID field asks for the kind first
+
+The original form accepted one generic shape, `xx-xxxxxxxxx-x`. That is the
+PhilHealth 2-9-1 layout and nothing else: a PhilSys card (16 digits), a UMID
+CRN (4-7-1), a TIN (3-3-3), an LTO licence and a passport were all rejected by
+a form that had asked for "a government ID". On a demo machine this is
+invisible, because the demo resident's seeded number happens to be PhilHealth's
+shape. On a real desk it is the most common failure.
+
+The handier fix would have been a looser pattern, but then a typo becomes a
+stored identity that nobody can check. A barangay *does* know which card it is
+looking at, so the form asks: kind, then number.
+
+- **One catalogue, three consumers.** `services/it107.py` (`GOV_ID_TYPES`)
+  holds each kind's label, number label, printed mask, regex and digit groups.
+  `GET /api/secure/config` publishes it; the Flutter field builds its label,
+  placeholder, keyboard and auto-hyphenation from that payload, and the server
+  validates with the same regex. A shape change ships in one commit, not in a
+  client release that can drift.
+- **The number is hyphenated while typing.** `GroupedIdFormatter` rebuilds the
+  text from digits and the issuer's groups, so `1234567890123456` becomes
+  `1234-5678-9012-3456`. Nobody has to find the dash key, and a pasted number
+  lands in the same shape as a typed one.
+- **LTO and passport numbers are uppercased as typed.** A lowercase `p` is the
+  only difference between an accepted and a rejected card, and it is invisible
+  on a phone keyboard.
+- **Changing the kind clears a number that no longer fits**, and keeps one that
+  does (senior citizen → PWD, both LGU free text). Leaving a rejected number in
+  the box looks like the app ate the answer.
+- **The PhilSys PSN is never collected.** The 12-digit PSN is confidential
+  under RA 11055; the field asks for the 16-digit PCN printed on the card and
+  says so underneath.
+- **Senior Citizen, PWD and "Other" accept the printed text** (4–30 characters)
+  because those IDs are issued by cities and municipalities with no national
+  shape. Rejecting a valid OSCA card to keep a regex tidy is the wrong trade.
+- **Existing rows were labelled, not rewritten.** The migration sets
+  `government_id_type = 'philhealth'` for any stored number, which is the only
+  shape the old validator ever accepted.

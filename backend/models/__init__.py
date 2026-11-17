@@ -269,9 +269,12 @@ class ResidentProfile(Base):
     household_size = Column(Integer, nullable=True)
 
     # Protection 13: AES-256-GCM ciphertext plus the last four digits for
-    # display. The plaintext Government ID Number is never stored.
+    # display. The plaintext Government ID Number is never stored. The type
+    # (PhilSys, UMID, ...) is not sensitive and decides which shape the
+    # number had when it was accepted.
     government_id_encrypted = Column(Text, nullable=True)
     government_id_last4 = Column(String(4), nullable=True)
+    government_id_type = Column(String(32), nullable=True)
 
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)

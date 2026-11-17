@@ -55,6 +55,7 @@ def _payload(barangay_id: int, **overrides) -> dict:
         "civil_status": "Single",
         "purok": "Purok 1",
         "years_of_residency": 5,
+        "government_id_type": "philhealth",
         "government_id": "12-123456789-1",
         "contact_number": "09171234567",
         "household_size": 4,
@@ -204,6 +205,7 @@ def test_registration_hashes_password_answers_and_encrypts_go_id(client, db, mon
     profile = db.query(ResidentProfile).filter_by(user_id=user.id).first()
     assert profile.government_id_encrypted.startswith("v1:")
     assert profile.government_id_last4 == "7891"
+    assert profile.government_id_type == "philhealth"
     assert decrypt_field(profile.government_id_encrypted) == "12-123456789-1"
     assert "12-123456789-1" not in profile.government_id_encrypted
 

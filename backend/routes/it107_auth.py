@@ -37,6 +37,7 @@ from services.crypto import decrypt_field, encrypt_field, last_four
 from services.it107 import (
     AUTH_QUESTIONS,
     CIVIL_STATUS_OPTIONS,
+    GOV_ID_TYPES,
     IDLE_TIMEOUT_MINUTES,
     MAX_NAME_LEN,
     MAX_PASSWORD_LEN,
@@ -181,6 +182,7 @@ def _user_payload(user: User, csrf_token: str | None = None) -> dict:
             "household_size": profile.household_size,
             "contact_number": profile.contact_number,
             "government_id": decrypt_field(profile.government_id_encrypted),
+            "government_id_type": profile.government_id_type,
             "government_id_last4": profile.government_id_last4,
         }
     if csrf_token:
@@ -251,6 +253,15 @@ def secure_config():
             "civil_status_options": list(CIVIL_STATUS_OPTIONS),
             "purok_options": list(PUROK_OPTIONS),
             "name_extension_options": list(NAME_EXTENSION_OPTIONS),
+            # The client formats from `groups` and validates from `pattern`,
+            # so a shape change ships with the server, not with a rebuild.
+            "government_id_types": [
+                {
+                    **spec,
+                    "groups": list(spec["groups"]) if spec["groups"] else None,
+                }
+                for spec in GOV_ID_TYPES
+            ],
         },
     }
 
@@ -451,6 +462,7 @@ async def register(request: Request, db: Session = Depends(get_db)):
         household_size=cleaned.get("household_size"),
         government_id_encrypted=encrypt_field(government_id),
         government_id_last4=last_four(government_id),
+        government_id_type=cleaned.get("government_id_type"),
     )
     db.add(profile)
 

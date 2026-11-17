@@ -676,7 +676,8 @@ CREATE TABLE public.resident_profiles (
     years_of_residency integer,
     household_size integer,
     government_id_encrypted text,
-    government_id_last4 character varying(4)
+    government_id_last4 character varying(4),
+    government_id_type character varying(32)
 );
 
 
@@ -988,7 +989,7 @@ COPY public.activity_log (id, event_type, username_typed, user_id, ip_address, u
 --
 
 COPY public.alembic_version (version_num) FROM stdin;
-e5a1c7d20f93
+f3a9c2b71d05
 \.
 
 
@@ -1227,11 +1228,11 @@ COPY public.request_status_history (id, request_id, actor_user_id, prev_status, 
 -- Data for Name: resident_profiles; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.resident_profiles (id, user_id, full_name, address, contact_number, created_at, updated_at, birthdate, purok, street, barangay_name, municipality, province, country, zip_code, civil_status, purok_zone, years_of_residency, household_size, government_id_encrypted, government_id_last4) FROM stdin;
-1	1	Maria Santos	18 Sampaguita St., Brgy. Mabini	0917 123 4567	2026-10-16 15:13:31.457778+08	2026-10-16 15:13:31.457781+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-2	4	Phase Six	6 Live St.	\N	2026-10-16 15:33:24.764618+08	2026-10-16 15:33:24.764621+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-3	5	Maria Santos	18 Sampaguita St., Poblacion 9	0917 123 4567	2026-11-17 01:19:09.448132+08	2026-11-17 01:19:09.448134+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
-4	7	Lito Manalo	7 Mabini St., La Union	0918 222 3333	2026-11-17 01:19:10.537974+08	2026-11-17 01:19:10.537976+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+COPY public.resident_profiles (id, user_id, full_name, address, contact_number, created_at, updated_at, birthdate, purok, street, barangay_name, municipality, province, country, zip_code, civil_status, purok_zone, years_of_residency, household_size, government_id_encrypted, government_id_last4, government_id_type) FROM stdin;
+1	1	Maria Santos	18 Sampaguita St., Brgy. Mabini	0917 123 4567	2026-10-16 15:13:31.457778+08	2026-10-16 15:13:31.457781+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+2	4	Phase Six	6 Live St.	\N	2026-10-16 15:33:24.764618+08	2026-10-16 15:33:24.764621+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+3	5	Maria Santos	18 Sampaguita St., Poblacion 9	0917 123 4567	2026-11-17 01:19:09.448132+08	2026-11-17 01:19:09.448134+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
+4	7	Lito Manalo	7 Mabini St., La Union	0918 222 3333	2026-11-17 01:19:10.537974+08	2026-11-17 01:19:10.537976+08	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N	\N
 \.
 
 

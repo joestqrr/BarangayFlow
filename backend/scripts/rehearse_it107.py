@@ -113,6 +113,7 @@ def main() -> int:
             "civil_status": "Single",
             "purok": "Purok 1",
             "years_of_residency": 5,
+            "government_id_type": "philhealth",
             "government_id": "12-123456789-1",
             "contact_number": "09171234567",
             "household_size": 4,

@@ -39,13 +39,37 @@ kinds, plus two optional supporting fields:
 | Civil Status | dropdown | yes | Single / Married / Widowed / Separated; server checks the list |
 | Purok / Zone | dropdown | yes | Purok 1–7; server checks the list |
 | Years of Residency | number | yes | 0–99 |
-| Government ID Number | formatted number | yes | `xx-xxxxxxxxx-x`; **AES-256-GCM encrypted** |
+| Government ID Type | dropdown | yes | PhilSys / UMID / PhilHealth / TIN / LTO / passport / senior / PWD / other |
+| Government ID Number | formatted number | yes | The selected kind's printed shape; **AES-256-GCM encrypted** |
 | Contact Number | formatted number | yes | 11 digits, starts with 09 |
 | Household Size | number | no | 1–20 |
 
 The Government ID Number is the sensitive field for protection 13. The
-plaintext is never stored; the profile keeps the ciphertext and the last four
-digits.
+plaintext is never stored; the profile keeps the ciphertext, the last four
+digits and the kind.
+
+### Government ID shapes
+
+One generic pattern rejected every card whose issuer prints its number
+differently, so the form asks for the kind first. The catalogue lives in
+`services/it107.py` (`GOV_ID_TYPES`) and is published by
+`GET /api/secure/config`, so the label, the mask, the auto-hyphenation and the
+server's regex are one source of truth.
+
+| Kind | Shape | Digits |
+|---|---|---|
+| PhilSys / National ID | `0000-0000-0000-0000` | 16 (the PCN printed on the card) |
+| UMID (SSS / GSIS) | `0000-0000000-0` | 12 (the CRN, not the SSS number) |
+| PhilHealth ID | `00-000000000-0` | 12 |
+| TIN (BIR) | `000-000-000` | 9 (no branch code) |
+| Driver's License (LTO) | `N01-23-456789` | alphanumeric |
+| Philippine Passport | `P1234567A` | 9 characters |
+| Senior Citizen ID | as printed | LGU-issued, 4–30 characters |
+| PWD ID | as printed | LGU-issued, 4–30 characters |
+| Other government ID | as printed | 4–30 characters |
+
+The PhilSys **PSN** (12 digits) is confidential under RA 11055 and is never
+collected; residents are asked for the **PCN** printed on the card.
 
 ## Phase 1 — backend (complete)
 
@@ -70,7 +94,10 @@ New code:
   dashboard data.
 - `backend/migrations/versions/e5a1c7d20f93_it107_security.py` — schema,
   including a PostgreSQL trigger that refuses UPDATE/DELETE on `activity_log`.
+- `backend/migrations/versions/f3a9c2b71d05_government_id_type.py` — stores
+  which government ID kind the resident presented.
 - `backend/tests/test_it107_security.py` — 13 tests.
+- `backend/tests/test_government_ids.py` — 25 tests for the ID catalogue.
 
 ### Endpoints
 

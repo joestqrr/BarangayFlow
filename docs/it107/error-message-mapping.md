@@ -78,8 +78,10 @@ See `design-decisions.md` §12. Uniqueness is enforced on Username and Email.
 | Purok / Zone | One of Purok 1–7 | Please select a valid purok or zone. |
 | Years of Residency | Required | Years of Residency is required. |
 | Years of Residency | Whole number 0–99 | Years of residency must be a whole number from 0 to 99. |
-| Government ID Number | Required | Government ID Number is required. |
-| Government ID Number | `xx-xxxxxxxxx-x` | Government ID Number must follow the format xx-xxxxxxxxx-x. |
+| Government ID Type | Required | Choose the kind of government ID you will enter. |
+| Government ID Type | One of the published kinds | Choose a valid kind of government ID. |
+| Government ID Number | Required | *(kind)* Number is required — e.g. PhilHealth Number is required. |
+| Government ID Number | Must match the selected kind | *(kind)* Number must look like *(mask)* — e.g. PhilSys Card Number must look like 0000-0000-0000-0000. |
 | Contact Number | Required | Contact number is required. |
 | Contact Number | 11 digits, starts with 09 | Contact number must be 11 digits and start with 09. |
 | Household Size | Optional; 1–20 if filled | Household size must be a whole number from 1 to 20. |

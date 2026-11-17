@@ -14,6 +14,62 @@ class AuthQuestion {
       );
 }
 
+/// One kind of government ID and the shape its number is printed in.
+///
+/// `groups` is what the field uses to hyphenate as the resident types
+/// (`[4, 4, 4, 4]` -> `1234-5678-9012-3456`); an empty list means the number is
+/// alphanumeric and is typed as printed, with no grouping. `pattern` is the
+/// server's own rule, sent along so the client can show the same message
+/// without a second copy of the catalogue.
+class GovernmentIdType {
+  const GovernmentIdType({
+    required this.key,
+    required this.label,
+    required this.numberLabel,
+    required this.hint,
+    required this.pattern,
+    required this.note,
+    this.groups = const [],
+    this.uppercase = false,
+  });
+
+  final String key;
+  final String label;
+
+  /// What the number is actually called on that card, used as the field label
+  /// and in error messages ("PhilHealth Number", "Passport Number").
+  final String numberLabel;
+  final String hint;
+
+  /// Regex source, e.g. `^\d{4}-\d{4}-\d{4}-\d{4}$`.
+  final String pattern;
+  final String note;
+  final List<int> groups;
+  final bool uppercase;
+
+  bool get isNumeric => groups.isNotEmpty;
+
+  int get digitCount => groups.fold(0, (sum, group) => sum + group);
+
+  RegExp get regExp => RegExp(pattern);
+
+  factory GovernmentIdType.fromJson(Map<String, dynamic> json) =>
+      GovernmentIdType(
+        key: json['key'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        numberLabel: json['number_label'] as String? ?? 'Government ID Number',
+        hint: json['hint'] as String? ?? '',
+        pattern: json['pattern'] as String? ?? r'^.+$',
+        note: json['note'] as String? ?? '',
+        groups: (json['groups'] as List? ?? const [])
+            .whereType<num>()
+            .map((group) => group.toInt())
+            .where((group) => group > 0)
+            .toList(growable: false),
+        uppercase: json['uppercase'] as bool? ?? false,
+      );
+}
+
 class SecureConfig {
   const SecureConfig({
     required this.systemName,
@@ -31,6 +87,7 @@ class SecureConfig {
     required this.civilStatusOptions,
     required this.purokOptions,
     required this.nameExtensionOptions,
+    required this.governmentIdTypes,
   });
 
   final String systemName;
@@ -48,6 +105,17 @@ class SecureConfig {
   final List<String> civilStatusOptions;
   final List<String> purokOptions;
   final List<String> nameExtensionOptions;
+
+  /// The government IDs a barangay desk accepts, in display order. The server
+  /// owns both the labels and the number patterns; the client only formats.
+  final List<GovernmentIdType> governmentIdTypes;
+
+  GovernmentIdType? governmentIdType(String? key) {
+    for (final type in governmentIdTypes) {
+      if (type.key == key) return type;
+    }
+    return null;
+  }
 
   factory SecureConfig.fromJson(Map<String, dynamic> json) {
     List<String> strings(String key) =>
@@ -73,6 +141,11 @@ class SecureConfig {
       civilStatusOptions: strings('civil_status_options'),
       purokOptions: strings('purok_options'),
       nameExtensionOptions: strings('name_extension_options'),
+      governmentIdTypes: (json['government_id_types'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => GovernmentIdType.fromJson(Map<String, dynamic>.from(e)))
+          .where((type) => type.key.isNotEmpty)
+          .toList(growable: false),
     );
   }
 
@@ -110,6 +183,86 @@ class SecureConfig {
           'Purok 7',
         ],
         nameExtensionOptions: ['Jr.', 'Sr.', 'I', 'II', 'III', 'IV', 'IX', 'X'],
+        governmentIdTypes: [
+          GovernmentIdType(
+            key: 'philsys',
+            label: 'PhilSys / National ID',
+            numberLabel: 'PhilSys Card Number',
+            hint: '0000-0000-0000-0000',
+            groups: [4, 4, 4, 4],
+            pattern: r'^\d{4}-\d{4}-\d{4}-\d{4}$',
+            note: 'The 16-digit number printed on the front of your PhilID or ePhilID.',
+          ),
+          GovernmentIdType(
+            key: 'umid',
+            label: 'UMID (SSS / GSIS)',
+            numberLabel: 'UMID CRN',
+            hint: '0000-0000000-0',
+            groups: [4, 7, 1],
+            pattern: r'^\d{4}-\d{7}-\d$',
+            note: 'The 12-digit CRN on the card — not your 10-digit SSS number.',
+          ),
+          GovernmentIdType(
+            key: 'philhealth',
+            label: 'PhilHealth ID',
+            numberLabel: 'PhilHealth Number',
+            hint: '00-000000000-0',
+            groups: [2, 9, 1],
+            pattern: r'^\d{2}-\d{9}-\d$',
+            note: 'The 12-digit number on your PhilHealth ID or Member Data Record.',
+          ),
+          GovernmentIdType(
+            key: 'tin',
+            label: 'TIN (BIR)',
+            numberLabel: 'TIN',
+            hint: '000-000-000',
+            groups: [3, 3, 3],
+            pattern: r'^\d{3}-\d{3}-\d{3}$',
+            note: '9 digits. Leave out the 5-digit branch code.',
+          ),
+          GovernmentIdType(
+            key: 'drivers_license',
+            label: "Driver's License (LTO)",
+            numberLabel: "Driver's License Number",
+            hint: 'N01-23-456789',
+            pattern: r'^[A-Za-z0-9]{3}-\d{2}-\d{6}$',
+            uppercase: true,
+            note: 'Letters and numbers, printed as three groups.',
+          ),
+          GovernmentIdType(
+            key: 'passport',
+            label: 'Philippine Passport',
+            numberLabel: 'Passport Number',
+            hint: 'P1234567A',
+            pattern: r'^(?:[A-Za-z]{2}\d{7}|[A-Za-z]\d{7}[A-Za-z])$',
+            uppercase: true,
+            note: '9 characters, on the data page of your passport.',
+          ),
+          GovernmentIdType(
+            key: 'senior_citizen',
+            label: 'Senior Citizen ID',
+            numberLabel: 'Senior Citizen ID Number',
+            hint: 'As printed on your OSCA ID',
+            pattern: r'^[A-Za-z0-9][A-Za-z0-9\- ]{3,29}$',
+            note: 'Issued by your city or municipality; copy it as printed.',
+          ),
+          GovernmentIdType(
+            key: 'pwd',
+            label: 'PWD ID',
+            numberLabel: 'PWD ID Number',
+            hint: 'As printed on your PWD ID',
+            pattern: r'^[A-Za-z0-9][A-Za-z0-9\- ]{3,29}$',
+            note: 'Issued by your city or municipality; copy it as printed.',
+          ),
+          GovernmentIdType(
+            key: 'other',
+            label: 'Other government ID',
+            numberLabel: 'Government ID Number',
+            hint: 'As printed on your ID',
+            pattern: r'^[A-Za-z0-9][A-Za-z0-9\- ]{3,29}$',
+            note: "Voter's ID, postal ID, PRC ID, or any other government-issued ID.",
+          ),
+        ],
       );
 }
 

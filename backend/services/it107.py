@@ -76,6 +76,123 @@ PUROK_OPTIONS = tuple(f"Purok {n}" for n in range(1, 8))
 NAME_EXTENSION_OPTIONS = ("Jr.", "Sr.", "I", "II", "III", "IV", "IX", "X")
 
 # ---------------------------------------------------------------------------
+# Government IDs
+# ---------------------------------------------------------------------------
+#
+# A single barangay desk sees a handful of IDs, and each issuer prints its
+# number in a different shape. One generic "xx-xxxxxxxxx-x" made every resident
+# with a PhilID or a passport fail the form.
+#
+# ``groups`` drives the client's auto-hyphenation; ``pattern`` is what the
+# server enforces. They live in one table so the two can never drift.
+#   * PhilSys: the 16-digit PhilSys Card Number (PCN) printed on the card.
+#     The 12-digit PSN is confidential and must never be collected.
+#   * UMID: the 12-digit CRN, printed 4-7-1. Not the 10-digit SSS number.
+#   * PhilHealth: the 12-digit PIN, printed 2-9-1.
+#   * TIN: 9 digits; the 5-digit branch code is not part of the taxpayer's
+#     own number.
+#   * LTO license and passport numbers are alphanumeric, so no grouping.
+#   * Senior/PWD/Other are LGU-issued with no national shape: accept the
+#     printed text rather than reject a valid card.
+
+_GOV_ID_TEXT_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9\- ]{3,29}$"
+
+GOV_ID_TYPES = (
+    {
+        "key": "philsys",
+        "label": "PhilSys / National ID",
+        "number_label": "PhilSys Card Number",
+        "hint": "0000-0000-0000-0000",
+        "groups": (4, 4, 4, 4),
+        "pattern": r"^\d{4}-\d{4}-\d{4}-\d{4}$",
+        "uppercase": False,
+        "note": "The 16-digit number printed on the front of your PhilID or ePhilID.",
+    },
+    {
+        "key": "umid",
+        "label": "UMID (SSS / GSIS)",
+        "number_label": "UMID CRN",
+        "hint": "0000-0000000-0",
+        "groups": (4, 7, 1),
+        "pattern": r"^\d{4}-\d{7}-\d$",
+        "uppercase": False,
+        "note": "The 12-digit CRN on the card — not your 10-digit SSS number.",
+    },
+    {
+        "key": "philhealth",
+        "label": "PhilHealth ID",
+        "number_label": "PhilHealth Number",
+        "hint": "00-000000000-0",
+        "groups": (2, 9, 1),
+        "pattern": r"^\d{2}-\d{9}-\d$",
+        "uppercase": False,
+        "note": "The 12-digit number on your PhilHealth ID or Member Data Record.",
+    },
+    {
+        "key": "tin",
+        "label": "TIN (BIR)",
+        "number_label": "TIN",
+        "hint": "000-000-000",
+        "groups": (3, 3, 3),
+        "pattern": r"^\d{3}-\d{3}-\d{3}$",
+        "uppercase": False,
+        "note": "9 digits. Leave out the 5-digit branch code.",
+    },
+    {
+        "key": "drivers_license",
+        "label": "Driver's License (LTO)",
+        "number_label": "Driver's License Number",
+        "hint": "N01-23-456789",
+        "groups": None,
+        "pattern": r"^[A-Za-z0-9]{3}-\d{2}-\d{6}$",
+        "uppercase": True,
+        "note": "Letters and numbers, printed as three groups.",
+    },
+    {
+        "key": "passport",
+        "label": "Philippine Passport",
+        "number_label": "Passport Number",
+        "hint": "P1234567A",
+        "groups": None,
+        "pattern": r"^(?:[A-Za-z]{2}\d{7}|[A-Za-z]\d{7}[A-Za-z])$",
+        "uppercase": True,
+        "note": "9 characters, on the data page of your passport.",
+    },
+    {
+        "key": "senior_citizen",
+        "label": "Senior Citizen ID",
+        "number_label": "Senior Citizen ID Number",
+        "hint": "As printed on your OSCA ID",
+        "groups": None,
+        "pattern": _GOV_ID_TEXT_PATTERN,
+        "uppercase": False,
+        "note": "Issued by your city or municipality; copy it as printed.",
+    },
+    {
+        "key": "pwd",
+        "label": "PWD ID",
+        "number_label": "PWD ID Number",
+        "hint": "As printed on your PWD ID",
+        "groups": None,
+        "pattern": _GOV_ID_TEXT_PATTERN,
+        "uppercase": False,
+        "note": "Issued by your city or municipality; copy it as printed.",
+    },
+    {
+        "key": "other",
+        "label": "Other government ID",
+        "number_label": "Government ID Number",
+        "hint": "As printed on your ID",
+        "groups": None,
+        "pattern": _GOV_ID_TEXT_PATTERN,
+        "uppercase": False,
+        "note": "Voter's ID, postal ID, PRC ID, or any other government-issued ID.",
+    },
+)
+
+GOV_ID_BY_KEY = {entry["key"]: entry for entry in GOV_ID_TYPES}
+
+# ---------------------------------------------------------------------------
 # Patterns
 # ---------------------------------------------------------------------------
 
@@ -87,7 +204,6 @@ LETTERS_SPACES_RE = re.compile(r"^[A-Za-z ]+$")
 STREET_RE = re.compile(r"^[A-Za-z0-9 ]+$")
 ZIP_RE = re.compile(r"^\d{4}$")
 CONTACT_RE = re.compile(r"^09\d{9}$")
-GOV_ID_RE = re.compile(r"^\d{2}-\d{9}-\d{1}$")
 
 
 # ---------------------------------------------------------------------------
@@ -331,12 +447,30 @@ def validate_years_of_residency(raw) -> tuple[int | None, str | None]:
     return number, None
 
 
-def validate_government_id(raw) -> tuple[str | None, str | None]:
+def validate_government_id_type(raw) -> tuple[str | None, str | None]:
     value = _text(raw)
     if not value:
-        return None, "Government ID Number is required."
-    if not GOV_ID_RE.fullmatch(value):
-        return None, "Government ID Number must follow the format xx-xxxxxxxxx-x."
+        return None, "Choose the kind of government ID you will enter."
+    if value not in GOV_ID_BY_KEY:
+        return None, "Choose a valid kind of government ID."
+    return value, None
+
+
+def validate_government_id(
+    raw, id_type: str | None = None
+) -> tuple[str | None, str | None]:
+    spec = GOV_ID_BY_KEY.get(id_type or "")
+    if spec is None:
+        # The type error is the actionable one; do not stack a second message
+        # about the number on the same step.
+        return None, None
+    value = _text(raw)
+    if not value:
+        return None, f"{spec['number_label']} is required."
+    if spec["uppercase"]:
+        value = value.upper()
+    if not re.fullmatch(spec["pattern"], value):
+        return None, f"{spec['number_label']} must look like {spec['hint']}."
     return value, None
 
 
@@ -436,7 +570,17 @@ def validate_registration(data: dict) -> tuple[dict, list[dict]]:
         "years_of_residency",
         validate_years_of_residency(data.get("years_of_residency")),
     )
-    check("government_id", validate_government_id(data.get("government_id")))
+    id_type, id_type_error = validate_government_id_type(
+        data.get("government_id_type")
+    )
+    if id_type_error:
+        errors.append({"field": "government_id_type", "message": id_type_error})
+    else:
+        cleaned["government_id_type"] = id_type
+        check(
+            "government_id",
+            validate_government_id(data.get("government_id"), id_type),
+        )
     check("contact_number", validate_contact_number(data.get("contact_number")))
     check("household_size", validate_household_size(data.get("household_size")))
 

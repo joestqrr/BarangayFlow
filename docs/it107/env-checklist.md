@@ -138,7 +138,7 @@ is already in `requirements.txt`.
 
 ```powershell
 cd backend
-python -m alembic current        # expect e5a1c7d20f93 (head)
+python -m alembic current        # expect f3a9c2b71d05 (head)
 python -m alembic upgrade head
 python -m seed
 ```

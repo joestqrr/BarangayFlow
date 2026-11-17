@@ -136,6 +136,9 @@ Future<void> _fillRegistration(WidgetTester tester) async {
 
   // Step 2 — details.
   await _pick(tester, 'Single');
+  // The kind decides the number's shape; PhilHealth keeps the established
+  // 2-9-1 sample the rest of this test asserts on.
+  await _pick(tester, 'PhilHealth ID', index: 1);
   await tester.enterText(find.byType(TextField).at(0), '12-345678901-2');
   await tester.enterText(find.byType(TextField).at(1), '5');
   await _next(tester);
@@ -186,6 +189,7 @@ void main() {
       civilStatusOptions: base.civilStatusOptions,
       purokOptions: base.purokOptions,
       nameExtensionOptions: base.nameExtensionOptions,
+      governmentIdTypes: base.governmentIdTypes,
     );
   }
 
@@ -334,6 +338,7 @@ void main() {
       expect(captured['family_name'], 'Santos');
       expect(captured['birthdate'], '1990-05-04');
       expect(captured['civil_status'], 'Single');
+      expect(captured['government_id_type'], 'philhealth');
       expect(captured['government_id'], '12-345678901-2');
       expect(captured['years_of_residency'], '5');
       expect(captured['street'], '12 Mabini St');
@@ -411,6 +416,7 @@ void main() {
       await tester.pump();
       await _next(tester);
       await _pick(tester, 'Single');
+      await _pick(tester, 'PhilHealth ID', index: 1);
       await tester.enterText(find.byType(TextField).at(0), '12-345678901-2');
       await tester.enterText(find.byType(TextField).at(1), '5');
       await _next(tester);

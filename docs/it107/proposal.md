@@ -34,9 +34,12 @@ shown only to its owner.
 
 ## Sensitive field to encrypt (protection 13)
 
-**Government ID Number.** Format `xx-xxxxxxxxx-x`. It is encrypted with
-AES-256-GCM and a random IV. The profile keeps only the ciphertext and the last
-four digits for display.
+**Government ID Number.** The kind is chosen first (PhilSys, UMID, PhilHealth,
+TIN, driver's licence, passport, senior citizen, PWD, other) and the number is
+then accepted in that issuer's printed shape — the 16-digit PhilSys card number
+as `0000-0000-0000-0000`, the PhilHealth 12-digit PIN as `00-000000000-0`, and
+so on. It is encrypted with AES-256-GCM and a random IV. The profile keeps only
+the ciphertext, the last four digits for display, and the non-sensitive kind.
 
 ## System fields
 
@@ -45,7 +48,8 @@ four digits for display.
 | Civil Status | dropdown | Required | One of Single, Married, Widowed, Separated. Server checks the list. | Please select a valid civil status. |
 | Purok / Zone | dropdown | Required | One of Purok 1–7. Server checks the list. | Please select a valid purok or zone. |
 | Years of Residency | number | Required | Whole number 0–99. | Years of residency must be a whole number from 0 to 99. |
-| Government ID Number | formatted number | Required | `xx-xxxxxxxxx-x`; encrypted at rest. | Government ID Number must follow the format xx-xxxxxxxxx-x. |
+| Government ID Type | dropdown | Required | One of the nine kinds the server publishes. | Choose the kind of government ID you will enter. |
+| Government ID Number | formatted number | Required | The selected kind's printed shape; encrypted at rest. | *(kind)* Number must look like *(that kind's mask)*. |
 | Contact Number | formatted number | Required | 11 digits, starts with 09. | Contact number must be 11 digits and start with 09. |
 | Household Size | number | Optional | Whole number 1–20 if filled. | Household size must be a whole number from 1 to 20. |
 

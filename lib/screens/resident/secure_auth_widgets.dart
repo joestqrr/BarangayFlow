@@ -7,6 +7,68 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/recaptcha.dart';
 
+/// Hyphenates a numeric government ID as it is typed, in the groups the
+/// issuer prints: `[4, 4, 4, 4]` turns `1234567890123456` into
+/// `1234-5678-9012-3456`.
+///
+/// Every edit is rebuilt from the digits alone, so pasted numbers and a
+/// backspace over a hyphen both land on the same well-formed string. The
+/// caret goes to the end: these numbers are short and typed left to right,
+/// and chasing a mid-string caret through re-grouping is worse than the jump.
+class GroupedIdFormatter extends TextInputFormatter {
+  GroupedIdFormatter(this.groups) : assert(groups.isNotEmpty);
+
+  final List<int> groups;
+
+  int get _length => groups.fold(0, (sum, group) => sum + group);
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final capped =
+        digits.length > _length ? digits.substring(0, _length) : digits;
+    final buffer = StringBuffer();
+    var index = 0;
+    for (var group = 0; group < groups.length && index < capped.length; group++) {
+      if (group > 0) buffer.write('-');
+      final end = index + groups[group] > capped.length
+          ? capped.length
+          : index + groups[group];
+      buffer.write(capped.substring(index, end));
+      index = end;
+    }
+    final text = buffer.toString();
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
+/// Uppercases as the resident types — LTO and passport numbers are printed in
+/// capitals, and a lowercase letter is otherwise the only difference between
+/// an accepted and a rejected card.
+class UpperCaseTextFormatter extends TextInputFormatter {
+  const UpperCaseTextFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text.toUpperCase();
+    if (text == newValue.text) return newValue;
+    return newValue.copyWith(
+      text: text,
+      selection: newValue.selection,
+      composing: TextRange.empty,
+    );
+  }
+}
+
 /// Label + input, with the label above the box (handout 3.3) and the error
 /// directly under that field.
 class AuthField extends StatelessWidget {

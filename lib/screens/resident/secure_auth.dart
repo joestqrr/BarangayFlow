@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../api/api_client.dart';
 import '../../api/auth_session.dart';
@@ -571,6 +572,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
 
   String? _nameExtension;
   String? _civilStatus;
+  String? _governmentIdType;
   String? _purok;
   bool _consent = false;
   bool _busy = false;
@@ -752,6 +754,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       'civil_status': _civilStatus,
       'purok': _purok,
       'years_of_residency': yearsOfResidency.text.trim(),
+      'government_id_type': _governmentIdType,
       'government_id': governmentId.text.trim(),
       'contact_number': normalizedContact,
       'household_size': householdSize.text.trim(),
@@ -857,6 +860,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   };
   static const Set<String> _detailFields = {
     'civil_status',
+    'government_id_type',
     'government_id',
     'years_of_residency',
     'household_size',
@@ -884,6 +888,26 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
 
   bool _isPlaceField(String field) =>
       field == 'municipality' || field == 'province' || field == 'country';
+
+  GovernmentIdType? get _govIdType =>
+      widget.config.governmentIdType(_governmentIdType);
+
+  /// Changing the ID kind changes the number's shape. A value that still fits
+  /// the new shape (for example between two LGU-issued IDs) is kept; anything
+  /// else is cleared, because leaving a rejected number in the box would look
+  /// like the app lost the answer.
+  void _selectGovernmentIdType(GovernmentIdType? type) {
+    if (type == null) return;
+    final current = governmentId.text.trim();
+    setState(() {
+      _governmentIdType = type.key;
+      _fieldErrors.remove('government_id_type');
+      if (current.isNotEmpty && !type.regExp.hasMatch(current)) {
+        governmentId.clear();
+        _fieldErrors.remove('government_id');
+      }
+    });
+  }
 
   String get _barangayNameValue {
     for (final barangay in _openBarangays) {
@@ -995,11 +1019,18 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         if (_civilStatus == null) {
           errors['civil_status'] = 'Please select a valid civil status.';
         }
-        required('government_id', governmentId, 'Government ID Number');
-        if (governmentId.text.trim().isNotEmpty &&
-            !matches(governmentId, RegExp(r'^\d{2}-\d{9}-\d$'))) {
-          errors['government_id'] =
-              'Government ID Number must follow the format xx-xxxxxxxxx-x.';
+        final idType = _govIdType;
+        if (idType == null) {
+          errors['government_id_type'] =
+              'Choose the kind of government ID you will enter.';
+        } else {
+          final id = governmentId.text.trim();
+          if (id.isEmpty) {
+            errors['government_id'] = '${idType.numberLabel} is required.';
+          } else if (!idType.regExp.hasMatch(id)) {
+            errors['government_id'] =
+                '${idType.numberLabel} must look like ${idType.hint}.';
+          }
         }
         required('years_of_residency', yearsOfResidency, 'Years of Residency');
       case 2:
@@ -1237,6 +1268,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   }
 
   List<Widget> _detailsStep() {
+    final idType = _govIdType;
     return [
       AuthDropdown(
         label: 'Civil Status',
@@ -1246,13 +1278,50 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         onChanged: (value) => setState(() => _civilStatus = value),
         errorText: _err('civil_status'),
       ),
-      AuthField(
-        controller: governmentId,
-        label: 'Government ID Number',
-        hint: 'xx-xxxxxxxxx-x',
+      // The kind comes first: it decides what the number looks like, and a
+      // resident holding only a senior citizen ID should not be shown a
+      // 16-digit pattern that rejects their card.
+      AuthDropdown(
+        label: 'Government ID Type',
+        hint: 'Select the ID you will show',
+        value: idType?.label,
+        options: [
+          for (final type in widget.config.governmentIdTypes) type.label,
+        ],
         required: true,
-        errorText: _err('government_id'),
+        onChanged: (label) {
+          for (final type in widget.config.governmentIdTypes) {
+            if (type.label == label) {
+              _selectGovernmentIdType(type);
+              return;
+            }
+          }
+        },
+        errorText: _err('government_id_type'),
       ),
+      if (idType != null)
+        AuthField(
+          controller: governmentId,
+          label: idType.numberLabel,
+          hint: idType.hint,
+          required: true,
+          helperText: idType.note,
+          keyboardType:
+              idType.isNumeric ? TextInputType.number : TextInputType.text,
+          inputFormatters: idType.isNumeric
+              ? [
+                  FilteringTextInputFormatter.digitsOnly,
+                  GroupedIdFormatter(idType.groups),
+                ]
+              : [
+                  FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- ]')),
+                  if (idType.uppercase) const UpperCaseTextFormatter(),
+                  LengthLimitingTextInputFormatter(30),
+                ],
+          errorText: _err('government_id'),
+        )
+      else
+        _note('Pick the kind of ID first — the number format follows it.'),
       _note('Stored encrypted. Only you can see it.'),
       AuthField(
         controller: yearsOfResidency,
@@ -1412,9 +1481,15 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         ('Civil status', _civilStatus ?? ''),
         (
           'Government ID',
-          govDigits.length >= 4
-              ? '•••• ${govDigits.substring(govDigits.length - 4)}'
-              : govId,
+          _govIdType == null
+              ? govId
+              : [
+                  _govIdType!.label,
+                  if (govDigits.length >= 4)
+                    '•••• ${govDigits.substring(govDigits.length - 4)}'
+                  else if (govId.isNotEmpty)
+                    govId,
+                ].join(' · '),
         ),
         ('Years of residency', yearsOfResidency.text.trim()),
         ('Household size', householdSize.text.trim()),

@@ -20,7 +20,7 @@ CREATE TABLE alembic_version (
 	version_num VARCHAR(32) NOT NULL, 
 	CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
-INSERT INTO "alembic_version" VALUES('e5a1c7d20f93');
+INSERT INTO "alembic_version" VALUES('f3a9c2b71d05');
 CREATE TABLE "audit_logs" (
 	id INTEGER NOT NULL, 
 	actor_user_id INTEGER, 
@@ -339,13 +339,13 @@ CREATE TABLE resident_profiles (
 	address TEXT NOT NULL, 
 	contact_number VARCHAR(50), 
 	created_at DATETIME NOT NULL, 
-	updated_at DATETIME NOT NULL, birthdate DATE, purok VARCHAR(120), street VARCHAR(50), barangay_name VARCHAR(50), municipality VARCHAR(50), province VARCHAR(50), country VARCHAR(50), zip_code VARCHAR(4), civil_status VARCHAR(20), purok_zone VARCHAR(20), years_of_residency INTEGER, household_size INTEGER, government_id_encrypted TEXT, government_id_last4 VARCHAR(4), 
+	updated_at DATETIME NOT NULL, birthdate DATE, purok VARCHAR(120), street VARCHAR(50), barangay_name VARCHAR(50), municipality VARCHAR(50), province VARCHAR(50), country VARCHAR(50), zip_code VARCHAR(4), civil_status VARCHAR(20), purok_zone VARCHAR(20), years_of_residency INTEGER, household_size INTEGER, government_id_encrypted TEXT, government_id_last4 VARCHAR(4), government_id_type VARCHAR(32), 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE, 
 	UNIQUE (user_id)
 );
-INSERT INTO "resident_profiles" VALUES(1,1,'Maria Santos','18 Sampaguita St., Poblacion 9','0917 123 4567','2026-11-16 13:29:53.249784','2026-11-16 13:29:53.249785',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
-INSERT INTO "resident_profiles" VALUES(2,4,'Lito Manalo','7 Mabini St., La Union','0918 222 3333','2026-11-16 13:29:54.374984','2026-11-16 13:29:54.374986',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "resident_profiles" VALUES(1,1,'Maria Santos','18 Sampaguita St., Poblacion 9','0917 123 4567','2026-11-16 13:29:53.249784','2026-11-16 13:29:53.249785',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+INSERT INTO "resident_profiles" VALUES(2,4,'Lito Manalo','7 Mabini St., La Union','0918 222 3333','2026-11-16 13:29:54.374984','2026-11-16 13:29:54.374986',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 CREATE TABLE roles (
 	id INTEGER NOT NULL, 
 	name VARCHAR(50) NOT NULL, 

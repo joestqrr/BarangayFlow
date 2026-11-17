@@ -19,6 +19,7 @@ the barangay.
 | Civil status | Personal information | Required by some barangay services and for the resident record. |
 | Purok / Zone | Personal information | Locates the resident inside the barangay. |
 | Years of residency | Personal information | Establishes residency eligibility. |
+| Government ID type | Personal information | Says which card the number belongs to, so identity can be checked at the desk. |
 | Government ID Number | **Sensitive personal information** | Verifies identity. Encrypted with AES-256-GCM; only the owner sees it. |
 | Contact number | Personal information | Lets the office text the resident when a document is ready. |
 | Household size | Personal information | Supports indigency and household-based services. |

@@ -26,7 +26,10 @@ no longer reachable from `ResidentRoot`.
   optional fields show red `optional`; each server error is under its own
   field.
 - **F1/S3:** the full core field set plus Civil Status, Purok / Zone, Years of
-  Residency, Government ID Number, Contact Number and Household Size. The
+  Residency, Government ID Type and Government ID Number, Contact Number and
+  Household Size. The ID number's label, mask and auto-hyphenation come from
+  the type, and the type catalogue is served by `/api/secure/config` (see
+  `design-decisions.md` §18). The
   fields are grouped into six short steps (see `design-decisions.md` §17); the
   server is still the authority, and the client checks only what it can check
   locally before letting the resident move on.
