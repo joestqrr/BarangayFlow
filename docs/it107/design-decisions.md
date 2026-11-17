@@ -112,14 +112,15 @@ secret key on every log-in and Forgot request. A phone build shows a clear
 fallback rather than sending a fake token, because the demo surface is the
 browser.
 
-The frame is **not** a fixed height. Google answers with a 78px checkbox most
-of the time, but escalates to a ~520px image challenge when it distrusts the
-traffic. A fixed frame clipped that challenge behind scrollbars and made it
-almost unusable (a real defect found during the browser run). The page now
-measures its own height and posts
-`{type: 'barangayflow-recaptcha-resize', height}` to the parent, which resizes
-the `HtmlElementView`. The widget also posts an empty token on expiry so the
-form cannot submit a stale one.
+The frame is **not** squeezed into the form. Google answers with a 78px
+checkbox most of the time, but escalates to a ~520px image challenge when it
+distrusts the traffic. An inline 82px frame clipped that challenge behind
+scrollbars (a real defect found during the browser run), and measuring the
+iframe's height from the parent is a cross-origin workaround that is easy to
+break with a cached bundle. The CAPTCHA therefore opens in a fixed-size
+dialog: one "Verify" button in the form, Google's widget at full size inside
+the dialog, the token posted back on success, and an empty token on expiry so
+a stale answer can never be submitted.
 
 
 ## 12. Why `id_number` is not the literal database primary key

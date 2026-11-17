@@ -476,17 +476,18 @@ def test_captcha_page_is_embeddable_and_keeps_no_frame_deny(client):
     assert other.headers.get("x-frame-options") == "DENY"
 
 
-def test_captcha_page_reports_its_height_to_the_parent(client, monkeypatch):
-    """An image challenge is ~520px tall; a fixed 82px iframe clipped it.
-    The page must post its measured height so the Flutter box can grow."""
+def test_captcha_page_wires_callbacks_and_clears_expired_tokens(client, monkeypatch):
+    """The widget is opened in a fixed-size dialog, so it must post the token,
+    post an empty token on expiry, and keep the server-checked callbacks."""
     monkeypatch.setenv("RECAPTCHA_ENABLED", "1")
     monkeypatch.setenv("RECAPTCHA_SITE_KEY", "test-site-key")
     page = client.get("/api/secure/captcha")
     assert page.status_code == 200
     body = page.text
-    assert "barangayflow-recaptcha-resize" in body
     assert 'data-size="normal"' in body
-    assert "setInterval(reportHeight" in body
+    assert 'data-callback="barangayflowCaptcha"' in body
+    assert 'data-expired-callback="barangayflowExpired"' in body
+    assert "barangayflow-recaptcha-error" in body
     assert "test-site-key" in body
 
 

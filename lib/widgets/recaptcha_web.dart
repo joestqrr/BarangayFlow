@@ -4,19 +4,24 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
-/// Google reCAPTCHA v2 checkbox.
+/// Google reCAPTCHA v2 widget.
 ///
-/// The checkbox itself is Google's script on a small page served by the API
-/// (`/api/secure/captcha`). It posts `{type, token}` to the parent frame, and
-/// this widget forwards the token to the form. The secret key never reaches
-/// the browser.
+/// The widget itself is Google's script on a small page served by the API
+/// (`/api/secure/captcha`). It posts the token to this frame, and an empty
+/// token when it expires, so the form can never submit a stale answer. The
+/// secret key never reaches the browser.
+///
+/// This box is deliberately given a fixed, generous height by its parent (the
+/// CAPTCHA dialog). Google answers with a 78px checkbox most of the time but
+/// escalates to a ~520px image grid when it distrusts the traffic; giving it
+/// one size that fits both avoids the clipped, scrollbar-ridden widget.
 class RecaptchaBox extends StatefulWidget {
   const RecaptchaBox({
     super.key,
     required this.siteKey,
     required this.baseUrl,
     required this.onToken,
-    this.height = 82,
+    this.height = 540,
   });
 
   final String siteKey;
@@ -31,7 +36,6 @@ class RecaptchaBox extends StatefulWidget {
 class _RecaptchaBoxState extends State<RecaptchaBox> {
   String? _viewType;
   web.EventListener? _listener;
-  late double _height = widget.height;
 
   @override
   void initState() {
@@ -61,19 +65,6 @@ class _RecaptchaBoxState extends State<RecaptchaBox> {
         widget.onToken(token is String && token.isNotEmpty ? token : null);
         return;
       }
-      if (type == 'barangayflow-recaptcha-resize') {
-        // Google swaps the 78px checkbox for a ~520px image challenge. The
-        // page reports the real height so the challenge is never clipped
-        // behind scrollbars.
-        final reported = data['height'];
-        if (reported is num) {
-          final next = reported.toDouble().clamp(78.0, 620.0);
-          if ((next - _height).abs() > 2 && mounted) {
-            setState(() => _height = next);
-          }
-        }
-        return;
-      }
       if (type == 'barangayflow-recaptcha-error') {
         widget.onToken(null);
       }
@@ -92,7 +83,7 @@ class _RecaptchaBoxState extends State<RecaptchaBox> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: _height,
+      height: widget.height,
       width: double.infinity,
       child: _viewType == null
           ? const SizedBox.shrink()

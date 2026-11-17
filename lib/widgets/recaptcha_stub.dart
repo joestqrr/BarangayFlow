@@ -9,7 +9,7 @@ class RecaptchaBox extends StatelessWidget {
     required this.siteKey,
     required this.baseUrl,
     required this.onToken,
-    this.height = 82,
+    this.height = 540,
   });
 
   final String siteKey;

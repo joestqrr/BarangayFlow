@@ -319,6 +319,136 @@ class CaptchaSection extends StatefulWidget {
 
 class _CaptchaSectionState extends State<CaptchaSection> {
   bool _checked = false;
+  bool _verified = false;
+  bool _opening = false;
+
+  /// Google's widget grows from a 78px checkbox to a ~520px image grid. Rather
+  /// than let that happen inside the sign-in column (where it was clipped),
+  /// the challenge is solved in a fixed-size dialog: it always has room, and
+  /// the form layout never jumps.
+  Future<void> _openChallenge() async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    String? token;
+    try {
+      token = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          final maxHeight = MediaQuery.of(dialogContext).size.height - 140;
+          return Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Confirm you are not a robot',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'The check is run by Google. Your answer is verified on '
+                      'the server.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.of(dialogContext).muted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: SizedBox(
+                          height: maxHeight.clamp(320.0, 560.0),
+                          child: RecaptchaBox(
+                            siteKey: widget.config.recaptchaSiteKey,
+                            baseUrl: widget.baseUrl,
+                            onToken: (value) {
+                              if (value != null && value.isNotEmpty) {
+                                Navigator.of(dialogContext).pop(value);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+    if (!mounted) return;
+    if (token != null && token.isNotEmpty) {
+      setState(() => _verified = true);
+      widget.onToken(token);
+    }
+  }
+
+  void _reset() {
+    setState(() => _verified = false);
+    widget.onToken(null);
+  }
+
+  Widget _realCaptcha(BuildContext context) {
+    final c = AppColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: widget.errorText == null ? c.border : c.red,
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      child: Row(
+        children: [
+          Icon(
+            _verified ? Icons.verified_user : Icons.smart_toy_outlined,
+            size: 20,
+            color: _verified ? c.green : c.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _verified
+                  ? 'Verified — you are not a robot.'
+                  : "I'm not a robot",
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (_verified)
+            TextButton(onPressed: _reset, child: const Text('Reset'))
+          else
+            FilledButton(
+              onPressed: _opening ? null : _openChallenge,
+              child: Text(_opening ? 'Opening…' : 'Verify'),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -332,11 +462,7 @@ class _CaptchaSectionState extends State<CaptchaSection> {
           const FieldLabel(label: 'CAPTCHA', required: true),
           const SizedBox(height: 7),
           if (widget.config.recaptchaEnabled)
-            RecaptchaBox(
-              siteKey: widget.config.recaptchaSiteKey,
-              baseUrl: widget.baseUrl,
-              onToken: widget.onToken,
-            )
+            _realCaptcha(context)
           else
             Container(
               decoration: BoxDecoration(

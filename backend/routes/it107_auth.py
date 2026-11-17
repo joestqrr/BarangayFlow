@@ -315,26 +315,8 @@ def captcha_page():
            data-error-callback="barangayflowError"></div>
     </div>
     <script>
-      var lastHeight = 0;
-
-      // The checkbox is 78px tall, but an image challenge is roughly 520px.
-      // The iframe is sized by the Flutter parent, so tell it the real height
-      // instead of letting the challenge be squashed behind scrollbars.
-      function reportHeight() {{
-        var wrap = document.getElementById('wrap');
-        var height = Math.ceil(Math.max(
-          document.body.scrollHeight,
-          document.documentElement.scrollHeight,
-          wrap ? wrap.getBoundingClientRect().height : 0
-        ));
-        if (height === lastHeight) return;
-        lastHeight = height;
-        if (window.parent !== window) {{
-          window.parent.postMessage(
-            {{ type: 'barangayflow-recaptcha-resize', height: height }}, '*');
-        }}
-      }}
-
+      // The host app opens this page in a fixed-size dialog tall enough for an
+      // image challenge, so the page never reports or negotiates its height.
       function send(type, token) {{
         if (window.parent !== window) {{
           window.parent.postMessage({{ type: type, token: token }}, '*');
@@ -343,10 +325,6 @@ def captcha_page():
 
       function barangayflowCaptcha(token) {{
         send('barangayflow-recaptcha', token);
-        reportHeight();
-        // The challenge collapses back to the checkbox after success.
-        setTimeout(reportHeight, 60);
-        setTimeout(reportHeight, 400);
         if (window.parent === window) {{
           // Mobile WebView fallback: the host intercepts this URL.
           window.location.href =
@@ -354,21 +332,14 @@ def captcha_page():
         }}
       }}
 
+      // Expired tokens are cleared so a stale answer can never be submitted.
       function barangayflowExpired() {{
         send('barangayflow-recaptcha', '');
-        reportHeight();
       }}
 
       function barangayflowError() {{
         send('barangayflow-recaptcha-error', '');
       }}
-
-      // Poll while the widget changes size: the challenge iframe, the image
-      // grid and the error message all appear without firing one event.
-      setInterval(reportHeight, 300);
-      window.addEventListener('load', reportHeight);
-      window.addEventListener('resize', reportHeight);
-      reportHeight();
     </script>
   </body>
 </html>"""
