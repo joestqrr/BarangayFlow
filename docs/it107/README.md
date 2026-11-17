@@ -40,8 +40,8 @@ python -m alembic upgrade head
 python -m seed
 uvicorn app:app --host 0.0.0.0 --port 5000
 
-# Flutter web (the demo surface)
-flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000
+# Flutter web (the demo surface) — no flags needed on localhost
+flutter run -d chrome
 
 # Monitoring script
 cd backend

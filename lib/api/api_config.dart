@@ -33,7 +33,20 @@ String _override = '';
 
 /// The address requests actually use: the saved override when present,
 /// otherwise the compile-time [apiBaseUrl].
-String get resolvedApiBaseUrl => _override.isEmpty ? apiBaseUrl : _override;
+///
+/// One runtime exception: a web build served from `localhost` or `127.0.0.1`
+/// without an explicit `API_BASE_URL` always talks to the local API. That
+/// makes `flutter run -d chrome` and a plain `flutter build web` behave the
+/// same on a developer machine, while a real deployment (any other host) still
+/// uses the staging URL or the compile-time override.
+String get resolvedApiBaseUrl {
+  if (_override.isNotEmpty) return _override;
+  if (_fromDefine.isEmpty && kIsWeb) {
+    final host = Uri.base.host;
+    if (host == 'localhost' || host == '127.0.0.1') return _localUrl;
+  }
+  return apiBaseUrl;
+}
 
 /// True once a custom server has been saved on this device.
 bool get hasServerOverride => _override.isNotEmpty;

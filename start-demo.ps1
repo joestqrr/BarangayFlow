@@ -49,12 +49,21 @@ if (-not (Test-Path (Join-Path $backend ".env"))) {
 if ($Rebuild -or -not (Test-Path (Join-Path $root "build\web\index.html"))) {
     Write-Host "building the Flutter web app ..."
     Push-Location $root
+    # `flutter build web` writes its wasm dry-run note to stderr; with
+    # ErrorActionPreference=Stop PowerShell would treat that note as a fatal
+    # error even though the build succeeded.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
-        flutter build web --release --dart-define=API_BASE_URL=http://localhost:5000
-        if ($LASTEXITCODE -ne 0) { throw "flutter build web failed" }
+        # No --dart-define needed: a web build served from localhost resolves
+        # the API to http://localhost:5000 at runtime (lib/api/api_config.dart).
+        flutter build web --release
+        $exit = $LASTEXITCODE
     } finally {
+        $ErrorActionPreference = $previous
         Pop-Location
     }
+    if ($exit -ne 0) { throw "flutter build web failed (exit $exit)" }
 }
 
 if (-not (Get-PortOwner 5000)) {
