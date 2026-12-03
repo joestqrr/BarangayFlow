@@ -60,3 +60,7 @@ backend/instance/
 backend/uploads/
 backend/*.db
 backend/logs/
+
+# Local AI tool state (keep out of the repository)
+.commandcode/
+.workbuddy-ai/
