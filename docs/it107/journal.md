@@ -45,9 +45,9 @@ which proved the validation lived on the server.
 ## Week 3 — OTP, log-in and lockout
 
 **What I built:** Six-digit hashed OTPs with purpose, expiry, attempts and
-resend limits; the two-step log-in; the 18/36/72-second lockout tiers; IP
-blocking; alert emails; the reCAPTCHA check; and the Flutter OTP and login
-screens.
+resend limits; the two-step log-in; the progressive lockout at the 3rd, 6th and
+9th failure with 18/36/72-second tiers; IP blocking; alert emails; the reCAPTCHA
+check; and the Flutter OTP and login screens.
 
 **Where I got stuck:** The app created a session immediately after the password.
 The handout says no session may exist before the OTP.

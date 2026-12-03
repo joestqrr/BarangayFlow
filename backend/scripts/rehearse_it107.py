@@ -80,6 +80,29 @@ def main() -> int:
         if health.status_code != 200:
             return 1
 
+        # reCAPTCHA v2 is a picture challenge a human has to solve, so this
+        # script cannot produce a valid token. Without this check the run
+        # failed later at registration with "Please complete the CAPTCHA",
+        # which reads like a product bug instead of the environment problem it
+        # is. Stop here and say what to do.
+        reachable = client.get("/api/secure/config")
+        enabled = bool(
+            body(reachable).get("data", {}).get("recaptcha_enabled")
+        )
+        if enabled:
+            print(
+                "FAIL  reCAPTCHA is enabled on this server, so the rehearsal "
+                "cannot register a test account.\n"
+                "      A token has to come from a browser, and no script can "
+                "solve the picture challenge.\n"
+                "      Start the API with RECAPTCHA_ENABLED=0 for the rehearsal:\n"
+                "        set RECAPTCHA_ENABLED=0 && python -m uvicorn app:app "
+                "--port 5055\n"
+                "      The product still enforces it when the flag is on; only "
+                "this script needs it off."
+            )
+            return 2
+
         config = client.get("/api/secure/config")
         check("secure config is served", config.status_code == 200)
         questions = config.json()["data"]["auth_questions"]
@@ -170,7 +193,8 @@ def main() -> int:
         check("login OTP creates a session", login_done.status_code == 200)
 
         # Account lockout: use the seeded staff account so this run can keep
-        # using the freshly registered resident.
+        # using the freshly registered resident. Section 8.3 trips tier 1 on
+        # the third consecutive failure.
         for _ in range(3):
             client.post(
                 "/api/secure/login",

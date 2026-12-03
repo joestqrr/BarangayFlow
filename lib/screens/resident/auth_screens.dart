@@ -13,7 +13,6 @@ import '../../theme/app_tokens.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
-import '../../widgets/server_address.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.session});
@@ -147,7 +146,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     color: c.primary)),
           ),
         ),
-        const ServerAddressLink(),
       ],
     );
   }

@@ -10,12 +10,13 @@
 | Max username length | `16 + (D2 mod 5)` | **18** |
 | Min password length | `8 + (D2 mod 4)` | **10** |
 | Max length of each name field | `20 + D2` | **22** |
-| Failed log-ins before “Forgot Password?” appears | `2 + (D1 mod 2)` | **3** |
-| Lockout tier 1 | `15 + D1` | **18 seconds** |
-| Lockout tier 2 | `30 + (2 × D1)` | **36 seconds** |
-| Lockout tier 3 | `60 + (4 × D1)` | **72 seconds** |
+| Failed log-ins before tier 1 | — (handout 8.3) | **3** |
+| Lockout tier 1 (3rd failure) | `15 + D1` | **18 seconds** |
+| Lockout tier 2 (6th failure) | `30 + (2 × D1)` | **36 seconds** |
+| Lockout tier 3 (9th failure) | `60 + (4 × D1)` | **72 seconds** |
+| Past tier 3 (10th+) | — | **72 seconds again** |
 | OTP expiry | `3 + (D2 mod 3)` | **5 minutes** |
-| Idle session timeout | `5 + (D1 mod 5)` | **8 minutes** |
+| Idle session timeout | — | **10 seconds** (demo) |
 | IP block threshold (10 minutes, any account) | `8 + D2` | **10 failures** |
 | Auth question A | `Q[(D2 mod 8) + 1]` | **Q3** — Who was your favorite teacher in high school? |
 | Auth question B | `Q[((D2 + 3) mod 8) + 1]` | **Q6** — What was the first song you learned by heart? |

@@ -77,6 +77,34 @@ class VerificationPolicy {
       );
 }
 
+/// The ID the resident already supplied during registration.
+///
+/// The identity check still needs a photo, but the type and last four digits
+/// are carried over so the form does not look like it lost them.
+class RegisteredId {
+  const RegisteredId({
+    required this.type,
+    required this.typeKey,
+    required this.last4,
+    required this.acceptedType,
+  });
+
+  final String type;
+  final String? typeKey;
+  final String? last4;
+
+  /// The matching entry in `policy.acceptedIdTypes`, when the policy accepts
+  /// the same card the resident registered with.
+  final String? acceptedType;
+
+  factory RegisteredId.fromJson(Map<String, dynamic> json) => RegisteredId(
+        type: (json['type'] as String?) ?? '',
+        typeKey: json['type_key'] as String?,
+        last4: json['last4'] as String?,
+        acceptedType: json['accepted_type'] as String?,
+      );
+}
+
 /// `GET /api/verification/me`.
 class VerificationSummary {
   const VerificationSummary({
@@ -91,6 +119,7 @@ class VerificationSummary {
     required this.slots,
     required this.filled,
     required this.policy,
+    this.registeredId,
     this.warnings = const [],
   });
 
@@ -113,6 +142,7 @@ class VerificationSummary {
   /// Slot key → whether evidence exists for it (staff-safe: no file names).
   final Map<String, bool> filled;
   final VerificationPolicy policy;
+  final RegisteredId? registeredId;
   final List<String> warnings;
 
   bool get needsSubmission => nextAction == 'submit';
@@ -138,6 +168,10 @@ class VerificationSummary {
           .toList(),
       filled: ((json['filled'] as Map?) ?? const {})
           .map((k, v) => MapEntry('$k', v == true)),
+      registeredId: json['registered_id'] is Map
+          ? RegisteredId.fromJson(
+              Map<String, dynamic>.from(json['registered_id'] as Map))
+          : null,
       policy: rawPolicy is Map
           ? VerificationPolicy.fromJson(Map<String, dynamic>.from(rawPolicy))
           : const VerificationPolicy(

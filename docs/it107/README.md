@@ -59,7 +59,9 @@ flutter test
 | `IT107_ENFORCE` | `1` for the demo; `0` only for the original legacy test suite |
 | `FIELD_ENCRYPTION_KEY` | 32 random bytes, base64, for AES-256-GCM |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_FROM` | OTP and alert email |
-| `MAIL_DEV_MODE` | `1` writes messages to `backend/logs/mail.log` |
+| `MAIL_DEV_MODE` | `1` writes messages to `backend/logs/mail.log` and sends nothing |
+| `MAIL_LOG_COPY` | `1` keeps a copy of every message in `mail.log`, even when SMTP delivers it |
+| `MAIL_FALLBACK_ON_FAILURE` | outside production, `1` continues the OTP flow when SMTP fails (code is in the log) |
 | `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` | reCAPTCHA v2; the secret stays on the server |
 | `DEMO_ALERT_INBOX` | optional fallback inbox for seeded demo accounts |
 
@@ -70,8 +72,8 @@ only placeholders.
 
 | Check | Result |
 |---|---|
-| Backend tests | **187 passed** |
-| Flutter tests | **209 passed** |
+| Backend tests | **230 passed** |
+| Flutter tests | **236 passed** |
 | `flutter analyze` | 0 errors, 0 warnings, 10 pre-existing info lints |
 | `flutter build web --release` | succeeded |
 | Alembic upgrade → downgrade → upgrade | clean on SQLite **and PostgreSQL 18.6** |

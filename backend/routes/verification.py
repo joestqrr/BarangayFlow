@@ -192,9 +192,13 @@ async def _submit(
 
     errors: dict = {}
     id_type = (form.get("id_type") or "").strip() or None
-    accepted = {name.casefold() for name in policy.get("accepted_id_types") or []}
-    if id_type and id_type.casefold() not in accepted:
-        errors["id_type"] = "Choose one of the accepted ID types."
+    accepted = list(policy.get("accepted_id_types") or [])
+    if id_type:
+        matched = verification.match_id_type(id_type, accepted)
+        if matched is None:
+            errors["id_type"] = "Choose one of the accepted ID types."
+        else:
+            id_type = matched
     if slots and not id_type:
         errors["id_type"] = "Tell us which ID you are submitting."
 

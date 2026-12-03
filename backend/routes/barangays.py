@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Barangay
 from routes.document_types import published_catalog
+from services.it107 import purok_count_for
 
 router = APIRouter(prefix="/api/barangays", tags=["barangays"])
 
@@ -23,12 +24,20 @@ PUBLIC_FIELDS = (
     "province",
     "psgc_code",
     "accepting_registrations",
+    "purok_count",
 )
 
 
 def public_json(barangay: Barangay) -> dict:
-    data = {field: getattr(barangay, field) for field in PUBLIC_FIELDS}
+    data = {
+        field: getattr(barangay, field)
+        for field in PUBLIC_FIELDS
+        if field != "purok_count"
+    }
     data["accepting_registrations"] = bool(barangay.accepting_registrations)
+    # The signup form builds its Purok list from this: La Union has 12, Bay-ang
+    # has 8, and so on. It is public directory information, not policy.
+    data["purok_count"] = purok_count_for(barangay.psgc_code)
     return data
 
 

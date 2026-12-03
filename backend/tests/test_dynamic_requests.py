@@ -353,6 +353,19 @@ def test_attachments_are_validated_against_the_snapshot(client, db, tmp_path):
         assert fulfilled["valid_id"]["attachment_id"] == body["id"]
         assert fulfilled["proof_of_residency"]["fulfilled"] is False
 
+        # Flutter's http client sends every part as application/octet-stream.
+        # The server must sniff the bytes, not trust the header, or the app's
+        # attachments are silently rejected while still showing as "Attach".
+        octet = client.post(
+            f"/api/requests/{rid}/attachments",
+            headers=ana,
+            files={"file": ("proof.png", _png(), "application/octet-stream")},
+            data={"requirement_key": "proof_of_residency"},
+        )
+        assert octet.status_code == 201, octet.json()
+        assert octet.json()["data"]["mime_type"] == "image/png"
+        assert octet.json()["data"]["requirement_key"] == "proof_of_residency"
+
         # Now staff can start the review.
         moved = client.patch(
             f"/api/requests/{rid}/status",

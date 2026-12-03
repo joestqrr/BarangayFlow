@@ -44,6 +44,7 @@ from models import (
     VERIFICATION_VERIFIED,
     DocumentType,
 )
+from services.it107 import GOV_ID_TYPES
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +80,26 @@ POLICY_KEYS = frozenset(
     }
 )
 
-DEFAULT_ID_TYPES = ("PhilID", "Driver's License", "Postal ID", "Barangay ID")
+#: The kinds of ID a resident can already choose at registration, in the same
+#: order and wording. One vocabulary across both screens means the identity
+#: check never offers a shorter list than the form the account came from.
+DEFAULT_ID_TYPES = tuple(spec["label"] for spec in GOV_ID_TYPES)
+
+#: The list seeded before the two screens were aligned. A policy that still has
+#: exactly this list (and nothing custom) is migrated to DEFAULT_ID_TYPES.
+LEGACY_DEFAULT_ID_TYPES = ("PhilID", "Driver's License", "Postal ID", "Barangay ID")
+
+#: Old client labels that mean a card in the current catalogue. Kept so a
+#: resident mid-flow with an older app is not refused after this change.
+ID_TYPE_ALIASES = {
+    "philid": ("philsys", "national id", "philid", "philippine identification"),
+    "philsys": ("philsys", "national id", "philid"),
+    "driver's license": ("driver",),
+    "drivers license": ("driver",),
+    "postal id": ("postal",),
+    "barangay id": ("barangay",),
+}
+
 MAX_ID_TYPES = 20
 MAX_ID_TYPE_LENGTH = 60
 MAX_RETENTION_DAYS = 3650
@@ -577,6 +597,79 @@ def policy_summary(policy) -> dict:
     }
 
 
+#: How a registration ID type maps onto the words a policy uses for the same
+#: card ("philsys" → "PhilID"). Used only to prefill the identity form.
+REGISTRATION_ID_TOKENS = {
+    "philsys": ("philid", "philsys", "philippine identification", "national id"),
+    "umid": ("umid", "sss", "gsis"),
+    "philhealth": ("philhealth",),
+    "tin": ("tin", "bir"),
+    "drivers_license": ("driver",),
+    "passport": ("passport",),
+    "senior_citizen": ("senior", "osca"),
+    "pwd": ("pwd", "disability"),
+    "other": ("other", "barangay"),
+}
+
+
+def match_id_type(raw, accepted) -> str | None:
+    """Return the accepted label that ``raw`` means, or None.
+
+    The dropdown now uses the registration catalogue, but an older app (or a
+    resident resubmitting) may still say ``PhilID``. Match those aliases onto
+    the configured label so the stored value is one consistent vocabulary.
+    """
+    if not raw:
+        return None
+    folded = str(raw).strip().casefold()
+    for candidate in accepted or []:
+        if str(candidate).casefold() == folded:
+            return candidate
+    tokens = ID_TYPE_ALIASES.get(folded)
+    if not tokens:
+        return None
+    for candidate in accepted or []:
+        folded_candidate = str(candidate).casefold()
+        if any(token in folded_candidate for token in tokens):
+            return candidate
+    return None
+
+
+def registered_id(user, policy) -> dict | None:
+    """The ID details the resident already gave at registration, if any.
+
+    Registration collects the kind and number (only the last four are kept in
+    the clear); the identity check still needs a photo, but asking the resident
+    to retype what the app already has makes the check look like it ignored
+    them.
+    """
+    profile = getattr(user, "resident_profile", None)
+    if profile is None:
+        return None
+    key = (getattr(profile, "government_id_type", None) or "").strip()
+    last4 = (getattr(profile, "government_id_last4", None) or "").strip() or None
+    if not key and not last4:
+        return None
+
+    from services.it107 import GOV_ID_BY_KEY
+
+    label = (GOV_ID_BY_KEY.get(key) or {}).get("label") or key
+    tokens = REGISTRATION_ID_TOKENS.get(key, ())
+    accepted_type = None
+    for candidate in policy.get("accepted_id_types") or []:
+        folded = str(candidate).casefold()
+        if any(token in folded for token in tokens):
+            accepted_type = candidate
+            break
+
+    return {
+        "type": label,
+        "type_key": key or None,
+        "last4": last4,
+        "accepted_type": accepted_type,
+    }
+
+
 def status_json(user, verification, policy) -> dict:
     """``GET /api/verification/me``. No paths, no HMAC, no evidence content."""
     status = reconciled_status(
@@ -603,6 +696,7 @@ def status_json(user, verification, policy) -> dict:
         "reviewed_at": _iso(getattr(verification, "reviewed_at", None)),
         "slots": evidence_slots(policy),
         "filled": _filled_slots(verification),
+        "registered_id": registered_id(user, policy),
         "policy": policy_summary(policy),
     }
 

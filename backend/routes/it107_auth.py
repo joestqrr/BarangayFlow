@@ -38,7 +38,9 @@ from services.it107 import (
     AUTH_QUESTIONS,
     CIVIL_STATUS_OPTIONS,
     GOV_ID_TYPES,
-    IDLE_TIMEOUT_MINUTES,
+    IDLE_TIMEOUT_SECONDS,
+    LOCKOUT_TIERS,
+    MAX_LOGIN_ATTEMPTS,
     MAX_NAME_LEN,
     MAX_PASSWORD_LEN,
     MAX_USERNAME_LEN,
@@ -48,6 +50,7 @@ from services.it107 import (
     OTP_EXPIRY_MINUTES,
     OTP_RESEND_COOLDOWN_SECONDS,
     PUROK_OPTIONS,
+    purok_options_for,
     validate_auth_answer,
     validate_password,
     validate_password_pair,
@@ -219,7 +222,7 @@ def _token_response(db: Session, user: User, request: Request, message: str) -> 
             "data": {
                 "token": token,
                 "csrf_token": csrf,
-                "idle_timeout_minutes": IDLE_TIMEOUT_MINUTES,
+                "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS,
                 "user": _user_payload(user, csrf),
             },
         }
@@ -245,7 +248,12 @@ def secure_config():
             "min_password": MIN_PASSWORD_LEN,
             "max_password": MAX_PASSWORD_LEN,
             "max_name": MAX_NAME_LEN,
-            "idle_timeout_minutes": IDLE_TIMEOUT_MINUTES,
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS,
+            "max_login_attempts": MAX_LOGIN_ATTEMPTS,
+            "lockout_tiers": [
+                {"failures": failures, "seconds": seconds}
+                for failures, seconds in LOCKOUT_TIERS
+            ],
             "otp_expiry_minutes": OTP_EXPIRY_MINUTES,
             "recaptcha_site_key": recaptcha_settings()["site_key"],
             "recaptcha_enabled": recaptcha_settings()["enabled"],
@@ -385,6 +393,21 @@ async def register(request: Request, db: Session = Depends(get_db)):
     if not it107_enforce():
         return _error("The secure registration flow is disabled.", 404)
     data = await _json_body(request)
+
+    # Section 7 / rubric F6: the CAPTCHA covers all three forms. A JavaScript
+    # check is worth nothing, so the token is verified here with the secret.
+    ok, captcha_error = verify_captcha(data.get("captcha_token"), client_ip(request))
+    if not ok:
+        log_event(
+            db,
+            "CAPTCHA_FAILED",
+            request=request,
+            username_typed=str(data.get("username") or "")[:255],
+            details="register",
+            commit=True,
+        )
+        return _error(captcha_error, 400)
+
     cleaned, errors = validate_registration(data)
     if errors:
         return _error(
@@ -418,6 +441,22 @@ async def register(request: Request, db: Session = Depends(get_db)):
     barangay, err = require_barangay(db, data.get("barangay_id"))
     if err:
         return _error(err[0], err[1])
+
+    # The purok list follows the chosen barangay: La Union accepts Purok 1–12,
+    # Bay-ang 1–8. Check the bound now that the tenant is known.
+    if cleaned.get("purok") not in purok_options_for(barangay.psgc_code):
+        return _error(
+            "Please fix the highlighted fields.",
+            422,
+            {
+                "errors": [
+                    {
+                        "field": "purok",
+                        "message": "Please select a valid purok or zone.",
+                    }
+                ]
+            },
+        )
 
     role = db.query(Role).filter_by(name="resident").first()
     if role is None:
@@ -602,7 +641,12 @@ async def login(request: Request, db: Session = Depends(get_db)):
             return _error(
                 f"Too many failed attempts. Try again in {retry_after(locked)} seconds.",
                 423,
-                {"retry_after": retry_after(locked)},
+                {
+                    "retry_after": retry_after(locked),
+                    "failed_attempts": user.failed_login_count,
+                    "max_attempts": MAX_LOGIN_ATTEMPTS,
+                    "lockout_tier": user.lockout_tier,
+                },
             )
 
     password_ok = verify_password(
@@ -610,7 +654,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
     )
     if user is None or not password_ok or not user.is_active:
         reason = "no_user" if user is None else ("inactive" if not user.is_active else "bad_password")
-        register_failure(
+        outcome = register_failure(
             db,
             user=user,
             username_typed=username,
@@ -626,7 +670,16 @@ async def login(request: Request, db: Session = Depends(get_db)):
             details=f"reason={reason}",
             commit=True,
         )
-        return _error("Invalid username or password.", 401)
+        # The counters let the log-in screen show progress toward the lockout
+        # ("Attempt 3 of 5") instead of a bare red line.
+        extra = {
+            "failed_attempts": outcome.get("failed_attempts"),
+            "max_attempts": outcome.get("max_attempts"),
+        }
+        if outcome.get("tier"):
+            extra["lockout_tier"] = outcome["tier"]
+            extra["retry_after"] = retry_after(outcome["locked_until"])
+        return _error("Invalid username or password.", 401, extra)
 
     if not user.email_verified:
         try:
@@ -689,8 +742,23 @@ async def forgot_start(request: Request, db: Session = Depends(get_db)):
         )
         return _error(captcha_error, 400)
 
-    # The same three seeded questions are returned whether or not the username
-    # exists, so this step cannot be used to enumerate accounts.
+    username = str(data.get("username") or "").strip()
+
+    # Demo behaviour: refuse an unknown username here instead of advancing to a
+    # questions step that would only fail on the answer. This is a deliberate
+    # trade-off — the step now doubles as a username oracle, so the CAPTCHA
+    # above and the per-IP rate limit are what bound enumeration attempts.
+    if _find_login_user(db, username) is None:
+        log_event(
+            db,
+            "LOGIN_FAILED",
+            request=request,
+            username_typed=username[:255],
+            details="forgot start: unknown username",
+            commit=True,
+        )
+        return _error("No account was found with that username.", 404)
+
     return {
         "success": True,
         "data": {
@@ -899,7 +967,7 @@ def session_state(
         "success": True,
         "data": {
             "csrf_token": row.csrf_token,
-            "idle_timeout_minutes": IDLE_TIMEOUT_MINUTES,
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS,
             "user": _user_payload(user, row.csrf_token),
         },
     }

@@ -24,8 +24,8 @@ class AuthSession extends ChangeNotifier {
   Map<String, dynamic>? _user;
   bool _loaded = false;
 
-  /// From the server's seeded idle timeout (8 minutes for this student).
-  int idleTimeoutMinutes = 8;
+  /// From the server's seeded idle timeout, in seconds.
+  int idleTimeoutSeconds = 10;
 
   String? get token => _token;
   String? get csrfToken => _csrfToken;
@@ -292,8 +292,8 @@ class AuthSession extends ChangeNotifier {
     final body = await authed().get('/api/secure/session');
     final data = Map<String, dynamic>.from(body['data'] as Map);
     _csrfToken = data['csrf_token'] as String?;
-    idleTimeoutMinutes =
-        (data['idle_timeout_minutes'] as num?)?.toInt() ?? idleTimeoutMinutes;
+    idleTimeoutSeconds =
+        (data['idle_timeout_seconds'] as num?)?.toInt() ?? idleTimeoutSeconds;
     final user = data['user'];
     if (user is Map) {
       _user = Map<String, dynamic>.from(user);
@@ -339,8 +339,8 @@ class AuthSession extends ChangeNotifier {
     final data = Map<String, dynamic>.from(body['data'] as Map);
     _token = data['token'] as String;
     _csrfToken = data['csrf_token'] as String?;
-    idleTimeoutMinutes =
-        (data['idle_timeout_minutes'] as num?)?.toInt() ?? idleTimeoutMinutes;
+    idleTimeoutSeconds =
+        (data['idle_timeout_seconds'] as num?)?.toInt() ?? idleTimeoutSeconds;
     _user = Map<String, dynamic>.from(data['user'] as Map);
     await _persist();
     notifyListeners();

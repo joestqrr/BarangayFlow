@@ -14,15 +14,21 @@ stored, logged or emailed.
 
 ## 2. What makes a password Weak, Medium or Strong
 
-- **Weak:** shorter than 10 characters, or fewer than three character classes.
-- **Medium:** at least 10 characters and three of lowercase, uppercase, digit
-  and symbol.
+- **Weak:** shorter than 10 characters, or missing any of the four character
+  classes (lowercase, uppercase, digit, symbol).
+- **Medium:** at least 10 characters and all four classes.
 - **Strong:** at least 12 characters and all four classes.
 
 Weak is refused by the server as well as the meter, so editing the Flutter
 client cannot submit one. I chose 10 as the floor because it is this student's
 seed (`8 + D2 mod 4`), and 12 for Strong because length is the cheapest defence
 against guessing.
+
+The server's refusal message has always named all four classes ("Add uppercase,
+lowercase, a number and a symbol"), but the rule used to accept three of them,
+so a password with no symbol passed while the message said a symbol was needed.
+Requiring all four makes the message true, and lets the form list the rules
+individually instead of showing only a strength label.
 
 ## 3. Why hash a security answer
 
@@ -45,9 +51,9 @@ denial-of-service tool.
 No. A hidden or disabled button is a client-side decoration; anyone can clear
 storage, re-enable the button or call the endpoint directly. What protects the
 page is the server: every protected route depends on a valid JWT whose `jti`
-still exists in `security_sessions`, is not revoked, and is inside the seeded
-8-minute idle timeout. Log-out revokes the row, so the old token is dead even
-if the browser keeps it.
+still exists in `security_sessions`, is not revoked, and is inside the idle
+timeout (10 seconds in the demo build). Log-out revokes the row, so the old
+token is dead even if the browser keeps it.
 
 ## 6. How a verified user reaches Change Password
 
@@ -169,17 +175,23 @@ inside ten minutes, and a successful log-in between midnight and 5 AM PHT. It
 writes a flag only once per pattern/target/day, so running it every 15 minutes
 is safe.
 
-## 16. Where the CAPTCHA is required, and where it is not
+## 16. Where the CAPTCHA is required
 
-The reCAPTCHA v2 checkbox is required on **log-in** and on the Forgot Password
-start step. Registration does not show one. Registration already cannot
-complete without a working e-mail address (the account stays unverified until
-the OTP is entered), it has a hidden honeypot field, and the account cannot
-sign in until the e-mail is verified. Adding a CAPTCHA there would not stop an
-attacker who can already read the mailbox, and it would slow down the one flow
-the demo shows most. Every token that is collected is verified on the server
-with the secret key; a failed check is logged as `CAPTCHA_FAILED` and never
-counts as a failed log-in.
+The reCAPTCHA v2 checkbox is required on **all three** forms the handout names:
+registration, log-in and the Forgot Password start step. Every token is posted
+to Google's `siteverify` endpoint from the server with the secret key, so a
+checkbox deleted with browser tools is refused — a JavaScript-only check would
+score zero.
+
+Registration also keeps its hidden honeypot field and its e-mail OTP. Those
+defences are still worth having: the CAPTCHA stops scripted form-filling, the
+honeypot catches bots that skip the visible widgets, and the OTP stops an
+account being activated with a mailbox the owner does not control. The three
+are layered rather than alternatives.
+
+A failed check is logged as `CAPTCHA_FAILED` and never counts as a failed
+log-in; counting it would let an attacker lock a real account without knowing
+the password.
 
 ## 17. Why registration is six short screens instead of one long form
 
@@ -212,7 +224,10 @@ the screen are now derived instead of typed:
   of text with an **Edit** link, which also appears automatically if the record
   is missing the city or is rejected by the server.
 - **Country** is fixed at `Philippines` and shown in that same line.
-- **Age** was a read-only input; it is now a one-line note under the birthdate.
+- **Age** stays a read-only input beside the birthdate, as the handout asks, so
+  the resident sees the derived value in the same place they will look for it
+  and cannot edit it. The server recalculates the age from the birthdate and
+  ignores any client value.
 
 Other deliberate choices:
 

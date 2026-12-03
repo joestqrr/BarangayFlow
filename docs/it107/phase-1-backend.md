@@ -15,12 +15,13 @@ Student number: **241-00032** → **D1 = 3**, **D2 = 2**.
 | Max username length | `16 + (D2 mod 5)` | **18** |
 | Min password length | `8 + (D2 mod 4)` | **10** |
 | Max length of each name field | `20 + D2` | **22** |
-| Failed log-ins before “Forgot Password?” | `2 + (D1 mod 2)` | **3** |
-| Lockout tier 1 | `15 + D1` | **18 s** |
-| Lockout tier 2 | `30 + 2×D1` | **36 s** |
-| Lockout tier 3 | `60 + 4×D1` | **72 s** |
+| Failed log-ins before tier 1 | — (handout 8.3) | **3** |
+| Lockout tier 1 (3rd failure) | `15 + D1` | **18 s** |
+| Lockout tier 2 (6th failure) | `30 + 2×D1` | **36 s** |
+| Lockout tier 3 (9th failure) | `60 + 4×D1` | **72 s** |
+| Past tier 3 (10th+) | — | **72 s again** |
 | OTP expiry | `3 + (D2 mod 3)` | **5 min** |
-| Idle session timeout | `5 + (D1 mod 5)` | **8 min** |
+| Idle session timeout | — | **10 s** (demo) |
 | IP block threshold (10 min) | `8 + D2` | **10 failures** |
 | Auth question A | `(D2 mod 8)+1` | **Q3** — favorite teacher in high school |
 | Auth question B | `((D2+3) mod 8)+1` | **Q6** — first song learned by heart |
@@ -111,7 +112,7 @@ New code:
 | POST | `/api/secure/resend-otp` | cooldown-limited resend |
 | POST | `/api/secure/login` | username + password + reCAPTCHA → login OTP |
 | POST | `/api/secure/login/verify-otp` | OTP → session |
-| POST | `/api/secure/forgot/start` | CAPTCHA, returns the three questions |
+| POST | `/api/secure/forgot/start` | CAPTCHA, refuses an unknown username, returns the three questions |
 | POST | `/api/secure/forgot/answer` | answer + re-enter, counts toward lockout |
 | POST | `/api/secure/forgot/verify-otp` | OTP → single-use reset token |
 | POST | `/api/secure/change-password` | reset grant + history check |

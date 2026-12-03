@@ -43,14 +43,24 @@ Show that the values are present; do not show the secret values.
 2. **Correct registration.** Fill every required field and the three seeded
    questions, tick consent, submit. Open the inbox, enter the 6-digit code,
    and land signed in.
-3. **Two-step log-in.** Sign out. Enter the wrong password three times. Show
-   the 18-second countdown and the disabled Sign-in / Create-one links. Open
-   the inbox and show the alert email with time, IP and browser. Wait for the
-   countdown, sign in correctly, enter the login OTP.
-4. **Forgot and Change Password.** Sign out. Choose Forgot Password, enter the
-   username, solve the CAPTCHA, pick Q3, answer `Bantay` twice, enter the reset
-   OTP, set a new password. Show `Successfully Change Password.` Sign in with
-   the new password and prove the old one fails.
+3. **Two-step log-in and lockout counter.** Sign out. Enter the wrong password
+   three times. After each one the login screen shows a live meter —
+   **"Attempt 1 of 3 — 2 tries left"** with filled pips — turning red at
+   "1 try left" with the warning *"One more failed attempt locks this
+   account."* The third attempt replaces the meter with the red **Account
+   locked** panel and a counting-down timer (`18s` → `0`). Point out that
+   BOTH the Sign-in button and the "Create one" link are disabled while it
+   counts. Open the inbox and show the alert email with time, IP and browser.
+   Wait for the countdown, sign in correctly, enter the login OTP. (Failing
+   three more times re-locks for 36 s, then 72 s at the ninth; past that the
+   72-second lock repeats.)
+4. **Forgot and Change Password.** Sign out. Choose Forgot Password (the link is
+   visible under Sign in from the start), enter the username, solve the
+   CAPTCHA, pick Q3, answer `Bantay` twice, enter the reset OTP, set a new
+   password. Show `Successfully Change Password.` Sign in with the new password
+   and prove the old one fails. Before the real username, type one that does not
+   exist — the form refuses it with `No account was found with that username.`
+   and never shows the questions.
 5. **Monitoring script.** In the backend terminal:
 
    ```powershell
@@ -88,9 +98,22 @@ server validation first, then the UI, then the log entry. Do not use AI.
 | Open Change Password without the reset grant | 403 |
 | Three wrong OTPs, then the right one | Rejected |
 | Wait past the OTP expiry | Rejected |
-| Leave the app idle for 8 minutes | Signed out; warning at 7 |
+| Leave the app idle for 10 seconds | Signed out; warning before it |
 | Normal user opens Security | “Access denied” and `ADMIN_ACCESS_DENIED` |
 | Logged-out `/api/admin/security/live` | 401, no data |
 | Open the database | Passwords, answers and OTPs are hashes; the Government ID is ciphertext |
 | Open `scripts/monitor.py` in a browser | Not served; the file is not a route |
 | Search Git history for secrets | No real key or App Password |
+
+## Before every run
+
+Rehearsing the lockout leaves counters and an IP block behind, which makes the
+next demo start at "0 tries left" or answer 429 immediately. With the API
+stopped, clear it:
+
+```powershell
+cd backend
+python scripts/reset_lockout.py     # resets all counters, attempts and IP blocks
+```
+
+Then start the API again. Do this immediately before presenting.

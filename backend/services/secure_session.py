@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from models import SecuritySession, User
 from services.activity import client_ip, user_agent
-from services.it107 import IDLE_TIMEOUT_MINUTES
+from services.it107 import IDLE_TIMEOUT_SECONDS
 
 
 def _now() -> datetime:
@@ -71,7 +71,9 @@ def get_live_session(db: Session, token_id: str, purpose: str = "session") -> Se
         db.commit()
         return None
     if purpose == "session":
-        idle_deadline = _aware(row.last_seen_at) + timedelta(minutes=IDLE_TIMEOUT_MINUTES)
+        idle_deadline = _aware(row.last_seen_at) + timedelta(
+            seconds=IDLE_TIMEOUT_SECONDS
+        )
         if idle_deadline <= _now():
             row.revoked_at = _now()
             db.commit()

@@ -27,6 +27,7 @@ from models import (
     DocumentTypeVersion,
     IdentityVerification,
     Notification,
+    ResidentProfile,
     Role,
     User,
 )
@@ -198,6 +199,33 @@ def test_default_policy_does_not_gate_and_reads_as_none(db, client):
         json={"document_type_id": ctx["doc"].id, "purpose": "Employment"},
     )
     assert res.status_code == 201, res.json()
+
+
+def test_status_carries_the_registration_id_into_the_check(db, client):
+    ctx = setup(db, client, policy=ALL_POLICY)
+    db.add(
+        ResidentProfile(
+            user_id=ctx["resident"].id,
+            full_name="Ana Reyes",
+            address="1 Test St.",
+            government_id_type="philsys",
+            government_id_last4="1234",
+        )
+    )
+    db.commit()
+    # The request runs with its own session in production; expire this one so
+    # the lazily-loaded relationship is read back from the database.
+    db.expire_all()
+
+    status = client.get(
+        "/api/verification/me", headers=ctx["resident_auth"]
+    ).json()["data"]
+    assert status["registered_id"] == {
+        "type": "PhilSys / National ID",
+        "type_key": "philsys",
+        "last4": "1234",
+        "accepted_type": "PhilSys / National ID",
+    }
 
 
 def test_all_mode_refuses_an_unverified_submission(db, client):

@@ -105,6 +105,21 @@ void main() {
       expect(summary.status, 'something_new');
       expect(summary.blocksRequests, isFalse);
     });
+
+    test('the ID already given at registration is carried over', () {
+      final summary = VerificationSummary.fromJson({
+        ..._gated(),
+        'registered_id': {
+          'type': 'PhilSys / National ID',
+          'type_key': 'philsys',
+          'last4': '1234',
+          'accepted_type': 'PhilID',
+        },
+      });
+      expect(summary.registeredId?.type, 'PhilSys / National ID');
+      expect(summary.registeredId?.last4, '1234');
+      expect(summary.registeredId?.acceptedType, 'PhilID');
+    });
   });
 
   group('EvidenceSlot', () {
@@ -182,8 +197,27 @@ void main() {
       expect(find.byIcon(Icons.close_rounded), findsNothing);
     });
 
-    testWidgets('a rejected resident sees the staff reason', (tester) async {
-      final summary = VerificationSummary.fromJson(
+    testWidgets('a registration ID turns the ask into "attach a photo"',
+        (tester) async {
+      final summary = VerificationSummary.fromJson({
+        ..._gated(),
+        'registered_id': {
+          'type': 'PhilSys / National ID',
+          'type_key': 'philsys',
+          'last4': '1234',
+          'accepted_type': 'PhilID',
+        },
+      });
+      await pump(tester, summary);
+      expect(find.text('One photo of your ID is still needed'), findsOneWidget);
+      expect(
+        find.text(
+            'Your registration ID is on file. Attach a photo of it to finish verification.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a rejected resident sees the staff reason', (tester) async {      final summary = VerificationSummary.fromJson(
         {..._gated(status: 'needs_resubmission'), 'reason': 'Photo is blurry.'},
       );
       await pump(tester, summary);

@@ -8,7 +8,12 @@ import 'api_config.dart';
 
 class ApiException implements Exception {
   ApiException(this.message, this.status,
-      {this.errors = const {}, this.code, this.retryAfter});
+      {this.errors = const {},
+      this.code,
+      this.retryAfter,
+      this.failedAttempts,
+      this.maxAttempts,
+      this.lockoutTier});
   final String message;
   final int status;
 
@@ -22,6 +27,16 @@ class ApiException implements Exception {
 
   /// Seconds until a lockout or IP block expires, when the server sends one.
   final int? retryAfter;
+
+  /// Failed sign-in attempts so far, when the server reports them. Null for an
+  /// unknown username, where there is no account to count against.
+  final int? failedAttempts;
+
+  /// Failures that trigger the first lockout (5).
+  final int? maxAttempts;
+
+  /// Which lockout tier is in force (1–3), once one has tripped.
+  final int? lockoutTier;
 
   @override
   String toString() => 'ApiException($status): $message';
@@ -92,12 +107,18 @@ class ApiClient {
     }
     final rawCode = body is Map ? body['code'] : null;
     final rawRetry = body is Map ? body['retry_after'] : null;
+    final rawFailed = body is Map ? body['failed_attempts'] : null;
+    final rawMax = body is Map ? body['max_attempts'] : null;
+    final rawTier = body is Map ? body['lockout_tier'] : null;
     throw ApiException(
       message,
       res.statusCode,
       errors: fields,
       code: rawCode is String ? rawCode : null,
       retryAfter: rawRetry is num ? rawRetry.toInt() : null,
+      failedAttempts: rawFailed is num ? rawFailed.toInt() : null,
+      maxAttempts: rawMax is num ? rawMax.toInt() : null,
+      lockoutTier: rawTier is num ? rawTier.toInt() : null,
     );
   }
 

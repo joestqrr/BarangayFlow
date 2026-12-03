@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'api/api_config.dart';
 import 'api/auth_session.dart';
 import 'api/prefetch.dart';
 import 'screens/platform/platform_admin.dart';
@@ -50,7 +49,6 @@ Future<void> main() async {
   // artwork jumped up under it.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-  // A server address saved on this device wins over the build default.
   // Settings are loaded before the first frame too: the splash and the screen
   // behind it are already laid out at the resident's chosen text size, so
   // nothing reflows (and no flash of default-sized copy) at the handoff.
@@ -64,7 +62,7 @@ Future<void> main() async {
   // SplashScreen._armPlayhead, which holds the playhead until the frame is
   // actually presented so the intro cannot play behind the launch screen.
   final settings = AppSettings();
-  await Future.wait([loadServerOverride(), settings.load()]);
+  await settings.load();
 
   runApp(BarangayFlowApp(settings: settings));
 }
@@ -139,6 +137,11 @@ class _BarangayFlowAppState extends State<BarangayFlowApp> {
     } else {
       content = ResidentRoot(session: session);
     }
+    // Only guard once the splash has handed off. The app is built off-stage
+    // behind the splash, and the splash run is not user idleness — with a
+    // short timeout it would otherwise sign the resident out before they ever
+    // saw the screen.
+    if (!_splashDone) return content;
     return SessionIdleGuard(session: session, child: content);
   }
 

@@ -23,9 +23,9 @@ from models import (
 )
 from services.auth import create_token, hash_password
 from services.crypto import decrypt_field, encrypt_field
-from services.it107 import D1, D2, LOCKOUT_TIERS
+from services.it107 import D1, D2, IDLE_TIMEOUT_SECONDS, LOCKOUT_TIERS
 from services.secure_session import create_session
-from tests.factories import default_barangay, seed_roles
+from tests.factories import default_barangay, second_barangay, seed_roles
 
 
 @pytest.fixture(autouse=True)
@@ -161,7 +161,11 @@ def _session_headers(db, user):
 
 def test_seed_values_match_student_number():
     assert (D1, D2) == (3, 2)
+    # Section 8.3: tiers trip on the 3rd, 6th and 9th consecutive failure.
+    # Durations derive from D1 (3), so 18 / 36 / 72 rather than the handout's
+    # D1 = 4 example of 19 / 38 / 76.
     assert LOCKOUT_TIERS == ((3, 18), (6, 36), (9, 72))
+    assert IDLE_TIMEOUT_SECONDS == 10
 
 
 def test_registration_validation_uses_exact_messages(client, db):
@@ -184,6 +188,211 @@ def test_registration_validation_uses_exact_messages(client, db):
         assert res.status_code == 422, (overrides, res.json())
         messages = [e["message"] for e in res.json()["errors"]]
         assert expected in messages, (overrides, messages)
+
+
+def test_password_needs_every_character_class(client, db):
+    """The refusal message promises four classes, so three must not pass.
+
+    Before, a password with no symbol was accepted while the same message told
+    the resident to add one — the UI could not honestly list the rules because
+    the server was not enforcing them.
+    """
+    _roles, barangay = _seed(db)
+    weak_but_long = [
+        "lowercaseonly",      # no upper, no digit, no symbol
+        "Lowercaseonly",      # no digit, no symbol
+        "Lowercaseonly1",     # no symbol
+        "UPPER1!lowercase",   # has all four — control, must pass
+    ]
+    for candidate in weak_but_long:
+        res = client.post(
+            "/api/secure/register",
+            json=_payload(barangay.id, password=candidate,
+                          re_enter_password=candidate),
+        )
+        messages = [e["message"] for e in res.json().get("errors", [])]
+        if candidate == "UPPER1!lowercase":
+            assert res.status_code == 200, messages
+        else:
+            assert res.status_code == 422, (candidate, messages)
+            assert (
+                "Password is too weak. Add uppercase, lowercase, a number and a symbol."
+                in messages
+            ), (candidate, messages)
+
+
+def test_an_accented_letter_is_not_a_symbol(client, db):
+    """`ch.isalnum()` is Unicode-aware, so "ü" is a letter, not a symbol.
+
+    The client used an ASCII-only symbol test at first and ticked the
+    "special character" rule for a password the server then refused. Keeping
+    this pinned on the server side is what makes the two agree.
+    """
+    _roles, barangay = _seed(db)
+    accented_only = "Passw0rd\u00fc\u00fc"  # 10 chars, no real symbol
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(barangay.id, password=accented_only,
+                      re_enter_password=accented_only),
+    )
+    assert res.status_code == 422, res.json()
+    messages = [e["message"] for e in res.json()["errors"]]
+    assert (
+        "Password is too weak. Add uppercase, lowercase, a number and a symbol."
+        in messages
+    ), messages
+
+    # The same password with a real symbol is accepted.
+    fixed = "Passw0rd\u00fc!"
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(barangay.id, password=fixed, re_enter_password=fixed),
+    )
+    assert res.status_code == 200, res.json()
+
+
+def test_purok_options_follow_the_chosen_barangay(client, db, monkeypatch):
+    _capture_otp(monkeypatch)
+    _roles, _p9 = _seed(db)
+    la_union = second_barangay(db)
+
+    directory = {
+        row["name"]: row for row in client.get("/api/barangays").json()["data"]
+    }
+    assert directory["Poblacion 9"]["purok_count"] == 5
+    assert directory["La Union"]["purok_count"] == 12
+
+    ok = client.post(
+        "/api/secure/register",
+        json=_payload(
+            la_union.id,
+            purok="Purok 12",
+            email="launion12@example.com",
+            username="launion12",
+        ),
+    )
+    assert ok.status_code == 200, ok.json()
+
+    too_high = client.post(
+        "/api/secure/register",
+        json=_payload(
+            la_union.id,
+            purok="Purok 13",
+            email="launion13@example.com",
+            username="launion13",
+        ),
+    )
+    assert too_high.status_code == 422, too_high.json()
+    errors = {e["field"]: e["message"] for e in too_high.json()["errors"]}
+    assert errors["purok"] == "Please select a valid purok or zone."
+
+
+def test_a_typed_name_extension_is_saved_exactly_as_typed(client, db, monkeypatch):
+    """Handout 4.6: "Other" takes a typed suffix and stores it verbatim."""
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(barangay.id, name_extension="III"),
+    )
+    assert res.status_code == 200, res.json()
+    user = db.query(User).filter_by(username="juandelacruz").first()
+    assert user.name_extension == "III"
+
+
+def test_a_typed_name_extension_is_never_added_to_the_dropdown(client, db, monkeypatch):
+    from services.it107 import NAME_EXTENSION_OPTIONS
+
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+    client.post(
+        "/api/secure/register",
+        json=_payload(barangay.id, name_extension="IV"),
+    )
+    # The dropdown is a fixed list; a typed suffix never joins it.
+    assert "IV" not in NAME_EXTENSION_OPTIONS
+    config = client.get("/api/secure/config").json()["data"]
+    assert "IV" not in config["name_extension_options"]
+
+
+def test_name_extension_rejects_digits_and_overlong_input(client, db):
+    _roles, barangay = _seed(db)
+    cases = [
+        ("Jr2", "Name Extension may contain letters, periods and spaces only."),
+        ("A" * 11, "Name Extension must be at most 10 characters."),
+    ]
+    for value, expected in cases:
+        res = client.post(
+            "/api/secure/register",
+            json=_payload(barangay.id, name_extension=value),
+        )
+        assert res.status_code == 422, res.json()
+        errors = {e["field"]: e["message"] for e in res.json()["errors"]}
+        assert errors["name_extension"] == expected
+
+
+def test_lowercase_name_is_refused_with_the_handout_message(client, db, monkeypatch):
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(
+            barangay.id,
+            first_name="juan",
+            middle_name="carlo",
+            family_name="delarmente",
+        ),
+    )
+    assert res.status_code == 422, res.json()
+    errors = {e["field"]: e["message"] for e in res.json()["errors"]}
+    assert errors["first_name"] == "First letter of your name must be capital."
+    assert errors["middle_name"] == "First letter of your name must be capital."
+    assert errors["family_name"] == "First letter of your name must be capital."
+    assert db.query(User).filter_by(username="juandelacruz").first() is None
+
+
+def test_a_capitalised_name_is_saved_exactly_as_typed(client, db, monkeypatch):
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(
+            barangay.id,
+            first_name="Juan",
+            middle_name="Carlo",
+            family_name="Delarmente",
+        ),
+    )
+    assert res.status_code == 200, res.json()
+
+    user = db.query(User).filter_by(username="juandelacruz").first()
+    assert user is not None
+    assert (user.first_name, user.middle_name, user.family_name) == (
+        "Juan",
+        "Carlo",
+        "Delarmente",
+    )
+
+
+def test_places_accept_hyphenated_names_and_lowercase_particles(client, db, monkeypatch):
+    _capture_otp(monkeypatch)
+    _roles, barangay = _seed(db)
+
+    res = client.post(
+        "/api/secure/register",
+        json=_payload(
+            barangay.id,
+            barangay_name="Bay-ang",
+            municipality="Cabadbaran City",
+            province="Agusan del Norte",
+            email="bayang@example.com",
+            username="bayangresident",
+        ),
+    )
+    assert res.status_code == 200, res.json()
 
 
 def test_registration_hashes_password_answers_and_encrypts_go_id(client, db, monkeypatch):
@@ -299,13 +508,106 @@ def test_username_enumeration_is_identical(client, db):
     assert wrong_user.json()["message"] == "Invalid username or password."
 
 
-def test_lockout_tiers_are_server_side(client, db):
+def test_forgot_start_refuses_an_unknown_username(client, db):
+    _verified_user(db)
+
+    unknown = client.post(
+        "/api/secure/forgot/start",
+        json={"username": "ghostuser"},
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["message"] == "No account was found with that username."
+    assert "data" not in unknown.json()
+
+    known = client.post(
+        "/api/secure/forgot/start",
+        json={"username": "juandelacruz"},
+    )
+    assert known.status_code == 200
+    assert len(known.json()["data"]["questions"]) == 3
+
+
+def test_a_failed_login_reports_the_attempt_counter(client, db):
+    _verified_user(db)
+
+    first = client.post(
+        "/api/secure/login",
+        json={"username": "juandelacruz", "password": "WrongPass1!"},
+    )
+    assert first.status_code == 401
+    body = first.json()
+    assert body["failed_attempts"] == 1
+    assert body["max_attempts"] == 3
+
+    second = client.post(
+        "/api/secure/login",
+        json={"username": "juandelacruz", "password": "WrongPass1!"},
+    )
+    assert second.json()["failed_attempts"] == 2
+
+
+def test_an_unknown_username_reports_no_counter(client, db):
+    _seed(db)
+    res = client.post(
+        "/api/secure/login",
+        json={"username": "ghostuser", "password": "WrongPass1!"},
+    )
+    assert res.status_code == 401
+    # No account to count against — the screen must fall back to the generic
+    # message rather than inventing a progress value.
+    assert res.json()["failed_attempts"] is None
+
+
+def test_the_lockout_response_carries_the_tier_and_count(client, db):
     _verified_user(db)
     for _ in range(3):
         client.post(
             "/api/secure/login",
             json={"username": "juandelacruz", "password": "WrongPass1!"},
         )
+
+    locked = client.post(
+        "/api/secure/login",
+        json={"username": "juandelacruz", "password": "StrongPass1!"},
+    )
+    assert locked.status_code == 423
+    body = locked.json()
+    assert body["lockout_tier"] == 1
+    assert body["max_attempts"] == 3
+    assert body["retry_after"] >= 1
+
+
+def test_config_exposes_the_lockout_rule(client):
+    config = client.get("/api/secure/config").json()["data"]
+    assert config["max_login_attempts"] == 3
+    assert config["lockout_tiers"][0] == {"failures": 3, "seconds": 18}
+
+
+def test_a_session_idle_past_the_timeout_is_revoked(client, db):
+    user = _verified_user(db)
+    headers = _session_headers(db, user)
+    assert client.get("/api/secure/session", headers=headers).status_code == 200
+
+    row = db.query(SecuritySession).filter_by(user_id=user.id).first()
+    row.last_seen_at = datetime.now(timezone.utc) - timedelta(
+        seconds=IDLE_TIMEOUT_SECONDS + 1
+    )
+    db.commit()
+
+    expired = client.get("/api/secure/session", headers=headers)
+    assert expired.status_code == 401
+
+
+def test_lockout_tiers_are_server_side(client, db):
+    _verified_user(db)
+    for attempt in range(3):
+        res = client.post(
+            "/api/secure/login",
+            json={"username": "juandelacruz", "password": "WrongPass1!"},
+        )
+        # The first two are ordinary rejections; the third trips tier 1.
+        if attempt < 2:
+            assert res.status_code == 401
     user = db.query(User).filter_by(username="juandelacruz").first()
     db.refresh(user)
     assert user.lockout_tier == 1
@@ -321,6 +623,42 @@ def test_lockout_tiers_are_server_side(client, db):
     assert locked.json()["retry_after"] >= 1
     assert db.query(ActivityLog).filter_by(event_type="LOCKOUT_TIER_1").count() == 1
     assert db.query(ActivityLog).filter_by(event_type="ALERT_EMAIL_SENT").count() >= 1
+
+
+def test_the_longest_lock_repeats_past_the_last_tier(client, db):
+    """Past the 9th failure the 72-second lock keeps being applied.
+
+    The handout's table stops at three rows. Matching tiers by exact equality
+    meant the account stopped locking entirely after the ninth failure, so an
+    attacker who waited out the IP block had unlimited guesses. The counter is
+    advanced directly here so the test does not sit through real cooldowns.
+    """
+    _verified_user(db)
+    user = db.query(User).filter_by(username="juandelacruz").first()
+    db.refresh(user)
+    user.failed_login_count = 9
+    user.lockout_tier = 3
+    db.commit()
+    db.refresh(user)
+
+    for expected_count in (10, 11, 12):
+        res = client.post(
+            "/api/secure/login",
+            json={"username": "juandelacruz", "password": "WrongPass1!"},
+        )
+        db.refresh(user)
+        # Still refused, and the lock was re-armed at the longest duration.
+        assert res.status_code == 401, res.json()
+        assert user.failed_login_count == expected_count
+        assert user.lockout_tier == 3
+        assert user.locked_until is not None
+        remaining = (
+            user.locked_until.replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)
+        ).total_seconds()
+        assert 65 <= remaining <= 73, remaining
+        # Step past the cooldown so the next attempt is judged, not refused.
+        user.locked_until = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.commit()
 
 
 def test_ip_block_after_threshold_across_accounts(client, db):

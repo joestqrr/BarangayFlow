@@ -15,7 +15,7 @@ no longer reachable from `ResidentRoot`.
 | `lib/screens/resident/secure_auth.dart` | secure gate, login, six-step registration wizard, OTP, forgot/change password, privacy notice |
 | `lib/screens/resident/secure_auth_widgets.dart` | label-above-field, required/optional markers, dropdowns, password meter, CAPTCHA section |
 | `lib/widgets/recaptcha.dart` / `recaptcha_web.dart` / `recaptcha_stub.dart` | reCAPTCHA v2 checkbox on web; a clear non-web fallback |
-| `lib/widgets/idle_guard.dart` | seeded idle timeout, 1-minute warning, stay-signed-in refresh |
+| `lib/widgets/idle_guard.dart` | seeded idle timeout, countdown warning, stay-signed-in refresh |
 | `lib/main.dart` | wraps the signed-in shell in the idle guard |
 | `lib/screens/resident/resident_app.dart` | signed-out residents get `SecureAuthGate` |
 | `test/secure_auth_test.dart` | login, CAPTCHA and registration-wizard tests |
@@ -49,19 +49,25 @@ no longer reachable from `ResidentRoot`.
   (see `design-decisions.md`).
 - **F7:** alert emails are backend behaviour; the UI never says an alert was
   sent.
-- **S8:** 8-minute idle guard with a 1-minute warning; "Stay signed in"
-  refreshes the server session; sign-out revokes it.
+- **S8:** 10-second idle guard (demo) with a scaled warning; the warning is a
+  modal prompt with a visible countdown that signs the resident out when it
+  reaches zero; "Stay signed in" refreshes the server session; sign-out revokes
+  it.
 - **S9:** the login screen shows only "Invalid username or password." from the
-  server; the Forgot flow always shows the same three seeded questions.
+  server; the Forgot start step refuses an unknown username before showing the
+  three seeded questions.
 
 ## Password strength (client definition)
 
-- **Weak:** shorter than 10 characters, or fewer than three character classes.
-- **Medium:** at least 10 characters and three of upper/lower/digit/symbol.
+- **Weak:** shorter than 10 characters, or missing any of the four character
+  classes (upper/lower/digit/symbol).
+- **Medium:** at least 10 characters and all four classes.
 - **Strong:** at least 12 characters and all four classes.
 
 The same rule is enforced on the server, so editing the client cannot submit
-a Weak password.
+a Weak password. The password field shows the rules as a checklist that ticks
+each one as it is met, rather than a "Weak" label that left the resident
+guessing which rule they had missed.
 
 ## Registration wizard
 

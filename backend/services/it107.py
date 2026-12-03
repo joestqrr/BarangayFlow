@@ -26,9 +26,13 @@ MAX_USERNAME_LEN = 16 + (D2 % 5)         # 18
 MIN_PASSWORD_LEN = 8 + (D2 % 4)          # 10
 MAX_PASSWORD_LEN = 64
 MAX_NAME_LEN = 20 + D2                   # 22
-FORGOT_LINK_AFTER = 2 + (D1 % 2)         # 3
-
-#: (consecutive failures, lockout seconds)
+#: (consecutive failures, lockout seconds), section 8.3.
+#:
+#: The handout fixes the failure counts at 3 / 6 / 9 and the durations at
+#: `15 + D1`, `30 + (2 * D1)` and `60 + (4 * D1)`. The handout's worked example
+#: uses D1 = 4 (19 / 38 / 76 s); this student has D1 = 3, so the locks are
+#: 18 / 36 / 72 seconds. Past the last row the longest lock repeats, so an
+#: account is never left with no cooldown at all.
 LOCKOUT_TIERS = (
     (3, 15 + D1),                        # 18 seconds
     (6, 30 + (2 * D1)),                  # 36 seconds
@@ -36,7 +40,15 @@ LOCKOUT_TIERS = (
 )
 
 OTP_EXPIRY_MINUTES = 3 + (D2 % 3)        # 5 minutes
-IDLE_TIMEOUT_MINUTES = 5 + (D1 % 5)      # 8 minutes
+
+#: Failures before the first lockout. Surfaced to the client so the log-in
+#: screen can show "attempt 3 of 5" instead of a bare error.
+MAX_LOGIN_ATTEMPTS = LOCKOUT_TIERS[0][0]  # 5
+
+#: Idle session timeout, in seconds. Ten seconds so the sign-out is visible
+#: inside a short demo; production would raise this back to minutes.
+IDLE_TIMEOUT_SECONDS = 10
+
 IP_BLOCK_THRESHOLD = 8 + D2              # 10 failures
 IP_BLOCK_WINDOW_MINUTES = 10
 IP_BLOCK_DURATION_MINUTES = 10
@@ -72,8 +84,72 @@ AUTH_QUESTIONS = tuple(
 # ---------------------------------------------------------------------------
 
 CIVIL_STATUS_OPTIONS = ("Single", "Married", "Widowed", "Separated")
-PUROK_OPTIONS = tuple(f"Purok {n}" for n in range(1, 8))
-NAME_EXTENSION_OPTIONS = ("Jr.", "Sr.", "I", "II", "III", "IV", "IX", "X")
+
+# Every barangay is split into its own puroks, and the number differs from one
+# barangay to the next. The counts below are the demo/pilot desk figures keyed
+# by PSGC code, which survives a rename. A barangay outside the table falls
+# back to ``DEFAULT_PUROK_COUNT`` so registration never loses the field.
+PUROK_COUNTS_BY_PSGC = {
+    "160203002": 7,   # Antonio Luna
+    "160203005": 8,   # Bay-ang
+    "160203006": 6,   # Bayabas
+    "160203007": 5,   # Caasinan
+    "160203009": 4,   # Cabinet
+    "160203010": 6,   # Calamba
+    "160203011": 7,   # Calibunan
+    "160203012": 6,   # Comagascas
+    "160203013": 5,   # Concepcion
+    "160203014": 4,   # Del Pilar
+    "160203016": 5,   # Katugasan
+    "160203017": 6,   # Kauswagan
+    "160203018": 12,  # La Union
+    "160203019": 5,   # Mabini
+    "160203021": 4,   # Poblacion 1
+    "160203025": 3,   # Poblacion 2
+    "160203026": 4,   # Poblacion 3
+    "160203027": 5,   # Poblacion 4
+    "160203028": 4,   # Poblacion 5
+    "160203029": 3,   # Poblacion 6
+    "160203030": 4,   # Poblacion 7
+    "160203031": 3,   # Poblacion 8
+    "160203032": 5,   # Poblacion 9
+    "160203022": 3,   # Poblacion 10
+    "160203023": 3,   # Poblacion 11
+    "160203024": 4,   # Poblacion 12
+    "160203033": 6,   # Puting Bato
+    "160203037": 8,   # Sanghan
+    "160203038": 5,   # Soriano
+    "160203040": 6,   # Tolosa
+    "160203041": 4,   # Mahaba
+}
+DEFAULT_PUROK_COUNT = 7
+PUROK_OPTIONS = tuple(
+    f"Purok {n}" for n in range(1, DEFAULT_PUROK_COUNT + 1)
+)
+
+
+def purok_count_for(psgc_code: str | None) -> int:
+    """How many puroks the given barangay has."""
+    return PUROK_COUNTS_BY_PSGC.get(psgc_code or "", DEFAULT_PUROK_COUNT)
+
+
+def purok_options_for(psgc_code: str | None) -> tuple[str, ...]:
+    """The exact purok labels a resident of that barangay may pick."""
+    return tuple(f"Purok {n}" for n in range(1, purok_count_for(psgc_code) + 1))
+
+
+#: Suffixes offered by name in the dropdown. "Other" is a client-side choice
+#: that opens a free-text box; whatever is typed there is stored exactly as
+#: typed and is never added to this list (handout 4.6). The roman numerals
+#: (I, II, III, IV, IX, X) are typed through "Other" rather than listed.
+NAME_EXTENSION_OPTIONS = ("Jr.", "Sr.")
+
+#: ``users.name_extension`` is VARCHAR(10); over-long input would be truncated
+#: by the database, so the validator refuses it first.
+MAX_NAME_EXTENSION_LEN = 10
+
+#: A typed suffix: letters, periods and spaces, e.g. "III", "Jr.", "IV".
+NAME_EXTENSION_RE = re.compile(r"^[A-Za-z. ]{1,10}$")
 
 # ---------------------------------------------------------------------------
 # Government IDs
@@ -201,9 +277,26 @@ USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 THREE_IDENTICAL_RE = re.compile(r"([A-Za-z])\1{2}")
 DOUBLE_SPACE_RE = re.compile(r"  ")
 LETTERS_SPACES_RE = re.compile(r"^[A-Za-z ]+$")
+PLACE_RE = re.compile(r"^[A-Za-z.'\- ]+$")
 STREET_RE = re.compile(r"^[A-Za-z0-9 ]+$")
 ZIP_RE = re.compile(r"^\d{4}$")
 CONTACT_RE = re.compile(r"^09\d{9}$")
+
+# Lowercase joining words in Philippine place names ("Agusan del Norte",
+# "Sta. Maria de la Paz"). They stay lowercase inside Title Case.
+TITLE_CASE_PARTICLES = {
+    "de",
+    "del",
+    "dela",
+    "las",
+    "los",
+    "la",
+    "ng",
+    "sa",
+    "of",
+    "the",
+    "and",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -215,12 +308,15 @@ def _text(raw) -> str:
     return "" if raw is None else str(raw).strip()
 
 
-def _title_case(value: str) -> str:
-    return " ".join(word[:1].upper() + word[1:].lower() for word in value.split(" "))
-
-
-def _is_title_case(value: str) -> bool:
-    return value == _title_case(value)
+def _is_place_title_case(value: str) -> bool:
+    for index, word in enumerate(value.split(" ")):
+        # Either casing of a joining word is acceptable: "Agusan del Norte"
+        # and "Agusan Del Norte" are both what a desk types.
+        if index > 0 and word.lower() in TITLE_CASE_PARTICLES:
+            continue
+        if word != word[:1].upper() + word[1:].lower():
+            return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -249,17 +345,30 @@ def validate_name(raw, field: str, required: bool = True) -> tuple[str | None, s
         return None, "Do not use all capital letters."
     if THREE_IDENTICAL_RE.search(value):
         return None, "Three consecutive identical letters are not allowed."
-    if not _is_title_case(value):
+    # The handout's rule 7 and its "juan" example both require the resident to
+    # capitalise each word themselves; the server refuses and says what is
+    # wrong instead of silently rewriting the name they typed.
+    if any(word and not word[0].isupper() for word in value.split(" ")):
         return None, "First letter of your name must be capital."
     return value, None
 
 
 def validate_name_extension(raw) -> tuple[str | None, str | None]:
+    """Accept a listed suffix or one typed through "Other".
+
+    Handout 4.6: the dropdown offers Jr., Sr. and "Other"; when "Other" is
+    picked the resident types the suffix (I, II, III, IV, IX, X, ...) and it is
+    saved exactly as typed. Nothing typed here is added to the dropdown list.
+    """
     value = _text(raw)
     if not value:
         return None, None
-    if value not in NAME_EXTENSION_OPTIONS:
-        return None, "Please select a valid name extension."
+    if len(value) > MAX_NAME_EXTENSION_LEN:
+        return None, (
+            f"Name Extension must be at most {MAX_NAME_EXTENSION_LEN} characters."
+        )
+    if not NAME_EXTENSION_RE.fullmatch(value):
+        return None, "Name Extension may contain letters, periods and spaces only."
     return value, None
 
 
@@ -308,9 +417,9 @@ def validate_place(raw, field: str) -> tuple[str | None, str | None]:
         return None, f"{field} must be 2 to 50 characters."
     if DOUBLE_SPACE_RE.search(value):
         return None, "Double space is not allowed."
-    if not LETTERS_SPACES_RE.fullmatch(value):
-        return None, f"{field} may contain letters and spaces only."
-    if not _is_title_case(value):
+    if not PLACE_RE.fullmatch(value):
+        return None, f"{field} may contain letters, spaces, hyphens and apostrophes only."
+    if not _is_place_title_case(value):
         return None, f"{field} must be in Title Case."
     return value, None
 
@@ -352,26 +461,31 @@ def validate_username(raw) -> tuple[str | None, str | None]:
     return value, None
 
 
+def password_classes(password: str) -> tuple[bool, bool, bool, bool]:
+    """Which character classes ``password`` contains (upper, lower, digit, symbol)."""
+    return (
+        any(ch.isupper() for ch in password),
+        any(ch.islower() for ch in password),
+        any(ch.isdigit() for ch in password),
+        any(not ch.isalnum() for ch in password),
+    )
+
+
 def password_strength(password: str) -> str:
     """Return ``Weak``, ``Medium`` or ``Strong``.
 
     Weak is never accepted by registration or Change Password.
+
+    All four character classes are required, which is what the refusal message
+    has always promised ("Add uppercase, lowercase, a number and a symbol").
+    The old tier accepted three of the four, so a password with no symbol was
+    accepted while the message said a symbol was needed.
     """
     if not password or len(password) < MIN_PASSWORD_LEN:
         return "Weak"
-    classes = sum(
-        (
-            any(ch.islower() for ch in password),
-            any(ch.isupper() for ch in password),
-            any(ch.isdigit() for ch in password),
-            any(not ch.isalnum() for ch in password),
-        )
-    )
-    if len(password) >= 12 and classes == 4:
-        return "Strong"
-    if classes >= 3:
-        return "Medium"
-    return "Weak"
+    if not all(password_classes(password)):
+        return "Weak"
+    return "Strong" if len(password) >= 12 else "Medium"
 
 
 def validate_password(raw, field: str = "Password") -> tuple[str | None, str | None]:
@@ -429,9 +543,21 @@ def validate_purok(raw) -> tuple[str | None, str | None]:
     value = _text(raw)
     if not value:
         return None, "Purok / Zone is required."
-    if value not in PUROK_OPTIONS:
+    # The barangay decides the upper bound (see ``purok_options_for``); here we
+    # only check the shape so a valid "Purok 12" is not rejected before the
+    # tenant has been resolved.
+    if purok_number(value) is None:
         return None, "Please select a valid purok or zone."
     return value, None
+
+
+def purok_number(value: str) -> int | None:
+    """Return N for ``Purok N`` (1–99), or None for any other text."""
+    match = re.fullmatch(r"Purok (\d{1,2})", value)
+    if match is None:
+        return None
+    number = int(match.group(1))
+    return number if 1 <= number <= 99 else None
 
 
 def validate_years_of_residency(raw) -> tuple[int | None, str | None]:

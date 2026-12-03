@@ -18,6 +18,7 @@ from services.it107 import (
     IP_BLOCK_THRESHOLD,
     IP_BLOCK_WINDOW_MINUTES,
     LOCKOUT_TIERS,
+    MAX_LOGIN_ATTEMPTS,
 )
 
 
@@ -89,31 +90,48 @@ def register_failure(
         reason=reason,
     )
 
-    result: dict = {"locked_until": None, "tier": 0, "ip_blocked": False}
+    result: dict = {
+        "locked_until": None,
+        "tier": 0,
+        "ip_blocked": False,
+        # What the client shows as "attempt 3 of 5". For an unknown username
+        # there is no row to count, so the caller gets None and the screen
+        # falls back to the generic message.
+        "failed_attempts": None,
+        "max_attempts": MAX_LOGIN_ATTEMPTS,
+    }
     if user is not None:
         user.failed_login_count = (user.failed_login_count or 0) + 1
+        result["failed_attempts"] = user.failed_login_count
+        # The tier is the highest row the counter has reached, not an exact
+        # match. Matching exactly would stop locking after the last row, which
+        # leaves an account with no cooldown once the IP block expires — the
+        # one case where guessing gets cheaper by trying more.
+        tier_hit = None
         for tier, (failures, seconds) in enumerate(LOCKOUT_TIERS, start=1):
-            if user.failed_login_count == failures:
-                user.lockout_tier = tier
-                user.locked_until = _now() + timedelta(seconds=seconds)
-                result["tier"] = tier
-                result["locked_until"] = user.locked_until
-                log_event(
-                    db,
-                    f"LOCKOUT_TIER_{tier}",
-                    request=request,
-                    user=user,
-                    username_typed=username_typed,
-                    details=f"failures={failures}; seconds={seconds}",
-                )
-                send_security_alert(
-                    db,
-                    user,
-                    event="Failed sign-in attempts on your account",
-                    failed_attempts=user.failed_login_count,
-                    request=request,
-                )
-                break
+            if user.failed_login_count >= failures:
+                tier_hit = (tier, seconds)
+        if tier_hit is not None:
+            tier, seconds = tier_hit
+            user.lockout_tier = tier
+            user.locked_until = _now() + timedelta(seconds=seconds)
+            result["tier"] = tier
+            result["locked_until"] = user.locked_until
+            log_event(
+                db,
+                f"LOCKOUT_TIER_{tier}",
+                request=request,
+                user=user,
+                username_typed=username_typed,
+                details=f"failures={user.failed_login_count}; seconds={seconds}",
+            )
+            send_security_alert(
+                db,
+                user,
+                event="Failed sign-in attempts on your account",
+                failed_attempts=user.failed_login_count,
+                request=request,
+            )
 
     db.flush()
     blocked = record_ip_failure(

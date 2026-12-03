@@ -51,7 +51,16 @@ class _VerificationScreenState extends State<VerificationScreen> {
   void initState() {
     super.initState();
     _verification = VerificationApi(widget.api);
-    _future = _verification.load();
+    _future = _load();
+  }
+
+  /// Loads the status and carries the registration ID into the form, so the
+  /// resident is not asked to pick the same card twice. Runs before the first
+  /// build of the form, so assigning `_idType` here needs no setState.
+  Future<VerificationSummary> _load() async {
+    final summary = await _verification.load();
+    _idType ??= summary.registeredId?.acceptedType;
+    return summary;
   }
 
   @override
@@ -62,7 +71,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   void _reload() {
     setState(() {
-      _future = _verification.load();
+      _future = _load();
       _done = null;
     });
   }
@@ -256,6 +265,19 @@ class _VerificationScreenState extends State<VerificationScreen> {
           const SizedBox(height: 18),
           const Eyebrow('What we need'),
           const SizedBox(height: 10),
+          if (summary.registeredId != null) ...[
+            _Note(
+              icon: Icons.badge_outlined,
+              text: [
+                'From your registration: ${summary.registeredId!.type}',
+                if (summary.registeredId!.last4 != null &&
+                    summary.registeredId!.last4!.isNotEmpty)
+                  'ending ${summary.registeredId!.last4}',
+                '. You only need to attach a photo of it here.',
+              ].join(),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (summary.policy.acceptedIdTypes.isNotEmpty) ...[
             _IdTypeField(
               options: summary.policy.acceptedIdTypes,
@@ -479,14 +501,14 @@ class _SlotPicker extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             decoration: BoxDecoration(
-              color: picked ? c.greenSoft : AppTokens.uploadBg,
+              color: picked ? c.greenSoft : c.uploadBg,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: error != null
                     ? c.red
                     : picked
                         ? c.green
-                        : AppTokens.uploadBorder,
+                        : c.uploadBorder,
               ),
             ),
             child: Row(

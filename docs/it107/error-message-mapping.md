@@ -23,7 +23,7 @@ See `design-decisions.md` §12. Uniqueness is enforced on Username and Email.
 | First Name | First letter of each word capital | First letter of your name must be capital. |
 | Middle Name | Optional, but every rule applies if filled | (same messages, with “Middle Name”) |
 | Family Name | Required; all name rules | (same messages, with “Family Name”) |
-| Name Extension | Optional; Jr., Sr., I, II, III, IV, IX, X | Please select a valid name extension. |
+| Name Extension | Optional; dropdown Jr. / Sr. / Other. "Other" takes a typed suffix (I, II, III, IV, IX, X, ...) and stores it exactly as typed; it is never added to the dropdown | Name Extension must be at most 10 characters. / Name Extension may contain letters, periods and spaces only. |
 | Birthdate | Required | Birthdate is required. |
 | Birthdate | `YYYY-MM-DD` | Birthdate must look like YYYY-MM-DD. |
 | Birthdate | Not in the future | Birthdate cannot be in the future. |
@@ -98,10 +98,12 @@ See `design-decisions.md` §12. Uniqueness is enforced on Username and Email.
 | Three wrong OTP entries | That code was cancelled. Request a new one. |
 | Resend too soon | Please wait N seconds before requesting another code. |
 | Too many resends | Too many codes requested. Try again in 15 minutes. |
+| Forgot Password username not registered | No account was found with that username. |
 | Forgot answer/re-enter mismatch | Answers do not match. |
 | Wrong security answer | Incorrect answer. |
 | Change Password without a valid grant | This password reset is no longer valid. Start again. |
 | Password reused | You cannot reuse a recent password. |
 | Password changed | Successfully Change Password. |
+| Change Password re-enter does not match | Mismatch Password |
 | CAPTCHA missing or wrong | Please complete the CAPTCHA. / CAPTCHA verification failed. Please try again. |
 | CSRF token missing or stale | Invalid request token. Sign in again. |

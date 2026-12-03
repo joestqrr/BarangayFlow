@@ -70,6 +70,26 @@ class GovernmentIdType {
       );
 }
 
+/// One rung of the progressive lockout (section 8.3).
+///
+/// The sign-in screen needs the whole ladder, not just the first rung: past the
+/// third failure the account is not locked, so a meter that stops at the first
+/// threshold reads "3 of 3 — 0 tries left" while the resident still has tries.
+class LockoutTier {
+  const LockoutTier({required this.failures, required this.seconds});
+
+  /// Consecutive failures that trip this lock.
+  final int failures;
+
+  /// How long the lock lasts.
+  final int seconds;
+
+  factory LockoutTier.fromJson(Map<String, dynamic> json) => LockoutTier(
+        failures: (json['failures'] as num?)?.toInt() ?? 0,
+        seconds: (json['seconds'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class SecureConfig {
   const SecureConfig({
     required this.systemName,
@@ -79,7 +99,9 @@ class SecureConfig {
     required this.minPassword,
     required this.maxPassword,
     required this.maxName,
-    required this.idleTimeoutMinutes,
+    required this.idleTimeoutSeconds,
+    required this.maxLoginAttempts,
+    required this.lockoutTiers,
     required this.otpExpiryMinutes,
     required this.recaptchaSiteKey,
     required this.recaptchaEnabled,
@@ -97,7 +119,43 @@ class SecureConfig {
   final int minPassword;
   final int maxPassword;
   final int maxName;
-  final int idleTimeoutMinutes;
+  final int idleTimeoutSeconds;
+
+  /// Failed sign-ins that trip the first lockout (3). Shown under the field as
+  /// "attempt 2 of 3" so the limit is visible before anyone reaches it.
+  final int maxLoginAttempts;
+
+  /// The whole progressive ladder, in ascending failure order. The meter uses
+  /// it to say which rung the resident is on once the first lock has passed.
+  final List<LockoutTier> lockoutTiers;
+
+  /// The rung a given failure count sits on, or null before the first one.
+  LockoutTier? tierFor(int failures) {
+    LockoutTier? hit;
+    for (final tier in lockoutTiers) {
+      if (failures >= tier.failures) hit = tier;
+    }
+    return hit;
+  }
+
+  /// The failure count that trips the *next* lock after [failures], or null
+  /// when the ladder is exhausted and the longest lock simply repeats.
+  int? nextLockAt(int failures) {
+    for (final tier in lockoutTiers) {
+      if (failures < tier.failures) return tier.failures;
+    }
+    return null;
+  }
+
+  /// How long the *next* lock will last. Past the last rung the longest lock
+  /// repeats, which is what the warning needs to promise.
+  int? nextLockSeconds(int failures) {
+    for (final tier in lockoutTiers) {
+      if (failures < tier.failures) return tier.seconds;
+    }
+    return lockoutTiers.isEmpty ? null : lockoutTiers.last.seconds;
+  }
+
   final int otpExpiryMinutes;
   final String recaptchaSiteKey;
   final bool recaptchaEnabled;
@@ -130,7 +188,13 @@ class SecureConfig {
       minPassword: (json['min_password'] as num?)?.toInt() ?? 10,
       maxPassword: (json['max_password'] as num?)?.toInt() ?? 64,
       maxName: (json['max_name'] as num?)?.toInt() ?? 22,
-      idleTimeoutMinutes: (json['idle_timeout_minutes'] as num?)?.toInt() ?? 8,
+      idleTimeoutSeconds: (json['idle_timeout_seconds'] as num?)?.toInt() ?? 10,
+      maxLoginAttempts: (json['max_login_attempts'] as num?)?.toInt() ?? 3,
+      lockoutTiers: (json['lockout_tiers'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => LockoutTier.fromJson(Map<String, dynamic>.from(e)))
+          .where((tier) => tier.failures > 0)
+          .toList(growable: false),
       otpExpiryMinutes: (json['otp_expiry_minutes'] as num?)?.toInt() ?? 5,
       recaptchaSiteKey: json['recaptcha_site_key'] as String? ?? '',
       recaptchaEnabled: json['recaptcha_enabled'] as bool? ?? false,
@@ -160,7 +224,13 @@ class SecureConfig {
         minPassword: 10,
         maxPassword: 64,
         maxName: 22,
-        idleTimeoutMinutes: 8,
+        idleTimeoutSeconds: 10,
+        maxLoginAttempts: 3,
+        lockoutTiers: [
+          LockoutTier(failures: 3, seconds: 18),
+          LockoutTier(failures: 6, seconds: 36),
+          LockoutTier(failures: 9, seconds: 72),
+        ],
         otpExpiryMinutes: 5,
         recaptchaSiteKey: '',
         recaptchaEnabled: false,
@@ -182,7 +252,7 @@ class SecureConfig {
           'Purok 6',
           'Purok 7',
         ],
-        nameExtensionOptions: ['Jr.', 'Sr.', 'I', 'II', 'III', 'IV', 'IX', 'X'],
+        nameExtensionOptions: ['Jr.', 'Sr.'],
         governmentIdTypes: [
           GovernmentIdType(
             key: 'philsys',

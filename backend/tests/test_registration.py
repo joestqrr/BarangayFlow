@@ -23,6 +23,7 @@ PUBLIC_FIELDS = {
     "province",
     "psgc_code",
     "accepting_registrations",
+    "purok_count",
 }
 
 

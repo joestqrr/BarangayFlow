@@ -128,6 +128,31 @@ def smtp_settings() -> dict:
     }
 
 
+def is_production() -> bool:
+    """True when this process is a deployed environment, not a laptop."""
+    env = (os.getenv("FLASK_ENV") or os.getenv("APP_ENV") or "development").strip().lower()
+    return env in ("production", "prod")
+
+
+def mail_log_copy() -> bool:
+    """Keep a plain-text copy of every message in backend/logs/mail.log.
+
+    On outside production, because the log holds live OTPs; set
+    ``MAIL_LOG_COPY=0`` there and rely on the SMTP provider's own archive.
+    """
+    return env_bool("MAIL_LOG_COPY", not is_production())
+
+
+def mail_fallback_on_failure() -> bool:
+    """Let the OTP flow continue when SMTP fails outside production.
+
+    The message is already in ``backend/logs/mail.log`` at that point, so a
+    network hiccup should not dead-end a local test. Production still fails
+    closed and shows the caller "we could not send the code".
+    """
+    return env_bool("MAIL_FALLBACK_ON_FAILURE", not is_production())
+
+
 def recaptcha_settings() -> dict:
     return {
         "enabled": env_bool("RECAPTCHA_ENABLED", True),

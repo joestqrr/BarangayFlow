@@ -748,6 +748,9 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
           failed.add('${entry.value.name}: ${e.message}');
         }
       }
+      // Uploads changed the checklist too; drop any detail/list copy fetched
+      // while the loop was running so tracking opens with the files showing.
+      invalidateApiCache('/api/requests');
       if (failed.isNotEmpty && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(

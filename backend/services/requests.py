@@ -46,6 +46,23 @@ MIME_EXTENSIONS = {
 }
 
 
+def sniff_mime(raw: bytes) -> str | None:
+    """Identify an upload from its leading bytes.
+
+    Multipart clients (Flutter's ``http`` package included) label every part
+    ``application/octet-stream`` unless told otherwise, so the declared
+    Content-Type cannot be trusted. The bytes are what the server actually
+    serves back later, and they are what decides the stored extension.
+    """
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"%PDF-"):
+        return "application/pdf"
+    return None
+
+
 def _secure_filename(name: str) -> str:
     name = (name or "").strip().replace("\\", "/").split("/")[-1]
     name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip("._")
@@ -482,25 +499,6 @@ async def save_attachment(
                 {"requirement_key": "Unknown requirement for this request."},
             )
 
-    mime = (file.content_type or "").split(";")[0].strip()
-    if mime not in ALLOWED_MIME:
-        return None, ("Only JPG, PNG, or PDF files are accepted.", 422)
-
-    if slot is not None:
-        accept = [str(e).lower().lstrip(".") for e in (slot.get("accept") or [])]
-        extensions = MIME_EXTENSIONS.get(mime, ())
-        declared = _secure_filename(file.filename).lower().rsplit(".", 1)
-        declared_ext = declared[1] if len(declared) == 2 else ""
-        if accept and not any(
-            ext in accept for ext in extensions + ((declared_ext,) if declared_ext else ())
-        ):
-            allowed = ", ".join(accept)
-            return None, (
-                f"{slot.get('label') or 'This requirement'} accepts {allowed} only.",
-                422,
-                {"requirement_key": f"Accepted file types: {allowed}."},
-            )
-
     raw = await file.read()
     size = len(raw)
     if size <= 0:
@@ -520,6 +518,23 @@ async def save_attachment(
                 f"{slot.get('label') or 'This requirement'} accepts files up to {mb} MB.",
                 413,
                 {"requirement_key": f"Maximum size is {mb} MB."},
+            )
+
+    # Sniff after the size checks so an oversized file still answers 413 and
+    # is not rejected as the wrong type.
+    mime = sniff_mime(raw)
+    if mime is None:
+        return None, ("Only JPG, PNG, or PDF files are accepted.", 422)
+
+    if slot is not None:
+        accept = [str(e).lower().lstrip(".") for e in (slot.get("accept") or [])]
+        extensions = MIME_EXTENSIONS.get(mime, ())
+        if accept and not any(ext in accept for ext in extensions):
+            allowed = ", ".join(accept)
+            return None, (
+                f"{slot.get('label') or 'This requirement'} accepts {allowed} only.",
+                422,
+                {"requirement_key": f"Accepted file types: {allowed}."},
             )
 
     ext = ALLOWED_MIME[mime]

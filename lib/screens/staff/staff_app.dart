@@ -9,6 +9,7 @@ import '../../api/fetch_cache.dart';
 import '../../api/workflow.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/app_chrome.dart';
 import '../../widgets/async_widgets.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
@@ -345,7 +346,12 @@ class _StaffAppState extends State<StaffApp> with UnreadDot {
                 : Drawer(
                     child: sidebar(onNavigate: _goAndCloseDrawer),
                   ),
-            body: content,
+            // Handout page 7: every page after a successful log-in carries the
+            // copyright footer.
+            body: AppChrome(
+              systemName: 'BarangayFlow',
+              child: content,
+            ),
           ),
         ),
       ],

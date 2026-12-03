@@ -39,14 +39,18 @@ class VerificationBanner extends StatelessWidget {
       'expired' => 'Your identity check expired',
       'pending_review' => 'Your ID is with barangay staff',
       'verified' => 'Your identity is verified',
-      _ => 'Verify your identity to file requests',
+      _ => summary.registeredId != null
+          ? 'One photo of your ID is still needed'
+          : 'Verify your identity to file requests',
     };
     final body = switch (summary.status) {
       'needs_resubmission' || 'rejected' || 'expired' =>
         summary.reason ?? 'Open the check to see what to send next.',
       'pending_review' => 'New requests unlock once staff approve it.',
       'verified' => 'Thanks — staff can now match your requests to you.',
-      _ => 'Send one government ID to unlock new requests.',
+      _ => summary.registeredId != null
+          ? 'Your registration ID is on file. Attach a photo of it to finish verification.'
+          : 'Send one government ID to unlock new requests.',
     };
 
     return Container(

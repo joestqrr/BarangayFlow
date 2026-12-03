@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/auth_session.dart';
 import '../../offline/offline_sync.dart';
+import '../../widgets/app_chrome.dart';
 import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
 import '../../widgets/sync_banner.dart';
@@ -258,37 +259,40 @@ class _ResidentAppState extends State<ResidentApp> with WidgetsBindingObserver {
             final target = _backTarget;
             if (target != null) go(target);
           },
-          child: PhoneShell(
-            bottomNav: _showsBottomNav
-                ? ResidentBottomNav(active: nav, onNavigate: (k) {
-                    if (k == 'home') go('home');
-                    if (k == 'requests') go('requests');
-                    if (k == 'profile') go('profile');
-                  })
-                : null,
-            // The offline banner sits above every view so a queued request is
-            // never invisible while the resident moves around the app.
-            child: Column(
-              children: [
-                Expanded(
-                  // Page transition: fade-through between the three tabs,
-                  // push-style slide into sub-pages (and back out of them).
-                  // The old page always leaves before the new one appears, so
-                  // pills/chips can't sit overlapped mid-transition.
-                  child: PageThrough(
-                    tag: '$view-$docId-$requestId-$refNo-$draftId',
-                    level: _isSubView ? 1 : 0,
-                    child: KeyedSubtree(
-                      key: ValueKey('$view-$docId-$requestId-$refNo-$draftId'),
-                      child: body,
+          child: AppChrome(
+            systemName: 'BarangayFlow',
+            child: PhoneShell(
+              bottomNav: _showsBottomNav
+                  ? ResidentBottomNav(active: nav, onNavigate: (k) {
+                      if (k == 'home') go('home');
+                      if (k == 'requests') go('requests');
+                      if (k == 'profile') go('profile');
+                    })
+                  : null,
+              // The offline banner sits above every view so a queued request is
+              // never invisible while the resident moves around the app.
+              child: Column(
+                children: [
+                  Expanded(
+                    // Page transition: fade-through between the three tabs,
+                    // push-style slide into sub-pages (and back out of them).
+                    // The old page always leaves before the new one appears, so
+                    // pills/chips can't sit overlapped mid-transition.
+                    child: PageThrough(
+                      tag: '$view-$docId-$requestId-$refNo-$draftId',
+                      level: _isSubView ? 1 : 0,
+                      child: KeyedSubtree(
+                        key: ValueKey('$view-$docId-$requestId-$refNo-$draftId'),
+                        child: body,
+                      ),
                     ),
                   ),
-                ),
-                // The offline banner sits above the bottom navigation so a
-                // queued request is never invisible while the resident moves
-                // around the app, and never fights the blurred page headers.
-                SyncBanner(sync: sync, onOpen: () => go('requests')),
-              ],
+                  // The offline banner sits above the bottom navigation so a
+                  // queued request is never invisible while the resident moves
+                  // around the app, and never fights the blurred page headers.
+                  SyncBanner(sync: sync, onOpen: () => go('requests')),
+                ],
+              ),
             ),
           ),
         );

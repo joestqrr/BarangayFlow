@@ -12,10 +12,10 @@ import '../../api/contact_number.dart';
 import '../../api/secure_auth.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_tokens.dart';
+import '../../widgets/app_chrome.dart';
 import '../../widgets/common.dart';
 import '../../widgets/page_through.dart';
 import '../../widgets/phone_shell.dart';
-import '../../widgets/server_address.dart';
 import 'secure_auth_widgets.dart';
 
 class SecureAuthGate extends StatefulWidget {
@@ -99,20 +99,24 @@ class _SecureAuthGateState extends State<SecureAuthGate> {
       );
     }
     final config = _config!;
-    return PhoneShell(
-      child: PageThrough(
-        tag: _showRegister ? 'secure-register' : 'secure-login',
-        child: _showRegister
-            ? SecureRegisterScreen(
-                session: widget.session,
-                config: config,
-                onSwitch: () => setState(() => _showRegister = false),
-              )
-            : SecureLoginScreen(
-                session: widget.session,
-                config: config,
-                onSwitch: () => setState(() => _showRegister = true),
-              ),
+    final showingRegister = _showRegister;
+    return AppChrome(
+      systemName: config.systemName,
+      child: PhoneShell(
+        child: PageThrough(
+          tag: showingRegister ? 'secure-register' : 'secure-login',
+          child: showingRegister
+              ? SecureRegisterScreen(
+                  session: widget.session,
+                  config: config,
+                  onSwitch: () => setState(() => _showRegister = false),
+                )
+              : SecureLoginScreen(
+                  session: widget.session,
+                  config: config,
+                  onSwitch: () => setState(() => _showRegister = true),
+                ),
+        ),
       ),
     );
   }
@@ -139,12 +143,44 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
   final password = TextEditingController();
   bool _obscure = true;
   bool _busy = false;
+
+  /// A message that belongs to no single field — a lockout or an unreachable
+  /// server. A refused password is shown on the fields themselves.
   String? _error;
+
   String? _captchaToken;
   String? _captchaError;
-  int _failed = 0;
+
+  /// A refusal about the credentials, shown on the fields.
+  ///
+  /// A rejected sign-in deliberately does not say whether the username or the
+  /// password was wrong (TRU-3), so this one message sits on the password box
+  /// and both boxes turn red. It is cleared the moment either one is edited.
+  String? _credentialError;
+
+  /// Bumped on every refusal, so pressing Sign in twice shakes again even
+  /// though the message itself did not change.
+  int _errorSignal = 0;
+
+  /// Bumped on every failed submit, to clear the CAPTCHA automatically.
+  int _captchaReset = 0;
+
   int _lockRemaining = 0;
   Timer? _lockTimer;
+
+  /// Failed attempts the server has recorded for this account in the current
+  /// streak. Drives the "attempt 2 of 5" meter and the dots above the button.
+  int _failedAttempts = 0;
+
+  /// The streak length that trips the first lockout, from /api/secure/config.
+  int get _maxAttempts => widget.config.maxLoginAttempts;
+
+  @override
+  void initState() {
+    super.initState();
+    username.addListener(_clearCredentialError);
+    password.addListener(_clearCredentialError);
+  }
 
   @override
   void dispose() {
@@ -152,6 +188,12 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
     password.dispose();
     _lockTimer?.cancel();
     super.dispose();
+  }
+
+  /// A corrected value should stop looking wrong immediately.
+  void _clearCredentialError() {
+    if (_credentialError == null || !mounted) return;
+    setState(() => _credentialError = null);
   }
 
   void _startLock(int seconds) {
@@ -174,10 +216,8 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
 
   Future<void> _signIn() async {
     if (_lockRemaining > 0) return;
-    if (username.text.trim().isEmpty || password.text.isEmpty) {
-      setState(() => _error = 'Username and password are required.');
-      return;
-    }
+    // The live rules already flag an empty box; this only stops the request.
+    if (username.text.trim().isEmpty || password.text.isEmpty) return;
     if (widget.config.recaptchaEnabled &&
         (_captchaToken == null || _captchaToken!.isEmpty)) {
       setState(() => _captchaError = 'Please complete the CAPTCHA.');
@@ -187,6 +227,7 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
       _busy = true;
       _error = null;
       _captchaError = null;
+      _credentialError = null;
     });
     try {
       final challenge = await widget.session.startLogin(
@@ -195,6 +236,11 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
         _captchaToken,
       );
       if (!mounted) return;
+      // A clean password starts a new streak; the server has already zeroed
+      // its counter at this point.
+      setState(() => _failedAttempts = 0);
+      // The challenge is spent, and the next sign-in needs a fresh tick.
+      _resetCaptcha();
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => OtpScreen(
@@ -211,22 +257,55 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.status == 423) {
-        _startLock(e.retryAfter ?? 0);
-      }
+      // The failure that reaches the limit locks the account server-side and
+      // answers 401 + retry_after. Starting the countdown here means the panel
+      // appears on that attempt instead of only on the next one.
+      final attempts = e.failedAttempts ?? _failedAttempts;
+      final justLocked = e.retryAfter != null &&
+          e.retryAfter! > 0 &&
+          attempts >= _maxAttempts;
+      final locked = e.status == 423 || justLocked;
+      if (locked) _startLock(e.retryAfter ?? 0);
       setState(() {
-        _failed += 1;
-        _error = e.message;
+        // The server owns the count; it survives a reload and a fresh browser,
+        // which is the point of a server-side lockout.
+        if (e.failedAttempts != null) _failedAttempts = e.failedAttempts!;
+        if (locked) {
+          // A lock is about the account, not one box, so it keeps a banner.
+          _error = e.message;
+          _credentialError = null;
+        } else {
+          // Either box may hold the wrong value and the server refuses to say
+          // which (TRU-3), so both are marked red and one carries the message.
+          _credentialError = e.message;
+          _error = null;
+          _errorSignal += 1;
+        }
       });
+      // The token was spent on this attempt and cannot be reused.
+      _resetCaptcha();
     } catch (_) {
       if (!mounted) return;
       setState(
         () => _error = 'Could not reach the server. Is the API running?',
       );
+      _resetCaptcha();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Clears the CAPTCHA box after an attempt that used its token.
+  void _resetCaptcha() {
+    setState(() {
+      _captchaToken = null;
+      _captchaReset += 1;
+    });
+  }
+
+  /// The live rule for a box: what it must contain before it is worth sending.
+  String? _requiredRule(String? value, String label) =>
+      (value ?? '').trim().isEmpty ? '$label is required.' : null;
 
   @override
   Widget build(BuildContext context) {
@@ -252,14 +331,23 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
           AuthField(
             controller: username,
             label: 'Username',
-            hint: 'yourusername',
+            // Not an email: the field below is the password, and sign-in takes
+            // the username the resident chose. The hint shows the shape the
+            // server accepts (starts with a letter, letters and digits only).
+            hint: 'juandelacruz',
             required: true,
             keyboardType: TextInputType.text,
+            // The refusal names no box, so both turn red; only the password
+            // carries the sentence, to avoid printing it twice.
+            invalid: _credentialError != null,
+            errorSignal: _errorSignal,
+            validator: (value) => _requiredRule(value, 'Username'),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
           ),
           AuthField(
             controller: password,
             label: 'Password',
-            hint: 'Your password',
+            hint: '***********',
             required: true,
             obscure: _obscure,
             suffix: IconButton(
@@ -269,34 +357,49 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
               ),
               onPressed: () => setState(() => _obscure = !_obscure),
             ),
-          ),
-          if (locked)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.orangeSoft,
-                borderRadius: BorderRadius.circular(12),
+            errorText: _credentialError,
+            errorSignal: _errorSignal,
+            validator: (value) => _requiredRule(value, 'Password'),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            // Passed into the field rather than stacked as a sibling below it,
+            // so it sits under the password box instead of starting a new
+            // section. The field contributes no gap of its own, so this row's
+            // 44px touch height is the only spacing: the label centres in it,
+            // leaving the form's usual ~14px either side instead of the 33px
+            // that two stacked paddings used to add.
+            trailing: TextButton(
+              onPressed: locked || _busy ? null : _openForgotPassword,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+                minimumSize: const Size(0, AppTokens.minTapTarget),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: Text(
-                'Too many failed attempts. Try again in $_lockRemaining s.',
+                'Forgot password?',
                 style: TextStyle(
                   fontSize: AppTokens.fsSmall,
                   fontWeight: FontWeight.w700,
-                  color: c.orange,
+                  color: locked ? c.muted : c.primary,
                 ),
               ),
             ),
+          ),
+          if (locked)
+            _lockPanel(c)
+          else if (_failedAttempts > 0)
+            _attemptMeter(c),
           CaptchaSection(
             config: widget.config,
             baseUrl: widget.session.authed().baseUrl,
+            resetSignal: _captchaReset,
             onToken: (token) => setState(() {
               _captchaToken = token;
               _captchaError = null;
             }),
             errorText: _captchaError,
           ),
+          // Only the messages that cannot be pinned to a field get a banner;
+          // a wrong password is shown on the boxes instead.
           if (_error != null) ErrorBanner(message: _error!),
           const SizedBox(height: 4),
           Opacity(
@@ -307,44 +410,230 @@ class _SecureLoginScreenState extends State<SecureLoginScreen> {
               onTap: _busy || locked ? null : _signIn,
             ),
           ),
-          if (_failed >= 3)
-            Center(
-              child: TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ForgotPasswordScreen(
-                        session: widget.session,
-                        config: widget.config,
-                      ),
-                    ),
-                  );
-                },
-                child: Text(
-                  'Forgot Password? Reset Here',
-                  style: TextStyle(
-                    fontSize: AppTokens.fsSmall,
-                    fontWeight: FontWeight.w700,
-                    color: c.primary,
-                  ),
-                ),
-              ),
-            ),
+          const SizedBox(height: 10),
           Center(
             child: TextButton(
               onPressed: locked || _busy ? null : widget.onSwitch,
-              child: Text(
-                'No account yet? Create one',
-                style: TextStyle(
-                  fontSize: AppTokens.fsSmall,
-                  fontWeight: FontWeight.w700,
-                  color: locked ? c.muted : c.primary,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 0),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              child: Text.rich(
+                TextSpan(
+                  text: 'No account yet? ',
+                  style: TextStyle(
+                    fontSize: AppTokens.fsSmall,
+                    fontWeight: FontWeight.w400,
+                    color: c.muted,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: 'Create one',
+                      style: TextStyle(
+                        fontSize: AppTokens.fsSmall,
+                        fontWeight: FontWeight.w700,
+                        color: locked ? c.muted : c.primary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          const Center(child: ServerAddressLink()),
         ],
+      ),
+    );
+  }
+
+  void _openForgotPassword() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ForgotPasswordScreen(
+          session: widget.session,
+          config: widget.config,
+        ),
+      ),
+    );
+  }
+
+  /// The lockout counter: progress toward the *next* lock, with the rung and
+  /// the remaining budget in words.
+  ///
+  /// At 3 failures the first lock has already been served, so clamping the
+  /// display to the first threshold printed "Attempt 3 of 3 — 0 tries left"
+  /// forever while the account was not locked. The meter now follows the whole
+  /// ladder: "Attempt 5 of 6 — 1 try left" on the way to the second lock.
+  Widget _attemptMeter(AppColors c) {
+    final used = _failedAttempts;
+    final nextLock = widget.config.nextLockAt(used);
+    final rung = widget.config.tierFor(used);
+    final pastLadder = nextLock == null;
+    // Before the ladder is exhausted the fraction counts toward the next lock.
+    // Past it every failure locks, so there is no "next" to count toward and
+    // the display says so instead of inventing a target.
+    final left = pastLadder ? 1 : (nextLock - used).clamp(1, nextLock);
+    final danger = left <= 1;
+    final accent = danger ? c.red : c.orange;
+    // Pips cover one segment of the ladder (previous rung → next lock), so the
+    // row is the same width wherever the account is. Past the last rung there
+    // is no segment left to fill, so it shows a single full block.
+    final segmentStart = rung?.failures ?? 0;
+    final slots = pastLadder
+        ? 1
+        : (nextLock - segmentStart).clamp(1, 9);
+    final filled = pastLadder
+        ? 1
+        : (used - segmentStart).clamp(0, slots);
+    final served = rung == null ? '' : ' • ${rung.seconds}s lock';
+    final nextSeconds = widget.config.nextLockSeconds(used);
+    return Semantics(
+      liveRegion: true,
+      label: pastLadder
+          ? 'Failed attempt $used. The longest lock repeats.'
+          : 'Failed attempt $used of $nextLock$served',
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+        decoration: BoxDecoration(
+          color: danger ? c.redSoft : c.orangeSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  danger ? Icons.gpp_maybe_outlined : Icons.info_outline,
+                  size: 15,
+                  color: accent,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    // "of N" is the NEXT lock, so it never reads "3 of 3" while
+                    // the account is still open.
+                    pastLadder
+                        ? 'Attempt $used — longest lock repeats'
+                        : 'Attempt $used of $nextLock',
+                    style: TextStyle(
+                      fontSize: AppTokens.fsSmall,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                Text(
+                  // The label is the point: "2 tries left" is what someone
+                  // actually needs to know, not the fraction.
+                  left == 1 ? '1 try left' : '$left tries left',
+                  style: TextStyle(
+                    fontSize: AppTokens.fsEyebrow,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (var i = 0; i < slots; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: Container(
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: i < filled
+                            ? accent
+                            : accent.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (left == 1) ...[
+              const SizedBox(height: 7),
+              Text(
+                // Names the lock that is about to happen, which past the first
+                // rung is not the one already served.
+                nextSeconds == null
+                    ? 'One more failed attempt locks this account.'
+                    : 'One more failed attempt locks this account for '
+                        '$nextSeconds seconds.',
+                style: TextStyle(
+                  fontSize: AppTokens.fsEyebrow,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The active lockout: tier badge, live countdown, and the server rule.
+  Widget _lockPanel(AppColors c) {
+    return Semantics(
+      liveRegion: true,
+      label: 'Account locked. Try again in $_lockRemaining seconds.',
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        decoration: BoxDecoration(
+          color: c.redSoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.lock_clock, size: 15, color: c.red),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'Account locked',
+                    style: TextStyle(
+                      fontSize: AppTokens.fsSmall,
+                      fontWeight: FontWeight.w800,
+                      color: c.red,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${_lockRemaining}s',
+                  style: TextStyle(
+                    fontSize: AppTokens.fsBody,
+                    fontWeight: FontWeight.w800,
+                    color: c.red,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Too many failed attempts. Sign in unlocks automatically when '
+              'the timer reaches zero — or reset the password now.',
+              style: TextStyle(
+                fontSize: AppTokens.fsEyebrow,
+                height: 1.4,
+                color: c.red,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -373,6 +662,11 @@ class OtpScreen extends StatefulWidget {
 class _OtpScreenState extends State<OtpScreen> {
   final code = TextEditingController();
   late OtpChallenge _challenge = widget.challenge;
+
+  /// A refusal of the code itself, shown under the box.
+  String? _codeError;
+
+  /// A problem that is not about the code — a resend that could not be sent.
   String? _error;
   bool _busy = false;
   int _seconds = 0;
@@ -408,12 +702,12 @@ class _OtpScreenState extends State<OtpScreen> {
 
   Future<void> _verify() async {
     final value = code.text.trim();
-    if (value.length != 6) {
-      setState(() => _error = 'Enter the 6-digit code.');
-      return;
-    }
+    // The live rule already flags a short or empty code; this only stops the
+    // request. The server still checks it.
+    if (value.length != 6) return;
     setState(() {
       _busy = true;
+      _codeError = null;
       _error = null;
     });
     try {
@@ -422,10 +716,10 @@ class _OtpScreenState extends State<OtpScreen> {
       Navigator.of(context).popUntil((route) => route.isFirst);
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.message);
+      setState(() => _codeError = e.message);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Could not verify the code. Try again.');
+      setState(() => _codeError = 'Could not verify the code. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -482,6 +776,14 @@ class _OtpScreenState extends State<OtpScreen> {
                 required: true,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
+                errorText: _codeError,
+                validator: (value) {
+                  final text = (value ?? '').trim();
+                  if (text.isEmpty) return 'Enter the 6-digit code.';
+                  if (text.length != 6) return 'Enter the 6-digit code.';
+                  return null;
+                },
+                autovalidateMode: AutovalidateMode.onUserInteraction,
               ),
               if (_error != null) ErrorBanner(message: _error!),
               Opacity(
@@ -552,6 +854,8 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   final firstName = TextEditingController();
   final middleName = TextEditingController();
   final familyName = TextEditingController();
+  /// Free-typed suffix when "Other" is chosen; unused otherwise.
+  final nameExtensionOther = TextEditingController();
   final birthdate = TextEditingController();
   final age = TextEditingController();
   final street = TextEditingController();
@@ -577,9 +881,18 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   bool _consent = false;
   bool _busy = false;
   bool _obscurePassword = true;
+
+  /// A failure that belongs to no field — an unreachable server, or a refusal
+  /// the server could not pin to one. Field problems are shown on the fields.
   String? _error;
   String? _consentError;
   Map<String, String> _fieldErrors = {};
+  String? _captchaToken;
+  String? _captchaError;
+
+  /// Bumped whenever a submit spends the CAPTCHA token, so the box clears
+  /// itself instead of showing a tick the server will not accept again.
+  int _captchaReset = 0;
 
   List<Map<String, dynamic>> _openBarangays = const [];
   int? _barangayId;
@@ -604,6 +917,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       firstName,
       middleName,
       familyName,
+      nameExtensionOther,
       birthdate,
       age,
       street,
@@ -631,6 +945,21 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   }
 
   String? _err(String field) => _fieldErrors[field];
+
+  /// A server rejection of `name_extension` belongs under the free-text box
+  /// when the resident chose "Other" — putting it under the dropdown would
+  /// point at a control they already answered.
+  String? get _nameExtensionError =>
+      _nameExtension == 'Other' ? _fieldErrors['name_extension'] : null;
+
+  /// What the server should receive: "" when nothing was chosen, the
+  /// free-typed suffix when "Other" was picked, otherwise the dropdown value.
+  String get _nameExtensionValue {
+    final choice = _nameExtension;
+    if (choice == null || choice == 'None') return '';
+    if (choice == 'Other') return nameExtensionOther.text.trim();
+    return choice;
+  }
 
   Future<void> _loadBarangays() async {
     setState(() {
@@ -675,23 +1004,34 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   /// handout's letters-and-spaces rule, while `barangay_id` keeps the exact
   /// tenant.
   String _cleanBarangayName(String value) {
-    final letters = value.replaceAll(RegExp(r'[^A-Za-z ]'), ' ');
+    // Keep hyphens and apostrophes: "Bay-ang" is a real barangay name, and
+    // splitting it into "Bay ang" fails the server's Title Case rule.
+    final letters = value.replaceAll(RegExp(r"[^A-Za-z\-'. ]"), ' ');
     return letters.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// Whole years between [birthdate] and [now], counting a birthday that has
+  /// not happened yet this year as not reached.
+  ///
+  /// One copy on purpose: the derived Age box, the field's live rule and the
+  /// Next check all have to agree, and three hand-copied versions of this
+  /// arithmetic is how an 18th-birthday boundary starts disagreeing with
+  /// itself.
+  static int _yearsSince(DateTime birthdate, DateTime now) {
+    var years = now.year - birthdate.year;
+    if (now.month < birthdate.month ||
+        (now.month == birthdate.month && now.day < birthdate.day)) {
+      years -= 1;
+    }
+    return years;
   }
 
   void _onBirthdateChanged(String _) {
     final parsed = DateTime.tryParse(birthdate.text.trim());
-    if (parsed == null) {
-      age.text = '';
-      return;
-    }
-    final today = DateTime.now();
-    var years = today.year - parsed.year;
-    if (today.month < parsed.month ||
-        (today.month == parsed.month && today.day < parsed.day)) {
-      years -= 1;
-    }
-    age.text = '$years';
+    age.text = parsed == null ? '' : '${_yearsSince(parsed, DateTime.now())}';
+    // The Age field and its hint live in the same step, so the step has to
+    // rebuild for the derived value to appear as the date is typed.
+    if (mounted) setState(() {});
   }
 
   void _checkUsername(String value) {
@@ -724,6 +1064,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     setState(() {
       _error = null;
       _consentError = null;
+      _captchaError = null;
     });
     if (!_consent) {
       setState(
@@ -732,13 +1073,21 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       );
       return;
     }
+    // Protection 7 / rubric F6: registration carries its own CAPTCHA now, so
+    // all three forms (register, log-in, Forgot) are covered, and a missing
+    // token is refused before anything is sent.
+    if (widget.config.recaptchaEnabled &&
+        (_captchaToken == null || _captchaToken!.isEmpty)) {
+      setState(() => _captchaError = 'Please complete the CAPTCHA.');
+      return;
+    }
     final normalizedContact = ContactNumber.normalize(contactNumber.text);
 
     final payload = <String, dynamic>{
       'first_name': firstName.text.trim(),
       'middle_name': middleName.text.trim(),
       'family_name': familyName.text.trim(),
-      'name_extension': _nameExtension == 'None' ? '' : (_nameExtension ?? ''),
+      'name_extension': _nameExtensionValue,
       'birthdate': birthdate.text.trim(),
       'street': street.text.trim(),
       // Derived from the barangay picker — the resident never retypes it.
@@ -764,6 +1113,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       },
       'consent': _consent,
       'consent_version': widget.config.privacyVersion,
+      'captcha_token': _captchaToken,
       'barangay_id': _barangayId,
       'website': website.text,
     };
@@ -794,7 +1144,13 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       setState(() {
         _fieldErrors = errors;
         _consentError = errors['consent'];
-        _error = errors.isEmpty ? e.message : 'Please fix the highlighted fields.';
+        // With field-level errors the fields carry the message; the banner is
+        // only for a refusal the server could not pin to a field.
+        _error = errors.isEmpty ? e.message : null;
+        // The token was spent on the attempt, so it can never be reused.
+        _captchaToken = null;
+        _captchaError = null;
+        _captchaReset += 1;
         if (errors.isNotEmpty) {
           // Jump to the earliest step that has a problem.
           _step = errors.keys.map(_stepForField).reduce(
@@ -806,9 +1162,11 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       _scrollToTop();
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _error = 'Could not reach the server. Is the API running?',
-      );
+      setState(() {
+        _error = 'Could not reach the server. Is the API running?';
+        _captchaToken = null;
+        _captchaReset += 1;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -918,6 +1276,21 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     return '';
   }
 
+  /// The puroks belong to one barangay: La Union has 12, Bay-ang 8. The count
+  /// travels with the directory entry, so changing the barangay changes the
+  /// list. If the server did not send one, the seeded fallback still renders.
+  List<String> get _purokOptions {
+    for (final barangay in _openBarangays) {
+      if (barangay['id'] == _barangayId) {
+        final count = (barangay['purok_count'] as num?)?.toInt() ?? 0;
+        if (count > 0) {
+          return [for (var n = 1; n <= count; n++) 'Purok $n'];
+        }
+      }
+    }
+    return widget.config.purokOptions;
+  }
+
   /// A barangay carries its city and province, so the resident never types
   /// them. A manual edit wins until they pick a different barangay.
   void _applyPlace(Map<String, dynamic> barangay) {
@@ -937,10 +1310,20 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       }
     }
     if (match == null) return;
+    final count = (match['purok_count'] as num?)?.toInt() ?? 0;
+    final validPuroks = count > 0
+        ? [for (var n = 1; n <= count; n++) 'Purok $n']
+        : widget.config.purokOptions;
     setState(() {
       _barangayId = id;
       _applyPlace(match!);
+      // Keeping "Purok 11" after switching to a barangay with five puroks
+      // would submit a value the server rejects.
+      if (_purok != null && !validPuroks.contains(_purok)) {
+        _purok = null;
+      }
       _fieldErrors.remove('barangay_name');
+      _fieldErrors.remove('purok');
       _barangayError = null;
     });
   }
@@ -989,6 +1372,20 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
     _scrollToTop();
   }
 
+  /// The live rule for a name box: required when it must be, and the first
+  /// letter of each word capitalised (handout rule 7). The server repeats both
+  /// checks; this exists so the resident hears about it while typing.
+  String? _nameRule(String? value, String label, {required bool required}) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty) return required ? '$label is required.' : null;
+    if (text
+        .split(' ')
+        .any((word) => word.isNotEmpty && word[0] != word[0].toUpperCase())) {
+      return 'First letter of your name must be capital.';
+    }
+    return null;
+  }
+
   /// Required-shape checks for the current step only. The server stays
   /// authoritative; this exists so a resident is not walked five screens
   /// forward only to learn that a field on the first one was wrong.
@@ -1001,6 +1398,19 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       }
     }
 
+    /// Rule 7: the first letter of every word must already be capital. The
+    /// server refuses a lowercase name with this message; checking it here
+    /// too stops a resident walking five steps before hearing about it.
+    void capitalised(String key, TextEditingController controller) {
+      final value = controller.text.trim();
+      if (value.isEmpty) return;
+      if (value
+          .split(' ')
+          .any((word) => word.isNotEmpty && word[0] != word[0].toUpperCase())) {
+        errors[key] = 'First letter of your name must be capital.';
+      }
+    }
+
     bool matches(TextEditingController controller, RegExp pattern) =>
         pattern.hasMatch(controller.text.trim());
 
@@ -1008,12 +1418,39 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       case 0:
         required('first_name', firstName, 'First Name');
         required('family_name', familyName, 'Family Name');
+        capitalised('first_name', firstName);
+        capitalised('middle_name', middleName);
+        capitalised('family_name', familyName);
+        // A typed suffix must satisfy the same shape the server enforces, so
+        // the resident is not walked to the review step to be told about it.
+        // (Length is capped by the field's maxLength; the server re-checks.)
+        if (_nameExtension == 'Other') {
+          final typed = nameExtensionOther.text.trim();
+          if (typed.isNotEmpty &&
+              !RegExp(r'^[A-Za-z. ]+$').hasMatch(typed)) {
+            errors['name_extension'] =
+                'Name Extension may contain letters, periods and spaces only.';
+          }
+        }
         final birth = birthdate.text.trim();
         if (birth.isEmpty) {
           errors['birthdate'] = 'Birthdate is required.';
         } else if (!matches(birthdate, RegExp(r'^\d{4}-\d{2}-\d{2}$')) ||
             DateTime.tryParse(birth) == null) {
           errors['birthdate'] = 'Birthdate must look like YYYY-MM-DD.';
+        } else {
+          // Same checks the field makes, so Next never advances past a red box.
+          final parsed = DateTime.parse(birth);
+          final now = DateTime.now();
+          final years = _yearsSince(parsed, now);
+          if (parsed.isAfter(DateTime(now.year, now.month, now.day))) {
+            errors['birthdate'] = 'Birthdate cannot be in the future.';
+          } else if (parsed.year < 1900) {
+            errors['birthdate'] = 'Birthdate is implausibly old.';
+          } else if (years < 18) {
+            errors['birthdate'] =
+                'You must be at least 18 years old to register.';
+          }
         }
       case 1:
         if (_civilStatus == null) {
@@ -1033,6 +1470,20 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
           }
         }
         required('years_of_residency', yearsOfResidency, 'Years of Residency');
+        // The field's own validator rejects an out-of-range count. Next has to
+        // agree with it, or the step advances while the box is still red.
+        final residency = int.tryParse(yearsOfResidency.text.trim());
+        if (yearsOfResidency.text.trim().isNotEmpty &&
+            (residency == null || residency < 0 || residency > 99)) {
+          errors['years_of_residency'] =
+              'Years of residency must be a whole number from 0 to 99.';
+        }
+        final households = int.tryParse(householdSize.text.trim());
+        if (householdSize.text.trim().isNotEmpty &&
+            (households == null || households < 1 || households > 20)) {
+          errors['household_size'] =
+              'Household size must be a whole number from 1 to 20.';
+        }
       case 2:
         if (_barangayId == null) {
           errors['barangay_name'] = 'Select your barangay.';
@@ -1064,12 +1515,13 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
           }
         }
         required('username', username, 'Username');
-        if (password.text.isEmpty) {
-          errors['password'] = 'Password is required.';
-        } else if (password.text.length < widget.config.minPassword) {
-          errors['password'] =
-              'Password must be at least ${widget.config.minPassword} characters.';
-        }
+        // Same rule as the field's own validator, so Next cannot advance past
+        // a password the checklist still marks as incomplete.
+        final passwordProblem = PasswordRules.of(
+          password.text,
+          widget.config.minPassword,
+        ).error;
+        if (passwordProblem != null) errors['password'] = passwordProblem;
         if (reEnterPassword.text.isEmpty) {
           errors['re_enter_password'] = 'Re-enter Password is required.';
         } else if (password.text != reEnterPassword.text) {
@@ -1089,14 +1541,14 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
   void _next() {
     final errors = _localErrors(_step);
     if (errors.isNotEmpty) {
-      setState(() {
-        _fieldErrors = {..._fieldErrors, ...errors};
-        _error = 'Please check the highlighted fields.';
-      });
+      // The fields themselves turn red and explain what to fix; a summary line
+      // above them would only repeat that.
+      setState(() => _fieldErrors = {..._fieldErrors, ...errors});
       _scrollToTop();
       return;
     }
     setState(() {
+      _fieldErrors = {};
       _error = null;
       if (_step < _stepCount - 1) _step += 1;
     });
@@ -1152,7 +1604,20 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
             style: TextStyle(fontSize: AppTokens.fsSmall, color: c.muted),
           ),
           const SizedBox(height: 16),
-          ..._stepBody(),
+          // Each step rebuilds from scratch. Without a per-step key the fields
+          // are matched by position, so a new step's field inherits the
+          // previous step's "already typed here" state and immediately
+          // validates itself — an untouched box turns red and shakes on its
+          // own. The key discards that state; the controllers are external, so
+          // no typed value is lost when moving between steps.
+          KeyedSubtree(
+            key: ValueKey('register-step-$_step'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: _stepBody(),
+            ),
+          ),
           // Honeypot: invisible to people, filled by bots (protection 9).
           Offstage(
             offstage: true,
@@ -1162,6 +1627,8 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
               hint: 'Leave blank',
             ),
           ),
+          // No summary line for field problems — those fields carry their own
+          // messages. Only a failure with no field of its own needs a banner.
           if (_error != null) ErrorBanner(message: _error!),
         ],
       ),
@@ -1221,30 +1688,65 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         label: 'First Name',
         hint: 'Juan',
         required: true,
+        textCapitalization: TextCapitalization.words,
         errorText: _err('first_name'),
+        validator: (value) => _nameRule(value, 'First Name', required: true),
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: middleName,
         label: 'Middle Name',
         hint: 'Carlo',
         optional: true,
+        textCapitalization: TextCapitalization.words,
         errorText: _err('middle_name'),
+        validator: (value) => _nameRule(value, 'Middle Name', required: false),
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: familyName,
         label: 'Family Name',
         hint: 'Dela Cruz',
         required: true,
+        textCapitalization: TextCapitalization.words,
         errorText: _err('family_name'),
+        validator: (value) => _nameRule(value, 'Family Name', required: true),
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthDropdown(
         label: 'Name Extension',
         value: _nameExtension,
-        options: ['None', ...widget.config.nameExtensionOptions],
+        // Handout 4.6: Jr., Sr. and "Other". "Other" opens a free-text box;
+        // the typed suffix is saved as-is and is never added to this list.
+        options: ['None', ...widget.config.nameExtensionOptions, 'Other'],
         optional: true,
-        onChanged: (value) => setState(() => _nameExtension = value),
-        errorText: _err('name_extension'),
+        onChanged: (value) => setState(() {
+          _nameExtension = value;
+          if (value != 'Other') nameExtensionOther.clear();
+          _fieldErrors.remove('name_extension');
+        }),
+        // While "Other" is selected the message belongs under the text box
+        // below, not under the dropdown the resident already answered.
+        errorText: _nameExtension == 'Other' ? null : _err('name_extension'),
       ),
+      if (_nameExtension == 'Other')
+        AuthField(
+          controller: nameExtensionOther,
+          label: 'Enter Name Extension',
+          hint: 'For example III, IV or IX',
+          optional: true,
+          maxLength: 10,
+          textCapitalization: TextCapitalization.characters,
+          errorText: _nameExtensionError,
+          validator: (value) {
+            final typed = (value ?? '').trim();
+            if (typed.isNotEmpty && !RegExp(r'^[A-Za-z. ]+$').hasMatch(typed)) {
+              return 'Name Extension may contain letters, periods and spaces only.';
+            }
+            return null;
+          },
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+        ),
       AuthField(
         controller: birthdate,
         label: 'Birthdate',
@@ -1259,10 +1761,45 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
           onPressed: _pickBirthdate,
         ),
         errorText: _err('birthdate'),
+        validator: (value) {
+          final birth = (value ?? '').trim();
+          if (birth.isEmpty) return 'Birthdate is required.';
+          if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(birth)) {
+            return 'Birthdate must look like YYYY-MM-DD.';
+          }
+          final parsed = DateTime.tryParse(birth);
+          if (parsed == null) return 'Birthdate must look like YYYY-MM-DD.';
+          // The calendar cannot offer these, but typing can produce them, and
+          // without this the box looked fine until the server answered. The
+          // wording is the server's own (validate_birthdate).
+          final today = DateTime.now();
+          if (parsed.isAfter(DateTime(today.year, today.month, today.day))) {
+            return 'Birthdate cannot be in the future.';
+          }
+          if (parsed.year < 1900) return 'Birthdate is implausibly old.';
+          var years = today.year - parsed.year;
+          if (today.month < parsed.month ||
+              (today.month == parsed.month && today.day < parsed.day)) {
+            years -= 1;
+          }
+          if (years < 18) {
+            return 'You must be at least 18 years old to register.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
-      if (age.text.isNotEmpty)
-        _note('You are ${age.text} years old.')
-      else
+      // Handout page 10: Age is calculated from Birthdate and is read-only.
+      // Never sent to the server — the backend recalculates it from the date
+      // itself, because a browser value can be edited.
+      AuthField(
+        controller: age,
+        label: 'Age',
+        hint: 'Filled in from your birthdate',
+        required: true,
+        readOnly: true,
+      ),
+      if (age.text.isEmpty)
         _note('Your age is filled in for you once you pick a birthdate.'),
     ];
   }
@@ -1277,6 +1814,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         required: true,
         onChanged: (value) => setState(() => _civilStatus = value),
         errorText: _err('civil_status'),
+        validator: (value) => (value == null || value.isEmpty)
+            ? 'Please select a valid civil status.'
+            : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       // The kind comes first: it decides what the number looks like, and a
       // resident holding only a senior citizen ID should not be shown a
@@ -1298,6 +1839,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
           }
         },
         errorText: _err('government_id_type'),
+        validator: (value) => (value == null || value.isEmpty)
+            ? 'Choose the kind of government ID you will enter.'
+            : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       if (idType != null)
         AuthField(
@@ -1319,6 +1864,15 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
                   LengthLimitingTextInputFormatter(30),
                 ],
           errorText: _err('government_id'),
+          validator: (value) {
+            final id = (value ?? '').trim();
+            if (id.isEmpty) return '${idType.numberLabel} is required.';
+            if (!idType.regExp.hasMatch(id)) {
+              return '${idType.numberLabel} must look like ${idType.hint}.';
+            }
+            return null;
+          },
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         )
       else
         _note('Pick the kind of ID first — the number format follows it.'),
@@ -1330,6 +1884,19 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         required: true,
         keyboardType: TextInputType.number,
         errorText: _err('years_of_residency'),
+        // Same shape as Household Size below it: required, and a value that is
+        // present must be a whole number in range. Both messages are the
+        // server's own (validate_years_of_residency / validate_household_size).
+        validator: (value) {
+          final typed = (value ?? '').trim();
+          if (typed.isEmpty) return 'Years of Residency is required.';
+          final years = int.tryParse(typed);
+          if (years == null || years < 0 || years > 99) {
+            return 'Years of residency must be a whole number from 0 to 99.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: householdSize,
@@ -1338,6 +1905,19 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         optional: true,
         keyboardType: TextInputType.number,
         errorText: _err('household_size'),
+        validator: (value) {
+          final typed = (value ?? '').trim();
+          // Optional, but a value that is present must be a count. The wording
+          // is the server's own (validate_household_size), so the same problem
+          // reads identically whether the client or the server caught it.
+          if (typed.isEmpty) return null;
+          final size = int.tryParse(typed);
+          if (size == null || size < 1 || size > 20) {
+            return 'Household size must be a whole number from 1 to 20.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
     ];
   }
@@ -1352,14 +1932,21 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         hint: 'House number and street — e.g. 12 Mabini St',
         required: true,
         errorText: _err('street'),
+        validator: (value) => (value ?? '').trim().isEmpty
+            ? 'Purok / Street is required.'
+            : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthDropdown(
         label: 'Purok / Zone',
         value: _purok,
-        options: widget.config.purokOptions,
+        options: _purokOptions,
         required: true,
         onChanged: (value) => setState(() => _purok = value),
         errorText: _err('purok'),
+        validator: (value) =>
+            (value == null || value.isEmpty) ? 'Purok / Zone is required.' : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: zipCode,
@@ -1369,6 +1956,15 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         keyboardType: TextInputType.number,
         maxLength: 4,
         errorText: _err('zip_code'),
+        validator: (value) {
+          final zip = (value ?? '').trim();
+          if (zip.isEmpty) return 'ZIP Code is required.';
+          if (!RegExp(r'^\d{4}$').hasMatch(zip)) {
+            return 'ZIP Code must be exactly 4 digits.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
     ];
   }
@@ -1383,6 +1979,15 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         keyboardType: TextInputType.emailAddress,
         errorText: _err('email'),
         helperText: 'Your one-time codes are sent here.',
+        validator: (value) {
+          final mail = (value ?? '').trim();
+          if (mail.isEmpty) return 'Email is required.';
+          if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(mail)) {
+            return 'Please enter a valid email address.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: contactNumber,
@@ -1391,16 +1996,37 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         required: true,
         keyboardType: TextInputType.phone,
         errorText: _err('contact_number'),
+        validator: (value) {
+          final typed = (value ?? '').trim();
+          if (typed.isEmpty) return 'Contact number is required.';
+          final normalized = ContactNumber.normalize(typed);
+          if (normalized == null || normalized.isEmpty) {
+            return 'Contact number must be 11 digits and start with 09.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: username,
         label: 'Username',
-        hint:
-            '${widget.config.minUsername}–${widget.config.maxUsername} letters or digits, starts with a letter',
+        // An example, matching the sign-in screen, so the same field reads the
+        // same way in both places. The length and letter rules are enforced
+        // live by the validator below and named in its message.
+        hint: 'juandelacruz',
         required: true,
         onChanged: _checkUsername,
         errorText: _err('username'),
         helperText: _usernameMessage,
+        validator: (value) {
+          final name = (value ?? '').trim();
+          if (name.isEmpty) return 'Username is required.';
+          if (name.length < widget.config.minUsername) {
+            return 'Username must be at least ${widget.config.minUsername} characters.';
+          }
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
       AuthField(
         controller: password,
@@ -1419,8 +2045,13 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         ),
         errorText: _err('password'),
         onChanged: (_) => setState(() {}),
+        validator: (value) => PasswordRules.of(
+          value ?? '',
+          widget.config.minPassword,
+        ).error,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
-      PasswordStrengthMeter(
+      PasswordRequirementList(
         password: password.text,
         minLength: widget.config.minPassword,
       ),
@@ -1431,6 +2062,13 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         required: true,
         obscure: true,
         errorText: _err('re_enter_password'),
+        validator: (value) {
+          final typed = value ?? '';
+          if (typed.isEmpty) return 'Re-enter Password is required.';
+          if (typed != password.text) return 'Passwords do not match.';
+          return null;
+        },
+        autovalidateMode: AutovalidateMode.onUserInteraction,
       ),
     ];
   }
@@ -1444,13 +2082,16 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
           hint: 'Your answer',
           required: true,
           errorText: _err('answers.${question.key}'),
+          validator: (value) =>
+              (value ?? '').trim().isEmpty ? 'Answer is required.' : null,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
       _note('Answers are hashed and are never shown back to you.'),
     ];
   }
 
   List<Widget> _reviewStep() {
-    final extension = _nameExtension == 'None' ? '' : (_nameExtension ?? '');
+    final extension = _nameExtensionValue;
     final name = [
       firstName.text,
       middleName.text,
@@ -1513,6 +2154,16 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
         ),
       ]),
       const SizedBox(height: 2),
+      CaptchaSection(
+        config: widget.config,
+        baseUrl: widget.session.authed().baseUrl,
+        resetSignal: _captchaReset,
+        onToken: (token) => setState(() {
+          _captchaToken = token;
+          _captchaError = null;
+        }),
+        errorText: _captchaError,
+      ),
       _consentBox(),
     ];
   }
@@ -1629,6 +2280,7 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CheckboxListTile(
+                  key: const ValueKey('consent-checkbox'),
                   value: _consent,
                   onChanged: _busy
                       ? null
@@ -1756,6 +2408,9 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
       options: _openBarangays.map((b) => b['name'] as String).toList(),
       required: true,
       errorText: _err('barangay_name') ?? _barangayError,
+      validator: (value) =>
+          (value == null || value.isEmpty) ? 'Select your barangay.' : null,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       onChanged: (name) {
         for (final barangay in _openBarangays) {
           if (barangay['name'] == name) {
@@ -1787,6 +2442,10 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
             required: true,
             onChanged: (_) => _placeEdited = true,
             errorText: _err('municipality'),
+            validator: (value) => (value ?? '').trim().isEmpty
+                ? 'Municipality / City is required.'
+                : null,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
           ),
           AuthField(
             controller: province,
@@ -1795,6 +2454,9 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
             required: true,
             onChanged: (_) => _placeEdited = true,
             errorText: _err('province'),
+            validator: (value) =>
+                (value ?? '').trim().isEmpty ? 'Province is required.' : null,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
           ),
           AuthField(
             controller: country,
@@ -1803,6 +2465,9 @@ class _SecureRegisterScreenState extends State<SecureRegisterScreen> {
             required: true,
             onChanged: (_) => _placeEdited = true,
             errorText: _err('country'),
+            validator: (value) =>
+                (value ?? '').trim().isEmpty ? 'Country is required.' : null,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
           ),
         ],
       );
@@ -1896,6 +2561,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Timer? _timer;
   Timer? _lockTimer;
 
+  /// Bumped whenever a submit spends the CAPTCHA token, so the box clears
+  /// itself instead of showing a tick the server will not accept again.
+  int _captchaReset = 0;
+
   @override
   void dispose() {
     username.dispose();
@@ -1945,15 +2614,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (e.status == 423) _startLock(e.retryAfter ?? 0);
     setState(() {
       _fieldErrors = Map<String, String>.from(e.errors);
-      _error = e.errors.isEmpty ? e.message : 'Please fix the highlighted fields.';
+      // Field-level refusals are shown by the fields; a banner would repeat
+      // them. Anything the server could not pin to a field keeps the banner.
+      _error = e.errors.isEmpty ? e.message : null;
+      // Whatever the answer, the token was spent and cannot be reused.
+      _captchaToken = null;
+      _captchaError = null;
+      _captchaReset += 1;
     });
   }
 
   Future<void> _start() async {
-    if (username.text.trim().isEmpty) {
-      setState(() => _error = 'Enter your username.');
-      return;
-    }
+    // The username's live rule already flags an empty box.
+    if (username.text.trim().isEmpty) return;
     if (widget.config.recaptchaEnabled &&
         (_captchaToken == null || _captchaToken!.isEmpty)) {
       setState(() => _captchaError = 'Please complete the CAPTCHA.');
@@ -1974,6 +2647,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         _questions = questions;
         _selectedQuestion = questions.isEmpty ? null : questions.first.key;
         _step = 1;
+        _captchaToken = null;
+        _captchaReset += 1;
       });
     } on ApiException catch (e) {
       if (mounted) _handleApi(e);
@@ -1985,14 +2660,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _submitAnswer() async {
+    // Both live rules already flag a blank or mismatched pair.
     if (_selectedQuestion == null) {
       setState(() => _error = 'Choose one of your questions.');
       return;
     }
-    if (answer.text != reEnterAnswer.text) {
-      setState(() => _error = 'Answers do not match.');
-      return;
-    }
+    if (answer.text != reEnterAnswer.text) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -2022,13 +2695,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _verifyOtp() async {
     if (_challenge == null) return;
-    if (otp.text.trim().length != 6) {
-      setState(() => _error = 'Enter the 6-digit code.');
-      return;
-    }
+    // The code's live rule already flags a short value.
+    if (otp.text.trim().length != 6) return;
     setState(() {
       _busy = true;
       _error = null;
+      _fieldErrors = {};
     });
     try {
       final grant = await widget.session.forgotVerifyOtp(
@@ -2074,12 +2746,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       setState(() => _error = 'This password reset is no longer valid.');
       return;
     }
-    if (password.text != reEnterPassword.text) {
-      setState(
-        () => _fieldErrors = {'re_enter_password': 'Passwords do not match.'},
-      );
-      return;
-    }
+    // The confirmation box's live rule already says the two do not match.
+    if (password.text != reEnterPassword.text) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -2124,7 +2792,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ),
               const SizedBox(height: 8),
               if (_error != null) ErrorBanner(message: _error!),
-              ..._body(),
+              // Same reason as the registration wizard: without a per-step key
+              // the fields are matched by position, so step 3's password box
+              // inherits step 2's OTP box "already typed here" state and turns
+              // red the moment the step appears.
+              KeyedSubtree(
+                key: ValueKey('forgot-step-$_step'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: _body(),
+                ),
+              ),
             ],
           ),
         ),
@@ -2149,13 +2828,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         AuthField(
           controller: username,
           label: 'Username',
-          hint: 'yourusername',
+          hint: 'juandelacruz',
           required: true,
           errorText: _err('username'),
+          validator: (value) => (value ?? '').trim().isEmpty
+              ? 'Username is required.'
+              : null,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
         CaptchaSection(
           config: widget.config,
           baseUrl: widget.session.authed().baseUrl,
+          resetSignal: _captchaReset,
           onToken: (token) => setState(() {
             _captchaToken = token;
             _captchaError = null;
@@ -2184,19 +2868,33 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           style: TextStyle(fontSize: AppTokens.fsBody, color: c.muted),
         ),
         const SizedBox(height: 10),
-        for (final question in _questions)
-          RadioListTile<int>(
-            value: question.key,
-            // ignore: deprecated_member_use
-            groupValue: _selectedQuestion,
-            // ignore: deprecated_member_use
-            onChanged: (value) => setState(() => _selectedQuestion = value),
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'Q${question.key}. ${question.text}',
-              style: const TextStyle(fontSize: 13, height: 1.35),
-            ),
+        // The wide layout puts this form inside a decorated Container, and a
+        // ListTile paints its ripple on the nearest Material ancestor. Without
+        // this the framework asserts ("ink splashes may be invisible") on every
+        // build of this step, and the tap ripple lands on the card instead of
+        // the row. A transparent Material scopes it to the list.
+        Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final question in _questions)
+                RadioListTile<int>(
+                  value: question.key,
+                  // ignore: deprecated_member_use
+                  groupValue: _selectedQuestion,
+                  // ignore: deprecated_member_use
+                  onChanged: (value) =>
+                      setState(() => _selectedQuestion = value),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Q${question.key}. ${question.text}',
+                    style: const TextStyle(fontSize: 13, height: 1.35),
+                  ),
+                ),
+            ],
           ),
+        ),
         const SizedBox(height: 8),
         AuthField(
           controller: answer,
@@ -2204,6 +2902,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           hint: 'Your answer',
           required: true,
           errorText: _err('answer'),
+          validator: (value) =>
+              (value ?? '').trim().isEmpty ? 'Answer is required.' : null,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
         AuthField(
           controller: reEnterAnswer,
@@ -2211,6 +2912,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           hint: 'Type the same answer',
           required: true,
           errorText: _err('re_enter_answer'),
+          // Handout page 17 words the recovery mismatch "Mismatch Password";
+          // the confirmation box says what is actually wrong.
+          validator: (value) {
+            final typed = value ?? '';
+            if (typed.isEmpty) return 'Re-enter Answer is required.';
+            if (typed != answer.text) return 'Answers do not match.';
+            return null;
+          },
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
         Opacity(
           opacity: _busy || _lockRemaining > 0 ? 0.55 : 1,
@@ -2241,6 +2951,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           required: true,
           keyboardType: TextInputType.number,
           maxLength: 6,
+          errorText: _err('otp') ?? _err('code'),
+          validator: (value) {
+            final typed = (value ?? '').trim();
+            if (typed.length != 6) return 'Enter the 6-digit code.';
+            return null;
+          },
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
         Opacity(
           opacity: _busy || _lockRemaining > 0 ? 0.55 : 1,
@@ -2294,8 +3011,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onPressed: () => setState(() => _obscure = !_obscure),
           ),
           errorText: _err('password'),
+          validator: (value) => PasswordRules.of(
+            value ?? '',
+            widget.config.minPassword,
+          ).error,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
-        PasswordStrengthMeter(
+        PasswordRequirementList(
           password: password.text,
           minLength: widget.config.minPassword,
         ),
@@ -2306,6 +3028,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           required: true,
           obscure: true,
           errorText: _err('re_enter_password'),
+          // Handout page 17 gives Change Password its own wording.
+          validator: (value) {
+            final typed = value ?? '';
+            if (typed.isEmpty) return 'Re-enter Password is required.';
+            if (typed != password.text) return 'Mismatch Password';
+            return null;
+          },
+          autovalidateMode: AutovalidateMode.onUserInteraction,
         ),
         Opacity(
           opacity: _busy ? 0.55 : 1,

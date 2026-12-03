@@ -534,11 +534,18 @@ WORKFLOW_CONFIGS = {
 VERIFICATION_POLICIES = {
     "Poblacion 9": {
         "mode": "all",
+        # Same catalogue as the registration form, so a resident can send the
+        # card they already registered with.
         "accepted_id_types": [
-            "PhilID",
-            "Driver's License",
-            "Postal ID",
-            "Barangay ID",
+            "PhilSys / National ID",
+            "UMID (SSS / GSIS)",
+            "PhilHealth ID",
+            "TIN (BIR)",
+            "Driver's License (LTO)",
+            "Philippine Passport",
+            "Senior Citizen ID",
+            "PWD ID",
+            "Other government ID",
         ],
         "address_match_level": "municipality",
         "require_id_back": False,
